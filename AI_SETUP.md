@@ -1,6 +1,6 @@
 # AI 实施手册
 
-首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `orca` 或 `midscene`。只有 Midscene 需要第 2 节的模型和隔离链路。所有新需求在评审前设计业务用例。登录和真实业务环境用于启用 E2E 的执行阶段。
+首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `orca` 或 `midscene`；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。所有新需求在评审前设计业务用例。登录和真实业务环境用于启用 E2E 的执行阶段。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
 
 **体验项目：** 创建脚本已安装工具。两种模式都从第 1 节的「配置父目录的 Matt 工程约定」继续；体验项目选择 Midscene 后继续第 2 节，两端的 `selftest/` 夹具已备好。
 
@@ -8,7 +8,7 @@
 
 Orca bot 团队按 [ORCA_SETUP.md](ORCA_SETUP.md) 的 `--host orca` 流程执行。该入口已指定首次安装默认值，项目约定可在同一会话补齐，父目录就绪后继续登记 bot。下文的首次模式选择适用于通用安装。
 
-首次接入且尚无选择时，先问用户：「只做开发派单（推荐），还是同时启用浏览器 E2E？」用户已说明则直接采用。交互终端也会在首次 `init --apply` 询问；非交互环境须传 `--e2e off` 或 `--e2e on`。已有配置直接沿用，升级见第 5 节。已接入 Orca 团队的工作区首次开启时默认选 Orca；团队配置尚未创建时，初始化用 `--e2e on --e2e-provider orca`。普通工作区默认使用 Midscene。
+首次接入且尚无选择时，先问用户：「只做开发派单（推荐），还是同时启用浏览器 E2E？」以及「是否在前端子仓安装可选的 Impeccable 设计能力（默认不安装）？」用户已说明则直接采用。交互终端也会在首次 `init --apply` 询问；非交互环境的 Impeccable 选择安全默认为 `off`，建议显式传 `--impeccable off|on` 记录决定。已有配置直接沿用，升级见第 5 节。已存在 Impeccable skill 或设计资产时只检测和复用，不重新安装、不运行初始化、不覆盖文件。已接入 Orca 团队的工作区首次开启时默认选 Orca；团队配置尚未创建时，初始化用 `--e2e on --e2e-provider orca`。普通工作区默认使用 Midscene。
 
 在**消费父目录**启动终端；定位本地工具包。下例是 PowerShell（所选模式为仅开发；启用 E2E 时将两条命令的 `off` 改为 `on`）：
 
@@ -17,9 +17,11 @@ $matt = 'C:\path\to\matt-full-stack\bin\matt.mjs' # 替换成发现的绝对路�
 node --version
 node $matt discover
 node $matt init --e2e off
-node $matt init --e2e off --apply
+node $matt init --e2e off --impeccable off --apply
 node $matt init
 ```
+
+明确启用 Impeccable 时使用 `node $matt init --e2e off --impeccable on --apply`。安装器只在前端子仓执行 `npx impeccable@4.11.1 install --providers=codex --scope=project --no-hooks`，不会安装 `impeccable-hook`。安装完成后，是否运行 `$impeccable init`、`$impeccable document` 及其产品/视觉问题，必须由用户逐项回答；AI 不得代答。
 
 使用 Node 22.12+ 的受支持 LTS 版本。上游独立保存；不需要发布 npm 包或把下游变为 monorepo。可用 `--workspace <父目录>` 显式指定目标。末次输出 `changes=0` 仅表示工具文件同步完成。父目录不必有 `.git`；不自动建立、嵌套或提交 Git 仓库。已有子仓的安装、调试、提交仍按各自指令执行。
 

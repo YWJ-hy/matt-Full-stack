@@ -22,6 +22,8 @@
 
 ## 派审和报告
 
+前端任务若启用 Impeccable，在固定待审 SHA 上可追加运行 `impeccable detect --json` 或 `--sarif`。记录扫描目标、SHA、`.impeccable/config.json` 与 ignore 配置、退出码及报告路径；退出 1 表示扫描失败，退出 2 表示发现问题。Detector、`critique` 或 `audit` 只提供设计附加证据，不能替代 Matt 的 Standards/Spec 审查、业务验收或 ship/no-ship 结论。第一阶段不启用 `impeccable-hook`，不创建 `.codex/hooks.json`。
+
 有试合并时，两轴审查都固定实际候选 SHA 和目标 SHA，另附各任务提交、已批准的范围及同事变更的预期。按目标到候选的差异核实冲突解决，测试两方原行为及组合时才出现的回归。若目标、任务或试合并内容变化，更新比较范围和受影响的测试与审查记录，再按[合回与清理](worktrees.md)确认落地。
 
 **Orca bot 团队适配。** 下述会话解析命令追加 `--host orca`。Standards、Spec 各自有显式模型时使用该模型，否则启动审查 worker 时省略 `--model`；不采用下文面向其他宿主的实现会话或父会话继承规则。worker 的派单参数按 `matt-orca` skill 执行。

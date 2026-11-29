@@ -28,6 +28,8 @@
 
 > 你负责 `<页面与用户操作>`。请从路由表、权限守卫和客户端请求自行定位实际页面。实现 `<操作后可见的成功状态>` 以及 `<失败或权限变化时的可见状态>`，覆盖 `<前端场景 ID>`。说清哪些行为用了接口替身，给出父会话连接真实测试后端时需要的地址配置和页面入口。
 
+若 `.matt/workflow.json` 的 `frontendDesign.provider` 为 `impeccable`，附上 `.agents/skills/matt-full-stack/references/frontend-design.md`、前端子仓绝对路径、`PRODUCT.md`/`DESIGN.md`/`.impeccable` 实际路径和固定 SHA。先运行 Impeccable `context`，只在批准范围内使用 `shape`、`critique`、`audit`、`polish` 等命令。`init`、`document` 或任何产品/视觉问题必须暂停并原样带回用户；不得猜答、覆盖现有设计资产或扩大 API/业务范围。provider 为 `none` 时不要安装或调用 Impeccable。
+
 ## 后端角色段
 
 > 你负责 `<接口与领域行为>`。按公共契约实现 `<请求/响应、授权和失败语义>`，通过 `<公开 API 或服务接口>` 验证 `<后端场景 ID>`。交回迁移与启动条件、健康检查，以及父会话在测试环境准备和清理合成数据的方法。

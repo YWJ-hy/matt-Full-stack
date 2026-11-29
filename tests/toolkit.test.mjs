@@ -151,6 +151,32 @@ test('按 Orca 指南首次安装直接采用团队默认值，重复运行沿�
   assert.deepEqual(plan(), { enabled: true, provider: 'midscene' });
 });
 
+test('Impeccable 可选择不安装；已有前端配置只检测复用且不启用 hook', () => {
+  const disabled = temp('impeccable-off-'); repo(disabled, 'ui', true); repo(disabled, 'api', false);
+  cli(disabled, ['init', '--e2e', 'off', '--impeccable', 'off', '--apply']);
+  assert.deepEqual(JSON.parse(get(disabled, '.matt/workflow.json')).frontendDesign, { provider: 'none', detect: 'review', hooks: false });
+  assert.ok(!existsSync(join(disabled, 'ui/.agents/skills/impeccable')));
+
+  const existing = temp('impeccable-existing-'), ui = repo(existing, 'ui', true); repo(existing, 'api', false);
+  put(ui, '.agents/skills/impeccable/SKILL.md', '# existing skill');
+  put(ui, 'PRODUCT.md', '# Product'); put(ui, 'DESIGN.md', '# Design'); put(ui, '.impeccable/config.json', '{}');
+  cli(existing, ['init', '--e2e', 'off', '--apply']);
+  assert.deepEqual(JSON.parse(get(existing, '.matt/workflow.json')).frontendDesign, { provider: 'impeccable', detect: 'review', hooks: false });
+  assert.equal(get(ui, '.agents/skills/impeccable/SKILL.md'), '# existing skill');
+  assert.equal(get(ui, 'PRODUCT.md'), '# Product');
+  assert.ok(!existsSync(join(ui, '.codex/hooks.json')));
+  const plan = JSON.parse(run(existing, process.execPath, ['.matt/runtime/run.mjs', 'plan']));
+  assert.equal(plan.impeccable.status, 'ready');
+  assert.equal(plan.impeccable.hooks, false);
+});
+
+test('Impeccable hook 目前固定关闭，非法工作流配置被拒绝', () => {
+  const work = temp('impeccable-hooks-'); repo(work, 'ui', true); repo(work, 'api', false);
+  cli(work, ['init', '--e2e', 'off', '--impeccable', 'off', '--apply']);
+  put(work, '.matt/workflow.json', { e2e: { enabled: false }, frontendDesign: { provider: 'none', hooks: true } });
+  assert.match(cli(work, ['update'], 1), /hooks 当前只能为 false/);
+});
+
 test('Orca 首次启用走原生浏览器；切换工具和开关互相独立，Midscene 资产可复用', () => {
   const work = temp('orca-provider-'); repo(work, 'ui', true); repo(work, 'api', false);
   cli(work, ['init', '--apply', '--e2e', 'off']);

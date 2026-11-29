@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { source, version } from '../release.mjs';
 import { skillSources } from '../matt-skills.mjs';
 import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { documentLocations } from '../../templates/runtime/docs.mjs';
 import { parseWorkflow, savedProvider } from '../../templates/runtime/workflow.mjs';
+import { inspectImpeccable } from '../../templates/runtime/frontend-design.mjs';
 import { digest, encode, json, read, soulSection } from './files.mjs';
 import { inventory } from './cli.mjs';
 import { planDatabase } from './database.mjs';
@@ -123,7 +124,8 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   const layout = documentLocations(root, json(root, '.matt/workspace.json'));
   if (layout.status === 'ambiguous') throw new Error('存在多份文档路径配置，请用 matt docs 核对候选，按已确认的位置选择 --owner');
   const documents = { agentDocs: layout.agentDocs, specs: layout.specs, fallbackTemplates: layout.fallbackTemplates, source: layout.source };
-  const { e2e } = parseWorkflow(read(root, '.matt/workflow.json') ?? '');
+  const workflow = parseWorkflow(read(root, '.matt/workflow.json') ?? '');
+  const { e2e } = workflow;
   const runtime = join(root, '.matt/runtime/sessions.mjs');
   if (!existsSync(runtime)) throw new Error('请先用 matt init 初始化消费工作区');
   let sessions;
@@ -131,6 +133,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   catch (error) { throw new Error(`无法解析 Orca 派单配置，请运行 matt update 并核对 sessions.json：${error.stderr?.toString().trim() || error.message}`); }
   const listing = inventory(client);
   const repos = projectRepos(root, config, listing.repos);
+  const impeccable = inspectImpeccable(root, repos.frontend.checkout ? relativeRepo(root, repos.frontend.checkout) : null);
   const pending = [], changes = [], conflicts = [], bots = [];
   const conventions = read(root, 'CLAUDE.md') ?? read(root, 'AGENTS.md') ?? '';
   if (layout.source) {
@@ -138,7 +141,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       if (!existsSync(documents.agentDocs) || !read(documents.agentDocs, name)?.trim()) pending.push({ kind: 'conventions', detail: `缺少共享约定：${join(documents.agentDocs, name)}；请核对分支和已选路径` });
     }
   } else if (!/^## Agent skills\s*$/m.test(conventions)) pending.push({ kind: 'conventions', detail: '父目录尚未登记 Agent skills 共享约定，请按 AI_SETUP.md 完成环境接入' });
-  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
+  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
     if (!read(root, path)?.trim()) pending.push({ kind: 'workspace-assets', detail: `父层工作流文件缺失或为空：${path}；请用 matt update 修复` });
   }
   for (const [role, repo] of Object.entries(repos)) if (!repo.selector) pending.push({ kind: 'repo', role, detail: `apply 将注册 ${repo.checkout}` });
@@ -195,9 +198,14 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
     if (bot.paused) pending.push({ kind: 'paused', role, detail: `${name} 在 Orca 中已暂停` });
   }
   const database = planDatabase(root, bots, state, client, changes, conflicts, pending);
-  return { root, config, database, state, documents, e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config) };
+  return { root, config, database, state, documents, e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: workflow.frontendDesign ?? { provider: 'none', detect: 'review', hooks: false }, impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config) };
+}
+
+function relativeRepo(root, checkout) {
+  const value = relative(root, checkout);
+  return value && !value.startsWith('..') ? value : null;
 }
 
 export function report(plan) {
-  return { workspaceRoot: plan.root, projectId: plan.config.projectId, database: plan.database, documents: plan.documents, e2e: plan.e2e, e2eProvider: plan.e2eProvider, config: plan.config, repos: plan.repos, sessions: plan.sessions, callerRole: plan.callerRole, bots: plan.bots.map(({ files, ...bot }) => bot), changes: plan.changes.map(({ root, path, action, role }) => ({ path: join(root, path), action, ...(role ? { role } : {}) })), conflicts: plan.conflicts, pending: plan.pending, bootstrap: plan.bootstrap };
+  return { workspaceRoot: plan.root, projectId: plan.config.projectId, database: plan.database, documents: plan.documents, e2e: plan.e2e, e2eProvider: plan.e2eProvider, frontendDesign: plan.frontendDesign, impeccable: plan.impeccable, config: plan.config, repos: plan.repos, sessions: plan.sessions, callerRole: plan.callerRole, bots: plan.bots.map(({ files, ...bot }) => bot), changes: plan.changes.map(({ root, path, action, role }) => ({ path: join(root, path), action, ...(role ? { role } : {}) })), conflicts: plan.conflicts, pending: plan.pending, bootstrap: plan.bootstrap };
 }

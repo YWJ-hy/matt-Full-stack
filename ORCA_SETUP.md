@@ -4,7 +4,7 @@
 
 > 按照文档 ORCA_SETUP.md 配置好环境
 
-收到这句话后，AI 按下列步骤完成本机安装。新工作区直接采用团队默认值：前端和后端各用独立 worktree，使用默认模型时派单省略 `--model`，E2E 关闭，执行工具预设为 Orca 原生浏览器。安装结束时汇报这些设置，无需逐项询问。有明确的项目配置或用户给出的覆盖值时沿用实际选择。
+收到这句话后，AI 按下列步骤完成本机安装。新工作区直接采用团队默认值：前端和后端各用独立 worktree，使用默认模型时派单省略 `--model`，E2E 关闭，执行工具预设为 Orca 原生浏览器，Impeccable 默认不安装。安装结束时汇报这些设置，无需逐项询问。有明确的项目配置或用户给出的覆盖值时沿用实际选择。
 
 ## AI 直接升级入口
 
@@ -60,6 +60,8 @@ $operation = if (Test-Path (Join-Path $project '.matt/manifest.json')) { 'update
 node bin/matt.mjs $operation --host orca --workspace "$project"
 node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 ```
+
+Orca 初始化不会替用户安装或回答 Impeccable 问题。若用户明确选择启用，在共同父目录运行 `node bin/matt.mjs init --host orca --workspace "$project" --impeccable on --apply`；已存在 `.agents/skills/impeccable/`、`PRODUCT.md`、`DESIGN.md` 或 `.impeccable/` 时只复用，不重装、不覆盖。第一阶段固定 `hooks: false`，不创建 `.codex/hooks.json`。Matt bot 仍是通用调度入口；只有 Frontend bot 在批准范围内使用 Impeccable，Architect/Quality 负责调查和审查，业务事实与验收仍由用户和项目规格确认。
 
 初始化会把查找共享文档的命令写入父目录 `AGENTS.md` 的受管段。从任何 checkout 发起任务，都按这条说明从共同父目录运行 `node .matt/runtime/docs.mjs`（或调用该脚本的绝对路径），使用本次返回的 `agentDocs` 和 `specs`。具体路径在安装结果中汇报。项目自有模板可放在 `<specs>/_templates/`，没有对应模板时使用本机的 `fallbackTemplates`。第一份需求起草时才创建需求目录。
 

@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { systemEnv } from './system-env.mjs';
-import { parseWorkflow, savedProvider, workflowPath } from './workflow.mjs';
+import { parseWorkflow, savedFrontendDesign, savedProvider, workflowPath } from './workflow.mjs';
+import { inspectImpeccable } from './frontend-design.mjs';
 
 const [command, selected, ...extra] = process.argv.slice(2);
 const root = process.cwd();
@@ -59,10 +60,16 @@ function versions(workspace) {
 
 async function main() {
   if (relative(root, resolve(runtime, '../..')) || !existsSync('.matt/manifest.json')) throw new Error('请从已初始化的共同父目录运行');
-  const { e2e } = parseWorkflow(readFileSync(workflowPath, 'utf8'));
+  const workflow = parseWorkflow(readFileSync(workflowPath, 'utf8'));
+  const { e2e } = workflow;
   const provider = savedProvider(e2e);
   if (command === 'plan' && !selected && !extra.length) {
-    console.log(JSON.stringify({ enabled: e2e.enabled, provider: provider ?? null }));
+    const workspace = JSON.parse(readFileSync('.matt/workspace.json', 'utf8'));
+    const frontendDesign = savedFrontendDesign(workflow.frontendDesign);
+    const impeccable = inspectImpeccable(root, workspace.frontend?.repo);
+    const result = { enabled: e2e.enabled, provider: provider ?? null };
+    if (frontendDesign.provider !== 'none' || impeccable.provider === 'impeccable') Object.assign(result, { frontendDesign, impeccable });
+    console.log(JSON.stringify(result));
     return 0;
   }
   if (!e2e.enabled) throw new Error('项目已关闭 E2E（仅开发），未运行命令。如需浏览器验收，请按 .matt/AI_SETUP.md 启用并初始化 E2E。');
