@@ -6,6 +6,8 @@
 
 收到这句话后，AI 按下列步骤完成本机安装。新工作区直接采用团队默认值：前端和后端各用独立 worktree，使用默认模型时派单省略 `--model`，E2E 关闭，执行工具预设为 Orca 原生浏览器，Impeccable 默认不安装。安装结束时汇报这些设置，无需逐项询问。有明确的项目配置或用户给出的覆盖值时沿用实际选择。
 
+如果 Orca CLI 不支持完成某项配置或初始化操作，允许使用当前工具的 Computer Use 操作本机 Orca 界面，协助用户完成该步骤。完成后回到命令行继续执行可用的 `plan`、`apply` 和 `doctor` 校验，并在最终回报中说明通过 Computer Use 完成的操作及其结果。
+
 **体验项目：** `examples/create-workspace.mjs` 只创建 `frontend/` 和 `backend/` 两个 Git 子仓，不调用 `matt init`。创建完成后按本文在共同父目录执行 `plan`、`apply` 和 `doctor`，工作流文件由 Orca 初始化流程生成。
 
 ## AI 直接升级入口
