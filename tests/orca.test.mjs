@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { source } from '../src/release.mjs';
 import { apply } from '../src/orca/install.mjs';
 import { doctor } from '../src/orca/doctor.mjs';
+import { delegateReview } from '../src/orca/delegate-review.mjs';
 import { buildPlan, configPath, markerPath, roles, statePath } from '../src/orca/plan.mjs';
 import { createClient, executable } from '../src/orca/cli.mjs';
 import { digest } from '../src/orca/files.mjs';
@@ -111,6 +112,61 @@ function installAll(f) {
   }
   return homes;
 }
+
+test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用返回同一消息回执', () => {
+  const f = fixture();
+  f.config.bots.architect = 'requirements-team';
+  put(f.root, configPath, f.config);
+  const homes = installAll(f);
+  const project = JSON.parse(get(homes.matt, 'skills/matt-orca/project.json'));
+  assert.match(run(homes.matt, process.execPath, [project.installer, 'delegate-review', '--help']), /--to architect\|quality/);
+  assert.match(get(homes.matt, 'skills/matt-orca/role.md'), /delegate-review/);
+  const bodyFile = join(homes.matt, 'request.txt');
+  put(homes.matt, 'request.txt', '请调查客服领取工单的现有规则并交回规格。');
+  const options = { ...f.options('matt', homes.matt), role: 'architect', request: 'claim/v1', subject: '领取工单', bodyFile };
+  const sent = [];
+  const list = f.client.run;
+  f.client.run = args => {
+    if (args[0] === 'bot') return list(args);
+    sent.push(args);
+    return { messageId: `msg-${sent.length}` };
+  };
+  const result = delegateReview(options);
+  assert.equal(result.status, 'sent');
+  assert.equal(result.messageId, 'msg-1');
+  assert.deepEqual(delegateReview(options), result);
+  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:requirements-team', '--chat', 'new', '--type', 'question', '--subject', options.subject, '--body-file', bodyFile]]);
+  assert.throws(() => delegateReview({ ...options, subject: '另一封请求' }), /请求标识/);
+  delegateReview({ ...options, role: 'quality' });
+  assert.equal(sent[1][3], 'bot:tickets-quality');
+  delegateReview({ ...options, request: 'claim/v2', chat: 'architect-chat' });
+  assert.equal(sent[2][5], 'architect-chat');
+  assert.ok(!existsSync(join(f.root, '.matt/private/tasks.json')));
+});
+
+test('评审前阻塞和不确定回执均不会触发 worker 或重复发送', () => {
+  const f = fixture(), homes = installAll(f);
+  put(f.root, 'request.txt', '需求原文');
+  const options = { ...f.options('quality', homes.quality), role: 'architect', request: 'test', subject: '调查', bodyFile: join(f.root, 'request.txt') };
+  assert.throws(() => delegateReview(options), /Matt/);
+  f.options('matt', homes.matt);
+  const architect = f.bots.find(bot => bot.name === f.config.bots.architect);
+  architect.paused = true;
+  assert.throws(() => delegateReview(options), /派发受阻/);
+  architect.paused = false;
+  const list = f.client.run, calls = [];
+  f.client.run = args => {
+    if (args[0] === 'bot') return list(args);
+    calls.push(args.slice(0, 2));
+    if (calls.length === 1) throw new Error('transport timeout request-42');
+    return { dispatchId: 'worker-only' };
+  };
+  assert.throws(() => delegateReview(options), /request-42/);
+  assert.throws(() => delegateReview(options), /待核对/);
+  assert.throws(() => delegateReview({ ...options, request: 'second' }), /消息 ID/);
+  assert.throws(() => delegateReview({ ...options, request: 'second' }), /待核对/);
+  assert.deepEqual(calls, [['orchestration', 'send'], ['orchestration', 'send']]);
+});
 
 test('五个 bot 和 doctor 使用同一后端文档目录，规则缺失指出具体路径，规格可按需创建', () => {
   const f = fixture();
@@ -423,6 +479,10 @@ test('CLI 固定本机，用参数数组执行，保留引号与多行正文；�
   assert.equal(calls[0][2].env.ORCA_ENVIRONMENT, undefined);
   assert.equal(calls[0][2].env.ORCA_PAIRING_CODE, undefined);
   assert.equal(calls[0][2].env.ORCA_AGENT_SESSION_ID, 'session');
+  const mail = ['orchestration', 'send', '--to', 'bot:design-team', '--type', 'question', '--chat', 'new', '--body-file', 'brief with spaces.md'];
+  client.run(mail);
+  assert.deepEqual(calls[1][1], [...mail, '--json']);
+  assert.equal(calls[1][2].env.ORCA_ENVIRONMENT, undefined);
   let attempts = 0;
   const failing = createClient({ spawn: () => { attempts++; return { status: 1, stdout: '{"ok":false,"error":{"message":"runtime unavailable"}}' }; } });
   assert.throws(() => failing.run(['bot', 'create']), /未自动重试/);

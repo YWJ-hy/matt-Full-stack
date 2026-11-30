@@ -157,6 +157,8 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 当前安装器同步角色说明、工作流和各角色需要的随包 Matt skills。外部连接器和事件自动化属于后续接入；已有 bot 的个人记忆、连接和默认模型由 Orca 维护。
 
+Matt 收到新需求后通过 `delegate-review` 发给架构师，收到草案后用同一入口请 Quality 设计用例。项目父目录 `.matt/private/review-requests/` 保存评审前的发送回执。各 bot 从自己 `skills/matt-orca/references/protocol.md` 的「评审前委派」读取发送、接单和交回规格的步骤。
+
 需求包交 Matt 后可以在同一次规格评审只批准部分业务子任务。直接在前端或后端聊天提出本端修复时，该 bot 查询相同的任务记录，复用已有执行者及工作树，向原聊天回报。项目父目录的 `node .matt/runtime/tasks.mjs list` 可查看两个入口的记录。只有联调条件未满足的项仍可开发。工作树由 Orca 按仓库配置初始化；合回与清理根据试合并证据和用户授权执行。
 
 ## 4. 模型规则

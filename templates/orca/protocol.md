@@ -1,10 +1,24 @@
 # Orca 交接协议
 
-## 任务与回执
+## 评审前委派
 
-“设计验收用例”发生在开发批准前：给 Quality 草案修订、场景 ID、父目录与用例可写范围，请它交回用例和待澄清的业务预期。下述实现单使用获批版本。
+Matt 收到新需求或跨端业务变更时，将用户原文或来源、项目父目录、规格可写目录和要交回的产物写入正文文件。收到架构师草案后，给 Quality 的正文附草案路径、修订、场景和用例可写范围。两次委派分别使用 `--to architect` 和 `--to quality`。
 
-Matt 派单与前后端直接接单共用父层 `references/claims.md`。发送前取得 claim；正文携带任务键、claimId、批准范围与回报会话。有 worker 时由收件方先 accept，再建树并启动 worker，收到真实启动回执后 start。直收者自己执行时使用同一协议；跨端证据交 Matt，原会话负责把结果送达用户。相同任务的阶段和返修按原执行会话定向续接，已有运行先核对回执。
+从 Matt bot home 读取 `skills/matt-orca/project.json`，将 `installer` 和 `workspaceRoot` 的实际绝对路径代入命令。
+
+```text
+node "<installer>" delegate-review --workspace "<workspaceRoot>" --to architect --request "<需求引用>/v1" --subject "<需求名> · 架构调查" --body-file "<正文文件绝对路径>" --json
+```
+
+命令核对 Matt 和收件 bot 的本机绑定，首次向收件 bot 的新聊天发送 `question`，按角色和请求标识保存回执到 `.matt/private/review-requests/`。收件 bot 在自己的会话分析，按需启动调查 worker。完成后用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 交回规格或用例的路径、修订和待决定问题。
+
+- 拿到 `sent` 和 `messageId` 后报告「已发给目标 bot，等待接单」。看到目标会话的接单消息或执行记录后才报告「已接单」。收到产物并核对路径和修订后报告「草案已返回」。
+- 重查同一委派使用相同请求标识和正文。补充或修订使用新的请求标识，并传 `--chat <原聊天ID>`。从目标 bot 的回信或 `orca bot chats --bot <目标 bot 名>` 核对该 ID。
+- 目标不可用时报告派发受阻。发送中断或缺少消息 ID 时保留原请求和正文，按 Orca 回执指引或目标聊天核对送达情况。已送达的委派在原聊天续接。确认未送达并解决阻塞后，再用新的请求标识发送。
+
+## 实现派单与回执
+
+用户批准实现范围或授权修复后，Matt 派单与前后端直接接单共用父层 `references/claims.md`。发送前取得 claim，正文携带任务键、claimId、批准范围与回报会话。有 worker 时由收件方先 accept，再建树并启动 worker，收到真实启动回执后 start。直收者自己执行时使用同一协议。跨端证据交 Matt，原会话负责把结果送达用户。相同任务的阶段和返修按原执行会话定向续接，已有运行先核对回执。
 
 每次只交接一张任务：项目与需求 ID、工单完整引用（如有）、批准的 spec 修订或故障预期、场景 ID、责任仓库、实际 checkout 与起始 SHA、可编辑范围、测试边界、模型解析结果、返回地址。两端引用同一任务包入口、验收用例、接口及上游依赖，各自读取相关分端说明。交接时使用 `project.json` 的 `documents.specs` 下对应文件的绝对路径和获批修订，用 `documents.agentDocs` 下的工单与领域规则。完整指南在父目录 `.agents/skills/matt-full-stack/references/`。
 

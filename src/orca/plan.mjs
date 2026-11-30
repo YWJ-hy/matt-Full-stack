@@ -31,7 +31,7 @@ function defaults(root) {
   return { version: 1, projectId, bots: Object.fromEntries(roles.map(role => [role, `${projectId}-${role}`])), repos: { frontend: null, backend: null } };
 }
 
-function configuration(root) {
+export function configuration(root) {
   const old = read(root, configPath);
   const config = old === null ? defaults(root) : JSON.parse(old.replace(/^\uFEFF/, ''));
   object(config, configPath, ['version', 'projectId', 'bots', 'repos']);
