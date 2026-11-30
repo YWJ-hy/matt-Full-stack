@@ -99,11 +99,15 @@ test('两种模式保留父层约定；独立工作树各角色按完整引用�
 
 test('仅开发：不安装 E2E 资产，仍可派单；预览和切换模式不丢项目文件', () => {
   const work = join(temp('dispatch-'), 'demo');
-  run(source, process.execPath, ['examples/create-workspace.mjs', work, '--e2e', 'off']);
+  run(source, process.execPath, ['examples/create-workspace.mjs', work]);
+  assert.deepEqual(readdirSync(work).sort(), ['backend', 'frontend']);
+  for (const file of ['REQUIREMENT.md', 'e2e', '.matt']) assert.ok(!existsSync(join(work, file)), file);
+  for (const file of ['frontend/selftest', 'backend/selftest']) assert.ok(existsSync(join(work, file)), file);
+  cli(work, ['init', '--e2e', 'off', '--apply']);
   const path = '.matt/workflow.json';
   const enabled = () => JSON.parse(get(work, path)).e2e.enabled;
   assert.equal(enabled(), false);
-  for (const file of ['e2e', '.matt/runtime/package.json', '.matt/runtime/node_modules', '.matt/runtime/selftest', 'frontend/selftest', 'backend/selftest', '.matt/model.env.example']) assert.ok(!existsSync(join(work, file)), file);
+  for (const file of ['e2e', '.matt/runtime/package.json', '.matt/runtime/node_modules', '.matt/runtime/selftest', '.matt/model.env.example']) assert.ok(!existsSync(join(work, file)), file);
   assert.equal(JSON.parse(run(work, process.execPath, ['.matt/runtime/sessions.mjs', 'frontend'])).role, 'frontend');
   const invoke = args => run(work, process.execPath, ['.matt/runtime/run.mjs', ...args], 1);
   for (const command of ['setup', 'selftest', 'chromium', 'model-config', 'model', 'doctor', 'nodes', 'test']) assert.match(invoke([command]), /已关闭 E2E/);
@@ -302,8 +306,9 @@ test('首次非交互安装需明确选择；非法配置和丢失选择不会�
 
 test('体验环境必须补齐模型、验证模型和隔离链路才能完成初始化', () => {
   const work = join(temp('model-setup-'), 'demo');
-  const created = run(source, process.execPath, ['examples/create-workspace.mjs', work, '--e2e', 'on']);
-  assert.match(created, /模型.*隔离/);
+  run(source, process.execPath, ['examples/create-workspace.mjs', work]);
+  assert.deepEqual(readdirSync(work).sort(), ['backend', 'frontend']);
+  assert.match(cli(work, ['init', '--e2e', 'on', '--apply']), /模型.*隔离/);
   put(work, '.matt/workspace.json', 'must not read business settings');
   const invoke = (args, status = 0) => run(work, process.execPath, ['.matt/runtime/run.mjs', ...args], status);
   const setup = ['setup', '4273', '4274'];

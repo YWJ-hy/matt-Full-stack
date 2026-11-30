@@ -34,7 +34,7 @@ Matt 默认按一项需求处理。不同业务结果值得分批交付时才列
 
 **按已有工单开发**：把工单 URL 或父目录下的工单路径附在需求后；只有 `#123` 时，按父层约定确认项目。派单、审查和交付都使用同一引用，不会因为测试通过就关单。项目未要求工单时，仍可直接描述需求。
 
-**第一次体验**：在工具包根目录执行 `node examples/create-workspace.mjs ../matt-ticket-demo --e2e off`（需要浏览器验收则选 `on`）。按[体验指南](examples/README.md)在新父目录完成初始化，再开需求会话实现[客服领取工单](examples/REQUIREMENT.md)。
+**第一次体验**：在工具包根目录执行 `node examples/create-workspace.mjs ../matt-ticket-demo`。按[体验指南](examples/README.md)使用 [AI_SETUP.md](AI_SETUP.md) 或 [ORCA_SETUP.md](ORCA_SETUP.md) 在新父目录完成初始化，再按需加入客服工单场景。
 
 | 入口 | 作用 |
 |---|---|
