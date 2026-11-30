@@ -13,6 +13,6 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 ## 模型选择
 
-Matt 收到新需求或需要 Quality 设计用例时先走[评审前委派](references/protocol.md#评审前委派)。以下模型参数由接单 bot 在需要 worker 时解析。
+Matt 按父层 `references/tasks.md` 区分轻量单与完整单。完整单需要架构调查和 Quality 用例时走[评审前委派](references/protocol.md#评审前委派)。以下模型参数由接单 bot 在需要 worker 时解析。
 
 架构调查、前后端实现和 Quality 两轴审查从父目录运行 `node .matt/runtime/sessions.mjs <architect|frontend|backend|standards|spec> --host orca`。若任务指定模型，追加 `--model <模型或别名>`。接单方在 worker-start 参数中展开返回的 `workerModelArgs`。具体模型对应 `--model <模型>`。结果为 `model: null`、`modelSource: bot-default` 时，直接省略 `--model` 启动 worker，登记来源为默认。旧配置 `inherit` 在 Orca 中也这样处理。架构师默认在自己的 bot 会话分析，调查 worker 同样遵守默认省略、显式传入的规则。

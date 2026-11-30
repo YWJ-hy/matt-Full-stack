@@ -1,6 +1,6 @@
 # 业务用例与端到端验收
 
-从消费父目录运行 `node .matt/runtime/run.mjs plan` 读取 `enabled` 和 `provider`。Orca 新需求由 Quality 在评审前设计业务验收用例，其他宿主由父层验收会话负责。关闭 E2E 时仍设计用例并做本端测试与审查；开启时再按所选执行工具验证真实版本。
+从消费父目录运行 `node .matt/runtime/run.mjs plan` 读取 `enabled` 和 `provider`。轻量单直接使用任务卡的具名预期，执行时把观察结果写回卡内。使用 Midscene 时关联相应用例 YAML。Orca 完整功能单由 Quality 在评审前设计业务验收用例，其他宿主由父层验收会话负责。关闭 E2E 时仍设计用例并做本端测试与审查；开启时再按所选执行工具验证真实版本。
 
 ## 开发前定用例
 

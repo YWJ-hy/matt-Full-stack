@@ -6,8 +6,8 @@
 
 1. 从消费父目录运行 `node .matt/runtime/sessions.mjs <frontend|backend> --worktree-base`（Orca 追加 `--host orca`）。记录本端原 checkout、branch、sha、dirty 及最终目标 targetBranch、targetSha。默认目标是本端当前分支，指定其他已约定的本地目标用 `--target-branch <分支>`。本端处于 detached HEAD、尚无提交或目录无法核实时，须先确认基线。
 2. 实际开工点为 startSha。独立任务默认从目标提交开始。依赖前序代码时追加 `--requires-sha <前序交付的本仓完整提交>`，多项可重复。需要组合起点时追加 `--start-sha <已核实提交>`，解析器核对它包含每项指定依赖。核对起点到目标的差异，排除无关的未合入工作。依赖只有补丁、未提交的本地改动或属于另一仓时，分别等待同仓提交或登记为跨仓交付条件。
-3. 先取得 start 回执。Orca 选择本仓，从 startSha 创建独立任务分支，使用 `--setup inherit`，由 Orca 执行仓库 `orca.yaml` 的策略。成功回执对应的一次初始化供所有阶段复用。创建结果不明时先用任务分支、工作树 ID 及原运行回执查找；钩子仍在运行则等待，失败则记录具体步骤。其他宿主优先复用成功的创建钩子，剩余初始化按仓库约定完成。
-4. 在新会话核对原、新 checkout 的 `git rev-parse --path-format=absolute --git-common-dir` 指向同一仓，实际根目录独立，任务分支有名且不同于目标，`git rev-parse HEAD` 等于 startSha。不能原生绑定则记为待派。登记真实分支、目录、工作树 ID、worker、初始化结果及进度；返修先核对这些记录。保持同事的工作区、未提交改动与无关 PR 完整。
+3. Orca 接单方按[派单记录](claims.md)先 accept，再选择本仓，从 startSha 创建独立任务分支，使用 `--setup inherit`，由 Orca 执行仓库 `orca.yaml` 的策略。成功回执对应的一次初始化供所有阶段复用。创建结果不明时先用任务分支、工作树 ID 及原运行回执查找；钩子仍在运行则等待，失败则记录具体步骤。其他宿主优先复用成功的创建钩子，剩余初始化按仓库约定完成。
+4. 在新会话核对原、新 checkout 的 `git rev-parse --path-format=absolute --git-common-dir` 指向同一仓，实际根目录独立，任务分支有名且不同于目标，`git rev-parse HEAD` 等于 startSha。不能原生绑定则记为待派。建树后用 progress 登记实际工作树及初始化结果，worker 启动后用 start 登记启动回执；返修先核对这些记录。保持同事的工作区、未提交改动与无关 PR 完整。
 
 只读 reviewer 按[审查指南](review.md)绑定待审提交或基线加核实过的完整补丁，并记录实际输入。只读审查工作树没有待合回的实现分支。
 

@@ -1,5 +1,5 @@
 import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -9,10 +9,11 @@ import { verifyAnswer } from './design-answer.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const ledger = '.matt/private/tasks.json';
 const commands = {
-  list: [], approve: ['basis', 'return-to', 'needs', 'integration', 'at'],
+  list: [], summary: [], approve: ['basis', 'return-to', 'needs', 'integration', 'at'],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
   progress: ['at', 'actor', 'evidence', 'tree'], deliver: ['at', 'actor', 'evidence'],
+  verify: ['at', 'actor', 'candidate', 'result', 'evidence'], merged: ['at', 'actor', 'evidence'],
   cancel: ['at', 'evidence'], hold: ['at', 'evidence'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
   'design-hold': ['at', 'revision', 'question', 'option', 'recommendation', 'impact'],
   'design-answer': ['at', 'id', 'revision', 'via'],
@@ -54,6 +55,37 @@ function inspect(tasks, task) {
   return { ...task, developmentBlockedBy: blockers(tasks, task.needs, task.inputs), integrationBlockedBy: blockers(tasks, task.integration) };
 }
 
+function summary(tasks, task) {
+  const { developmentBlockedBy, integrationBlockedBy } = inspect(tasks, task);
+  const pair = task.integration.map(key => [key, tasks.find(other => other.key === key)?.deliveryVersion ?? null]);
+  const candidate = task.status === 'delivered' ? createHash('sha256')
+    .update(JSON.stringify([task.key, task.deliveryVersion, pair, developmentBlockedBy, integrationBlockedBy])).digest('hex') : null;
+  let acceptance = task.verification?.result ?? 'unrecorded';
+  if (task.verification && task.verification.candidate !== candidate) acceptance = 'stale';
+  return {
+    key: task.key, implementation: task.status, reviewRequester: task.dispatcher ?? null, candidate,
+    deliveryEvidence: candidate ? task.history.findLast(event => event.command === 'deliver')?.evidence ?? null : null,
+    developmentBlockedBy, integrationBlockedBy, acceptance, acceptanceEvidence: task.verification?.evidence ?? null,
+    merge: task.mergeEvidence ? 'merged' : 'unrecorded', mergeEvidence: task.mergeEvidence ?? null,
+  };
+}
+
+function recordOutcome(tasks, task, command, options) {
+  if (task.status !== 'delivered' || options.actor !== task.dispatcher) throw new Error('由本单派发会话在本端交付后登记实际结果');
+  const evidence = required(options.evidence, '固定版本、结果及其回执引用');
+  if (command === 'merged') {
+    task.mergeEvidence = evidence;
+    return;
+  }
+  const result = options.result;
+  if (!['passed', 'failed', 'unverified', 'not-run'].includes(result)) throw new Error('验收结果使用 passed、failed、unverified 或 not-run');
+  const { candidate, developmentBlockedBy, integrationBlockedBy } = summary(tasks, task);
+  if (options.candidate !== candidate) throw new Error('请按实际受验版本核对组合，保留原回执并在换版后复验');
+  if (result === 'passed' && (developmentBlockedBy.length || integrationBlockedBy.length)) throw new Error('依赖未就绪，无法登记组合验收通过');
+  if (result === 'passed' && json(root, '.matt/workflow.json').e2e?.enabled !== true) throw new Error('E2E 已关闭，请记录实际验收结果');
+  task.verification = { result, evidence, candidate };
+}
+
 function checkCycle(tasks, key, needs, visited = new Set()) {
   for (const dep of needs) {
     if (dep === key) throw new Error('开发依赖形成循环：' + key);
@@ -78,6 +110,10 @@ function approve(tasks, task, key, options) {
   if (!task.returns.includes(origin)) task.returns.push(origin);
   Object.assign(task, { basis, needs, integration, status: 'approved' });
   delete task.inputs;
+  delete task.verification;
+  delete task.mergeEvidence;
+  delete task.dispatcher;
+  delete task.claimId;
   return task;
 }
 
@@ -183,6 +219,8 @@ function transition(tasks, command, key, options, receipt) {
     delete task.designDecision;
   } else if (command === 'approve') {
     task = approve(tasks, task, key, options);
+  } else if (command === 'verify' || command === 'merged') {
+    recordOutcome(tasks, task, command, options);
   } else if (command === 'follow') {
     const origin = required(options['return-to'], '返回会话');
     if (task.returns.includes(origin)) return task;
@@ -214,9 +252,10 @@ function main() {
   const flags = commands[command].map(name => [name, { type: 'string', multiple: ['needs', 'integration', 'option'].includes(name) }]);
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
-  if (command === 'list') {
+  if (command === 'list' || command === 'summary') {
     const { tasks } = load();
-    return tasks.filter(task => !positionals.length || task.key === positionals[0]).map(task => inspect(tasks, task));
+    const view = command === 'summary' ? summary : inspect;
+    return tasks.filter(task => !positionals.length || task.key === positionals[0]).map(task => view(tasks, task));
   }
   const key = taskKey(positionals[0]);
   let receipt;

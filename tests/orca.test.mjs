@@ -72,6 +72,56 @@ test('两入口竞争同一认领，部分批准与开发依赖受检，返修�
   assert.match(denied('hold', api, '--at', String(canceled.version), '--evidence', 'late reply'), /已取消/);
 });
 
+test('单端文案直收和跨端权限单分别记录派审人、受验组合与合回回执', () => {
+  const { root } = fixture();
+  const entry = join(root, '.matt/runtime/tasks.mjs');
+  const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
+  const summary = key => call('summary', key)[0];
+  const step = (cmd, task, ...flags) => call(cmd, task.key, '--at', String(task.version), ...flags);
+  const denied = (cmd, task, ...flags) => run(root, process.execPath, [entry, cmd, task.key, '--at', String(task.version), ...flags], 1);
+  function implement(task, dispatcher, owner, evidence) {
+    const claim = step('claim', task, '--actor', dispatcher);
+    const working = step('start', claim, '--actor', owner, '--claim-id', claim.claimId);
+    return step('deliver', working, '--actor', owner, '--evidence', evidence);
+  }
+  assert.deepEqual(call('summary'), []);
+  assert.ok(!existsSync(join(root, '.matt/private/tasks.json')));
+  const approved = call('approve', 'frontend/save-label', '--basis', 'chat: 改为保存', '--return-to', 'ui-chat');
+  const local = implement(approved, 'ui-chat', 'ui-chat', 'task.md#button-test');
+  const card = summary(local.key);
+  assert.equal(card.reviewRequester, 'ui-chat');
+  assert.equal(card.deliveryEvidence, 'task.md#button-test');
+  assert.equal(card.acceptance, 'unrecorded');
+  assert.equal(card.merge, 'unrecorded');
+  const args = ['--actor', 'ui-chat', '--candidate', card.candidate, '--evidence', 'task.md#quality'];
+  assert.match(denied('verify', local, ...args, '--result', 'passed'), /E2E 已关闭/);
+  const reviewed = step('verify', local, ...args, '--result', 'not-run');
+  assert.equal(summary(local.key).acceptance, 'not-run');
+  step('merged', reviewed, '--actor', 'ui-chat', '--evidence', 'task.md#landed-sha');
+  assert.equal(summary(local.key).merge, 'merged');
+
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  const ui = 'frontend/delegate-reschedule', api = 'backend/delegate-reschedule';
+  const batch = ['--basis', 'approved: supervisor only; denied writes nothing', '--return-to', 'matt-chat'];
+  let backend = call('approve', api, ...batch, '--integration', ui);
+  const frontend = implement(call('approve', ui, ...batch, '--integration', api), 'matt-chat', 'ui-owner', 'ui SHA-1');
+  const verifyArgs = (candidate, actor = 'matt-chat') => ['--actor', actor, '--candidate', candidate, '--result', 'passed', '--evidence', 'delivery.md#pair-1'];
+  assert.match(denied('verify', frontend, ...verifyArgs(summary(ui).candidate)), /依赖未就绪/);
+  backend = implement(backend, 'matt-chat', 'api-owner', 'api SHA-1');
+  const candidate = summary(ui).candidate;
+  assert.match(denied('verify', frontend, ...verifyArgs(candidate, 'ui-owner')), /派发会话/);
+  const signed = step('verify', frontend, ...verifyArgs(candidate));
+  assert.equal(summary(ui).acceptance, 'passed');
+  assert.equal(summary(ui).merge, 'unrecorded');
+  const held = step('hold', backend, '--evidence', 'permission fix');
+  implement(step('approve', held, ...batch, '--integration', ui), 'matt-chat', 'api-owner', 'api SHA-2');
+  assert.equal(summary(ui).acceptance, 'stale');
+  assert.equal(summary(ui).acceptanceEvidence, 'delivery.md#pair-1');
+  assert.match(denied('verify', signed, ...verifyArgs(candidate)), /换版后复验/);
+  step('verify', signed, '--actor', 'matt-chat', '--candidate', summary(ui).candidate, '--result', 'failed', '--evidence', 'delivery.md#pair-2');
+  assert.equal(summary(ui).acceptance, 'failed');
+});
+
 function fixture() {
   const root = temp('orca-project-');
   const frontend = repo(root, 'ui', true), backend = repo(root, 'api', false);
