@@ -22,7 +22,7 @@
 
 ## 派审和报告
 
-前端任务若启用 Impeccable，在固定待审 SHA 上可追加运行 `impeccable detect --json` 或 `--sarif`。记录扫描目标、SHA、`.impeccable/config.json` 与 ignore 配置、退出码及报告路径；退出 1 表示扫描失败，退出 2 表示发现问题。Detector、`critique` 或 `audit` 只提供设计附加证据，不能替代 Matt 的 Standards/Spec 审查、业务验收或 ship/no-ship 结论。第一阶段不启用 `impeccable-hook`，不创建 `.codex/hooks.json`。
+前端明确启用 Impeccable 时，Quality 从共同父目录运行 `node .matt/runtime/design.mjs review --sha <待审SHA> --target <文件或目录>`。多个目标重复传 `--target`。补丁模式使用**起始 SHA**，追加 `--patch <完整补丁绝对路径> --patch-sha256 <已核对的摘要>`。工具在临时目录还原候选并扫描。记录输入版本、目标、配置和报告位置。退出 0 的 `clean` 表示该次扫描无发现，`skipped` 表示按配置跳过，退出 2 表示有发现，退出 1 记作未扫描。将 Frontend 收尾检查另列。两轴审查与业务验收按各自依据出结论。
 
 有试合并时，两轴审查都固定实际候选 SHA 和目标 SHA，另附各任务提交、已批准的范围及同事变更的预期。按目标到候选的差异核实冲突解决，测试两方原行为及组合时才出现的回归。若目标、任务或试合并内容变化，更新比较范围和受影响的测试与审查记录，再按[合回与清理](worktrees.md)确认落地。
 

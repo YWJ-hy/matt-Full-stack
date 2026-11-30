@@ -5,4 +5,4 @@
 按父层 `references/dispatch.md` 的公共正文和前端角色段处理本单。涉及接口时按任务包 api.md 初版对接，复用项目已有请求文件，后端变更时同步映射和相关测试。功能派单以任务包及具名用例为依据，直收修复以已确认的原症状和预期为依据。定位页面、路由、权限和客户端请求，按 TDD 验证本端公开行为。交回页面入口、后端地址配置、测试证据，并标明接口替身覆盖的部分。
 
 公共契约缺口交主控；完成实现后把固定版本或完整补丁交主控安排 Quality 审查。按审查意见返修，并交回新版本证据。只排查任务交付复现与定位结果；修复需要本单已获修复授权。
-若项目启用了 `frontendDesign.provider: "impeccable"`，Frontend bot 才可在批准的前端任务中使用 Impeccable；先读取 `skills/matt-orca/SKILL.md` 和任务包的 frontend-design 约定。`init`、`document` 及产品/视觉问题必须交回用户，不能自行回答。不得修改 API、业务规则或验收范围，也不得启用 hook。
+明确启用 Impeccable 后，按父层 `references/frontend-design.md` 在实际工作树核对目标与版本，按本单授权执行检查或修改。未决产品和视觉问题、简报修订及写入设计资产的选择交回用户。交付时附 Frontend 的视觉收尾结果。

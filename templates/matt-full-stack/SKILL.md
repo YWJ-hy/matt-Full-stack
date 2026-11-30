@@ -20,7 +20,7 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 
 在共同父目录执行 `node .matt/runtime/run.mjs plan` 读取项目的 E2E 开关和执行工具。配置错误先修复；启用时按[用例与验收](references/acceptance.md)准备、执行和留证。
 
-前端 UI 任务另读取[前端设计能力](references/frontend-design.md)。Impeccable 只有在 `frontendDesign.provider: "impeccable"` 时使用；不存在或用户选择 `none` 时不安装、不调用。Matt 是通用调度 bot，不替用户回答 Impeccable 的产品/视觉问题；这些问题必须作为待确认项返回。已有前端设计资产只复用，不由 Matt update 接管。
+前端 UI 任务核对 `frontendDesign` 的启用选择和来源。明确启用后，按[前端设计能力](references/frontend-design.md)核对 worker 上下文、设计文件写入范围、待用户答复及质量扫描。选择来源为 `unknown` 时先请维护者确认。
 
 **工作树的创建与收尾。** 每个独立派发的实现任务在启用隔离的仓库各用一棵工作树。按[工作树指南](references/worktrees.md)固定起点和最终目标，续接阶段或返修时复用原树。按用户选择合回和清理。
 

@@ -1,45 +1,40 @@
 # 前端设计能力与 Impeccable
 
-Impeccable 是 Matt 的**可选前端设计能力**，不是默认依赖，也不是 Matt 的业务事实或验收权威。Matt 负责通用调度、范围批准、任务状态和跨端影响；Architect 调查需求与未决业务问题；Frontend 在批准范围内使用 Impeccable 完成界面设计与实现；Quality 仍负责 Standards/Spec 审查和真实验收。
+## 接入与版本
 
-## 初始化分流
+从共同父目录运行 `node .matt/runtime/run.mjs plan`。安装前的 `impeccable` 为主工作区静态探测，识别根目录、`.agents/context/` 和 `docs/`。已有资产可供引用。`frontendDesign.provider: "impeccable"` 且 `choiceSource: "explicit"` 表示项目已明确启用。旧记录的 `unknown` 在下次相关任务开始前请维护者用 `update --impeccable on|off --apply` 确认一次。首次默认关闭，显式开启会在映射的前端仓复用已有 skill 或补装缺少的 skill，保留已有产品和设计文档。
 
-从共同父目录运行 `node .matt/runtime/run.mjs plan`，查看 `frontendDesign` 和 `impeccable` 状态：
+安装器固定 npm CLI `4.11.1`，使用 `--providers=codex --scope=project --no-hooks`。`plan` 的 `versions` 分别列出安装器指定的 CLI、实际 skill 元数据、launcher 声明的 engine 版本和已安装 skill 目录摘要。项目需要严格锁定时，先复核分发文件，再将摘要保存为 `.matt/workflow.json` 的 `frontendDesign.skillDigest`。摘要变化时由维护者核对后升级。`hooks: false` 表示 Matt 不安装或开启 hook。`--impeccable off` 关闭 Matt 调用，已有项目 hook 配置和宿主信任状态由维护者管理。
 
-- `provider: "none"`：不安装，前端继续普通 Matt 流程。
-- `provider: "impeccable"` 且 `status: "ready"`：复用前端子仓已有配置，不重新安装或初始化。
-- `provider: "impeccable"` 且 `status: "partial"`：列出缺少的 skill、`PRODUCT.md`、`DESIGN.md` 或 `.impeccable` 资产，交给用户决定下一步。
-- `provider: "impeccable"` 且 `status: "missing"` 表示前端仓里缺少安装产物。核对 `frontend.repo` 后，用 `update --impeccable on` 预览，再加 `--apply` 重试。安装器核实前端的 `SKILL.md` 后才保存此次启用选择。
-- `provider: "none"` 且首次初始化：可用 `matt init --impeccable on|off` 明确选择；交互式初始化默认不安装。非交互环境安全默认为 `off`，建议显式传参记录用户决定。
+## Frontend 开工
 
-用户明确选择安装后，Matt 只在前端子仓执行 pinned 命令：
+1. 功能单从获批的 `task.md`、`acceptance.md` 和共用规则开始，按需读取已有的 `frontend.md`。局部修复从原症状、可观察预期、复现和修复授权开始。
+2. 将本单允许修改的页面、组件和设计资产写入派单正文。用户只要求检查时运行 `audit` 或只读 `critique`，将报告交回。`polish` 会修改代码，仅用于已授权的修复或润色。
+3. 用父目录安装的运行时在本单实际工作树核对上下文。`--target` 是页面或源文件在前端仓中的路径。命令内部调用项目启动器 `engine-probe` 和一次 `context --target`。按输出中的 `resolved`、`versions` 和上游 playbook 继续。`context` 字段保留上游设计指令，其中无人应答和配置写入分支遵循下节约定。开工记录附实际 checkout、SHA、目标及解析出的设计资产路径。工具或必需资料缺失时，指出缺少的目录和受影响步骤，让其他独立任务继续。
 
 ```sh
-cd <frontend-checkout>
-npx --yes impeccable@4.11.1 install --yes --providers=codex --scope=project --no-hooks
+node <父目录>/.matt/runtime/design.mjs context --checkout <worker实际checkout> --sha <startSha> --target <本单页面>
 ```
 
-安装 skill 和运行 `$impeccable init` / `$impeccable document` 是两个步骤。安装不会创建或覆盖 `PRODUCT.md`、`DESIGN.md`，也不会在父目录、后端子仓或 Matt manifest 写入文件。
+## 用户决定与方案修订
 
-## 必须询问用户的问题
+先引用已确认的产品事实、规格和用户给出的授权范围。例如用户已授权 Frontend 决定布局，将原消息和适用页面写入任务包，即可在此范围内执行。`init` 只补充影响产品的未决事实。`shape` 产出带修订号的设计简报，交给用户确认新增的操作或视觉方向。审批业务范围与审批后续简报分别登记。建议、推断、worker 的答复、提问超时或关闭选择页都使未决问题保持待确认。
 
-AI 不得替用户回答 Impeccable 的产品或视觉问题。无法在当前宿主直接提问时，返回「待用户确认」并暂停相关步骤。
+任务尚在需求访谈时，由原用户会话直接提问并等待，草案标出未决处。已登记的前端任务出现新决定时，使用以下流程。
 
-- `$impeccable init`：platform、用户、产品目的、定位、能力、品牌承诺、证据与无障碍要求。
-- `$impeccable document`：已有 `DESIGN.md` 时的 refresh、merge、overwrite 选择，以及哪些页面/组件代表当前系统。
-- `$impeccable shape`：页面目标、目标用户、内容/状态、边界条件和成功信号。
-- 新页面或重大重设计：视觉方向、composition、comp-first/code-first 和设计取舍。
+1. 从 `tasks.mjs list <键>` 取当前版本。用 `design-hold` 登记原问题、选项、推荐理由、受影响步骤及简报修订。任务变为 `held`。Matt 或直收 bot 在原用户会话展示实际方案和返回的 `designDecision.id`。用户可要求其他方案，更新问题或简报时重新 `design-hold`，使用新的 ID。
+2. 在本单最初的 `approve --return-to` 登记宿主用户会话（`codex:<会话UUID>` 或 `orca_session_id:<ID>`）。用户在该会话回复单独一行 `<问题ID> <选项原文>` 时，`design-answer --via codex|orca` 核对原会话中的用户消息。亦可由面向用户的会话用 `--via desktop` 将相同问题交给本人在本机对话框作答，适用于宿主回执不可读或其他宿主。请让用户亲自操作表单。取消、未答或核验失败时保留原问题。
+3. 成功时读回 `designDecisions` 中的修订、答复和来源，交给原执行者在原树续接。本流程只恢复受影响步骤。答复改变已批业务范围时，先走 Matt 的规格修订审批。
 
-已有 `PRODUCT.md`、`DESIGN.md` 或 `.impeccable/` 时只读取和引用，不静默覆盖。设计资产属于前端子仓普通项目文件；Matt 任务包记录路径、提交 SHA 和用户决定。
+```sh
+node .matt/runtime/tasks.mjs design-hold frontend/T01 --at <版本> --revision brief-v2 --question "结算采用哪种布局？" --option 单页 --option 分步 --recommendation "推荐单页，字段较少" --impact "结算页面和相关用例"
+node .matt/runtime/tasks.mjs design-answer frontend/T01 --at <当前版本> --id <问题ID> --revision brief-v2 --via codex
+```
 
-## 工作流分流
+`comp-first/code-first` 的本次选择记在本单。只有用户明确说“保存为项目默认”才修改 `.impeccable/config.json`。用户选“仅本次”或未答时，保留配置原值，包括原先缺少该字段的情况。
 
-1. Frontend 先读取本任务的 `shared.md`、`frontend.md`、`task.md`、`acceptance.md`，再从前端子仓根运行 Impeccable `context`。
-2. 设计能力只能改善 UI 设计和代码质量，不能改变已批准的业务范围、API 契约、权限、数据语义或验收条件。需要改变时回到 Matt/Architect，请用户确认。
-3. `$impeccable critique`、`audit`、`polish` 等报告是设计证据，不是 ship/no-ship 结论。Quality 仍运行 Matt 两轴审查；E2E 仍由配置的 Orca/Midscene 负责。
-4. `frontendDesign.detect: "review"` 时，Quality 或 Frontend 在固定 SHA 上手动运行 `impeccable detect --json` 或 `--sarif`，记录目标、SHA、配置/ignore 文件和退出码。退出 1 是扫描失败，退出 2 是发现问题；两者都不能直接改变任务状态。
-5. 第一阶段固定 `hooks: false`。不要创建或启用 `.codex/hooks.json`，不要运行 `impeccable hooks on`，也不要把 hook findings 当作阻塞门禁。
+局部改动继承既有设计。新建或更换整套视觉系统时，单独列出 `DESIGN.md` 和 `.impeccable/design.json` 的写入范围。已有文件由用户选择刷新、合并或覆盖，并记录授权修订。上游 seeded world 的自动刷新同样按此约定处理。只批准页面时，交付页面并列出待授权的设计文档。
 
-## 新同事与升级
+## 收尾与 Quality
 
-新同事初始化 Matt 时只发现和复用前端已有 Impeccable 配置，不运行 `$impeccable init` / `$impeccable document`，不重装、不覆盖。`matt update` 只更新 Matt 自己受管文件；Impeccable skill、hook、产品/设计资产和 `.impeccable` 由项目维护者单独升级。
+Frontend 按上游适用规则做视觉收尾，将其扫描结果单列。`frontendDesign.detect` 仅控制 Quality 的追加扫描。`off` 表示跳过追加扫描，`review` 时使用[提交或补丁审查流程](review.md)。Quality 可做只读 `detect`；Standards、Spec 和配置的浏览器 E2E 继续按既有规则给出各自结论。

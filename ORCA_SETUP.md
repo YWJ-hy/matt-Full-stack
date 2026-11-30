@@ -65,7 +65,7 @@ node bin/matt.mjs $operation --host orca --workspace "$project"
 node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 ```
 
-Orca 初始化不会替用户安装或回答 Impeccable 问题。若用户明确选择启用，在共同父目录运行 `node bin/matt.mjs init --host orca --workspace "$project" --impeccable on --apply`；已存在 `.agents/skills/impeccable/`、`PRODUCT.md`、`DESIGN.md` 或 `.impeccable/` 时只复用，不重装、不覆盖。第一阶段固定 `hooks: false`，不创建 `.codex/hooks.json`。Matt bot 仍是通用调度入口；只有 Frontend bot 在批准范围内使用 Impeccable，Architect/Quality 负责调查和审查，业务事实与验收仍由用户和项目规格确认。
+用户明确启用 Impeccable 时，运行 `node bin/matt.mjs init --host orca --workspace "$project" --impeccable on --apply`。Matt 复用已有 skill 或补装缺项，列出已有 hook 配置。Frontend 在任务树核对实际上下文，按授权修改界面。Matt 将未决问题交回原用户会话。Quality 对固定候选执行只读扫描、两轴审查及配置的验收。
 
 初始化会把查找共享文档的命令写入父目录 `AGENTS.md` 的受管段。从任何 checkout 发起任务，都按这条说明从共同父目录运行 `node .matt/runtime/docs.mjs`（或调用该脚本的绝对路径），使用本次返回的 `agentDocs` 和 `specs`。具体路径在安装结果中汇报。项目自有模板可放在 `<specs>/_templates/`，没有对应模板时使用本机的 `fallbackTemplates`。第一份需求起草时才创建需求目录。
 

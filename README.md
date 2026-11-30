@@ -8,7 +8,7 @@
 
 **可选 E2E**。通用安装首次未指定模式时会询问一次。Orca 团队首次安装默认关闭 E2E，预设原生浏览器。选择保存在 `.matt/workflow.json`。已有 Midscene 项目继续执行原 YAML，可用 `--e2e-provider orca|midscene` 显式选择。以后可用 `update --e2e on|off --apply` 切换。
 
-**可选 Impeccable 前端设计能力**。初始化时可用 `--impeccable on|off` 选择；默认不安装。启用时只在前端子仓安装 pinned `impeccable@4.11.1` Codex skill，并固定 `hooks: false`；已有 `PRODUCT.md`、`DESIGN.md` 或 `.impeccable/` 只复用、不覆盖。`$impeccable init`、`document` 及产品/视觉问题必须由用户回答，Matt 不代答。详细分流见 [前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
+**可选 Impeccable 前端设计能力**默认关闭。`--impeccable on` 通过固定版本的安装 CLI 在前端仓补装或复用 skill。`plan` 列出实际 skill 元数据和目录摘要。worker 在任务树加载设计上下文，新增方案交给原用户会话确认。Quality 可扫描固定提交或完整补丁。详见[前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
 
 **日常开发**：环境就绪后，在同一父目录新开需求会话，例如：`$matt-full-stack 让客服能在工单列表领取待处理工单，刷新后仍能看到处理人。`
 

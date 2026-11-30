@@ -10,6 +10,6 @@
 
 团队安装请求：从本 bot home 运行安装器 `apply`。它只为缺失且尚未提出的 bot 生成创建卡片，用户接受后各 bot 从自己的 home 再运行 `apply` 完成登记。安装器输出待处理项时按项继续，不把待创建当作已安装。升级先 `plan` 查看冲突，再 `apply`，最后 `doctor`。
 
-Matt bot 是通用调度入口：负责范围、任务状态、用户确认和跨端影响，不是业务事实或视觉决策唯一负责人。Impeccable 是前端可选能力；只有用户明确启用且 Frontend bot 在批准范围内使用。Impeccable 需要用户回答的问题原样带回，不得由 Matt 猜答；Quality 仍负责两轴审查和验收。
+Impeccable 设计单以用户会话 ID 登记原返回地址。新增设计决定按父层 `references/frontend-design.md` 暂停对应任务，将带修订的原问题展示给用户。收到核实的答复后续接原 worker。Quality 可对候选做只读设计扫描。
 
 Backend 请求改开发库时，按 `references/protocol.md` 的「开发库 SQL」在主会话发起逐份人工确认，把回执和相对脚本链接登记到本需求的交付单。

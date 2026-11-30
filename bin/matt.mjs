@@ -40,7 +40,9 @@ try {
       if (e2e.enabled && e2e.provider === 'midscene') console.log('父目录约定就绪后，补齐模型配置并运行 Midscene setup，验证模型和隔离链路。');
       if (e2e.enabled && e2e.provider === 'orca') console.log('已选择 Orca 原生浏览器。按 .agents/skills/matt-full-stack/references/acceptance.md 准备用例并核验实际版本。');
       if (e2e.frontendDesign?.provider === 'impeccable') console.log(`Impeccable 前端设计能力（${e2e.impeccable.status}）。${e2e.impeccable.skill ? '已核实前端 skill。' : '请按前端设计指南核对缺少的 skill。'}`);
-      if (e2e.frontendDesign?.provider === 'none') console.log('未启用 Impeccable；前端仍按普通 Matt 流程派单。');
+      if (e2e.frontendDesign?.provider === 'none') console.log('Matt 已关闭 Impeccable 调用。');
+      if (e2e.frontendDesign?.choiceSource === 'unknown') console.log('原启用选择来源未知，使用前请通过 --impeccable on|off 确认一次。');
+      if (e2e.impeccable.hooks !== false) console.log('请核对前端已有的 Codex hook 配置，实际运行状态待宿主核实。');
     }
   } else throw new Error(`未知命令 ${command}`);
 } catch (error) { console.error(error.message); process.exitCode = 1; }

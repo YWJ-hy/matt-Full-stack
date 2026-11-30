@@ -69,7 +69,7 @@ async function main() {
     const frontendDesign = savedFrontendDesign(workflow.frontendDesign);
     const impeccable = inspectImpeccable(root, workspace.frontend?.repo);
     const result = { enabled: e2e.enabled, provider: provider ?? null };
-    if (frontendDesign.provider !== 'none' || impeccable.provider === 'impeccable') Object.assign(result, { frontendDesign, impeccable });
+    if (frontendDesign.provider !== 'none' || impeccable.provider === 'impeccable') Object.assign(result, { frontendDesign, impeccable, reviewDetector: frontendDesign.detect, detectorScope: 'Quality 追加扫描；Frontend 的上游收尾扫描单列' });
     console.log(JSON.stringify(result));
     return 0;
   }

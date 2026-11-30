@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { encode, json, safePath, write } from './workspace-files.mjs';
+import { verifyAnswer } from './design-answer.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const ledger = '.matt/private/tasks.json';
@@ -13,6 +14,8 @@ const commands = {
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
   progress: ['at', 'actor', 'evidence', 'tree'], deliver: ['at', 'actor', 'evidence'],
   cancel: ['at', 'evidence'], hold: ['at', 'evidence'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
+  'design-hold': ['at', 'revision', 'question', 'option', 'recommendation', 'impact'],
+  'design-answer': ['at', 'id', 'revision', 'via'],
   use: ['at', 'actor'], release: ['at', 'actor'],
   cleanup: ['at', 'actor', 'evidence'], removed: ['at', 'actor', 'evidence'], retain: ['at', 'actor', 'evidence'],
 };
@@ -155,14 +158,30 @@ function dispatch(tasks, task, command, options) {
   }
 }
 
-function transition(tasks, command, key, options) {
+function transition(tasks, command, key, options, receipt) {
   let task = tasks.find(item => item.key === key);
   const actor = options.actor;
   if (task && command !== 'follow' && String(task.version) !== options.at) throw new Error('任务已登记或版本已变化，请 list 核对负责人和回执');
   if (!task && command !== 'approve') throw new Error('缺少此任务的批准或明确修复授权记录');
   if (task?.status === 'canceled' && !['follow', 'receipt', 'release', 'cleanup', 'retain', 'removed'].includes(command)) throw new Error('任务已取消');
   if (task?.cleanup && !['follow', 'receipt', 'removed', 'retain'].includes(command)) throw new Error('工作树正在清理或已移除，请先核对现场');
-  if (command === 'approve') {
+  if (task?.designDecision && !['design-answer', 'design-hold', 'cancel', 'follow', 'release', 'receipt'].includes(command)) throw new Error('待用户确认设计问题');
+  if (command === 'design-hold') {
+    if (!key.startsWith('frontend/') || (!task.designDecision && !['approved','claimed','sent','accepted','working'].includes(task.status))) throw new Error('需要正在开发或待派的前端任务');
+    const choices = [...new Set((options.option ?? []).map(value => required(value, '可选择的答复')))];
+    if (!choices.length || choices.some(value => /[\r\n]/.test(value))) throw new Error('需要单行 --option');
+    const decision = { id: randomUUID(), revision: required(options.revision, '方案修订'), question: required(options.question, '原问题'),
+      options: choices, recommendation: required(options.recommendation, '推荐及理由'), impact: required(options.impact, '受影响步骤'),
+      origin: task.returns[0], resumeStatus: task.designDecision?.resumeStatus ?? task.status };
+    task.designDecision = decision;
+    task.status = 'held';
+  } else if (command === 'design-answer') {
+    const decision = task.designDecision;
+    if (!receipt || decision?.id !== options.id || decision.revision !== options.revision) throw new Error('待用户确认的方案已变化');
+    (task.designDecisions ??= []).push({ ...decision, ...receipt });
+    task.status = decision.resumeStatus;
+    delete task.designDecision;
+  } else if (command === 'approve') {
     task = approve(tasks, task, key, options);
   } else if (command === 'follow') {
     const origin = required(options['return-to'], '返回会话');
@@ -173,6 +192,7 @@ function transition(tasks, command, key, options) {
   } else if (command === 'cancel') {
     required(options.evidence, '执行者已退出或从未启动及待处理操作的核对结果');
     task.status = 'canceled';
+    delete task.designDecision;
   } else if (command === 'hold') {
     required(options.evidence, '暂停或返修依据');
     task.status = 'held';
@@ -191,7 +211,7 @@ function transition(tasks, command, key, options) {
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const flags = commands[command].map(name => [name, { type: 'string', multiple: ['needs', 'integration'].includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: 'string', multiple: ['needs', 'integration', 'option'].includes(name) }]);
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   if (command === 'list') {
@@ -199,6 +219,13 @@ function main() {
     return tasks.filter(task => !positionals.length || task.key === positionals[0]).map(task => inspect(tasks, task));
   }
   const key = taskKey(positionals[0]);
+  let receipt;
+  if (command === 'design-answer') {
+    const task = load().tasks.find(item => item.key === key);
+    const decision = task?.designDecision;
+    if (!decision || task.status !== 'held' || String(task.version) !== values.at || decision.id !== values.id || decision.revision !== values.revision) throw new Error('核对待用户确认的问题 ID、任务版本和方案修订');
+    receipt = verifyAnswer(decision, values.via); // Never hold the shared task lock while the person answers.
+  }
   const lock = safePath(root, '.matt/private/tasks.lock');
   mkdirSync(dirname(lock), { recursive: true });
   let fd;
@@ -210,7 +237,7 @@ function main() {
   try {
     writeFileSync(fd, String(process.pid));
     const db = load();
-    const changed = transition(db.tasks, command, key, values);
+    const changed = transition(db.tasks, command, key, values, receipt);
     write(root, ledger, encode(db));
     return inspect(db.tasks, changed);
   } finally {

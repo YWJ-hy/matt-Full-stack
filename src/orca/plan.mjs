@@ -6,7 +6,7 @@ import { source, version } from '../release.mjs';
 import { skillSources } from '../matt-skills.mjs';
 import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { documentLocations } from '../../templates/runtime/docs.mjs';
-import { parseWorkflow, savedProvider } from '../../templates/runtime/workflow.mjs';
+import { parseWorkflow, savedFrontendDesign, savedProvider } from '../../templates/runtime/workflow.mjs';
 import { inspectImpeccable } from '../../templates/runtime/frontend-design.mjs';
 import { digest, encode, json, read, soulSection } from './files.mjs';
 import { inventory } from './cli.mjs';
@@ -150,7 +150,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       if (!existsSync(documents.agentDocs) || !read(documents.agentDocs, name)?.trim()) pending.push({ kind: 'conventions', detail: `缺少共享约定：${join(documents.agentDocs, name)}；请核对分支和已选路径` });
     }
   } else if (!/^## Agent skills\s*$/m.test(conventions)) pending.push({ kind: 'conventions', detail: '父目录尚未登记 Agent skills 共享约定，请按 AI_SETUP.md 完成环境接入' });
-  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
+  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
     if (!read(root, path)?.trim()) pending.push({ kind: 'workspace-assets', detail: `父层工作流文件缺失或为空：${path}；请用 matt update 修复` });
   }
   for (const [role, repo] of Object.entries(repos)) if (!repo.selector) pending.push({ kind: 'repo', role, detail: `apply 将注册 ${repo.checkout}` });
@@ -204,7 +204,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
     if (bot.paused) pending.push({ kind: 'paused', role, detail: `${name} 在 Orca 中已暂停` });
   }
   const database = planDatabase(root, bots, state, client, changes, conflicts, pending);
-  return { root, config, database, state, documents, e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: workflow.frontendDesign ?? { provider: 'none', detect: 'review', hooks: false }, impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config) };
+  return { root, config, database, state, documents, e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: savedFrontendDesign(workflow.frontendDesign), impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config) };
 }
 
 function relativeRepo(root, checkout) {

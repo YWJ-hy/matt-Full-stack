@@ -8,7 +8,7 @@
 
 Orca bot 团队按 [ORCA_SETUP.md](ORCA_SETUP.md) 的 `--host orca` 流程执行。该入口已指定首次安装默认值，项目约定可在同一会话补齐，父目录就绪后继续登记 bot。下文的首次模式选择适用于通用安装。
 
-首次接入且尚无选择时，先问用户：「只做开发派单（推荐），还是同时启用浏览器 E2E？」以及「是否在前端子仓安装可选的 Impeccable 设计能力（默认不安装）？」用户已说明则直接采用。交互终端也会在首次 `init --apply` 询问；非交互环境的 Impeccable 选择安全默认为 `off`，建议显式传 `--impeccable off|on` 记录决定。已有配置直接沿用，升级见第 5 节。已存在 Impeccable skill 或设计资产时只检测和复用，不重新安装、不运行初始化、不覆盖文件。已接入 Orca 团队的工作区首次开启时默认选 Orca；团队配置尚未创建时，初始化用 `--e2e on --e2e-provider orca`。普通工作区默认使用 Midscene。
+首次接入且尚无选择时，先问用户「只做开发派单（推荐），还是同时启用浏览器 E2E？」以及「是否在前端子仓启用 Impeccable 设计能力（默认关闭）？」用户已说明则直接采用。交互终端也会在首次 `init --apply` 询问。非交互环境默认关闭。已有明确选择直接沿用，升级见第 5 节。首次探测到的设计文档可直接引用。已接入 Orca 团队的工作区首次开启时默认选 Orca，团队配置尚未创建时，初始化用 `--e2e on --e2e-provider orca`。普通工作区默认使用 Midscene。
 
 在**消费父目录**启动终端；定位本地工具包。下例是 PowerShell（所选模式为仅开发；启用 E2E 时将两条命令的 `off` 改为 `on`）：
 
@@ -21,7 +21,7 @@ node $matt init --e2e off --impeccable off --apply
 node $matt init
 ```
 
-明确启用 Impeccable 时使用 `node $matt init --e2e off --impeccable on --apply`。安装器只在前端子仓执行 `npx impeccable@4.11.1 install --providers=codex --scope=project --no-hooks`，不会安装 `impeccable-hook`。安装完成后，是否运行 `$impeccable init`、`$impeccable document` 及其产品/视觉问题，必须由用户逐项回答；AI 不得代答。
+明确启用时使用 `node $matt init --e2e off --impeccable on --apply`。Matt 使用 `impeccable@4.11.1` 安装 CLI，关闭新 hook 安装。选择来源为 `unknown` 的旧项目在下一次设计任务前用 `update --impeccable on|off --apply` 确认。项目锁定 skill 摘要、现有 hook 状态和用户答复流程见前端设计指南。
 
 使用 Node 22.12+ 的受支持 LTS 版本。上游独立保存；不需要发布 npm 包或把下游变为 monorepo。可用 `--workspace <父目录>` 显式指定目标。末次输出 `changes=0` 仅表示工具文件同步完成。父目录不必有 `.git`；不自动建立、嵌套或提交 Git 仓库。已有子仓的安装、调试、提交仍按各自指令执行。
 

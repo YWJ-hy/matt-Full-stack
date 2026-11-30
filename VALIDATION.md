@@ -1,5 +1,11 @@
 # 验证记录 · matt-Full-stack
 
+## 1.21.0 Impeccable 用户决定与候选版本扫描
+
+`npm test` 49 项通过。临时消费工作区覆盖旧选择来源确认、skill 摘要变化、已有 hook 提示、工作树缺少启动器，以及原用户会话选择 B 后恢复同一 worker 的任务。Codex 消息来源测试使用宿主日志夹具。真实 Orca 用户回执及各平台桌面表单仍待现场验证。
+
+Windows 实际安装样本中，安装 CLI 指定版本为 `4.11.1`，读取的 skill 为 `4.12.0`，启动器实际返回 engine `0.1.32`。运行时在含空格的前端路径解析到 `docs/PRODUCT.md` 和 `docs/DESIGN.md`。Quality 扫描合成 CSS 的固定基线返回 `clean`，应用对应 SHA-256 的补丁后返回 `findings` 并检出 `gradient-text`。
+
 ## 1.20.2 Orca 评审前委派
 
 Windows 上 `npm test` 共 42 项通过，两个工作流 skill 均通过 `quick_validate.py`。回归测试在临时工作区安装 bot 团队，用模拟的 Orca 客户端核对 Matt 向项目配置的架构师只发送一次 `question`，并验证 Quality 委派和原聊天续接。接收方暂停时在发送前报告阻塞。遇到传输超时或只有 worker 回执时，保留原请求供核对，重复调用不会再发消息。真实 Orca 聊天中的接单和规格交回仍待现场验证。

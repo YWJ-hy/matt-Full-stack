@@ -9,6 +9,8 @@ export function validateFrontendDesign(value) {
   if (value === undefined) return value;
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('frontendDesign 需要对象');
   if (value.provider !== undefined && !['none', 'impeccable'].includes(value.provider)) throw new Error('frontendDesign.provider 只接受 none 或 impeccable');
+  if (value.choiceSource !== undefined && !['explicit', 'default', 'unknown'].includes(value.choiceSource)) throw new Error('frontendDesign.choiceSource 无效');
+  if (value.skillDigest !== undefined && !/^[a-f0-9]{64}$/.test(value.skillDigest)) throw new Error('frontendDesign.skillDigest 需要 SHA-256');
   if (value.detect !== undefined && !['review', 'off'].includes(value.detect)) throw new Error('frontendDesign.detect 只接受 review 或 off');
   if (value.hooks !== undefined && value.hooks !== false) throw new Error('frontendDesign.hooks 当前只能为 false；impeccable-hook 尚未接入');
   return value;
@@ -33,6 +35,8 @@ export function savedFrontendDesign(value) {
   const design = value ?? {};
   return {
     provider: design.provider ?? 'none',
+    choiceSource: design.choiceSource ?? (design.provider === 'impeccable' ? 'unknown' : 'default'),
+    ...(design.skillDigest ? { skillDigest: design.skillDigest } : {}),
     detect: design.detect ?? 'review',
     hooks: design.hooks ?? false,
   };

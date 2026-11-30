@@ -117,9 +117,9 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   let designState = inspectImpeccable(root, workspace.frontend?.repo);
   const currentDesign = savedFrontendDesign(workflow.frontendDesign);
   const designProvider = requestedImpeccable === undefined
-    ? (workflow.frontendDesign?.provider ?? (designState.provider === 'impeccable' ? 'impeccable' : currentDesign.provider))
+    ? currentDesign.provider
     : requestedImpeccable ? 'impeccable' : 'none';
-  const frontendDesign = { ...currentDesign, provider: designProvider };
+  const frontendDesign = { ...currentDesign, provider: designProvider, choiceSource: requestedImpeccable === undefined ? currentDesign.choiceSource : 'explicit' };
   const shouldPersistDesign = oldWorkflow === null || requestedImpeccable !== undefined || workflow.frontendDesign !== undefined || designState.provider === 'impeccable';
   if (shouldPersistDesign && JSON.stringify(frontendDesign) !== JSON.stringify(workflow.frontendDesign ?? {})) {
     workflow.frontendDesign = frontendDesign;
@@ -206,7 +206,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   for (const change of changes) console.log(`${change.action} ${change.name}`);
   if (conflicts) throw new Error(`${conflicts} 处冲突，本次未应用；请对比模板或查看 AI_SETUP.md 的 --keep`);
   // Verify the optional child install before committing the parent's workflow and manifest.
-  if (requestedImpeccable === true && designState.provider === 'none') {
+  if (requestedImpeccable === true && !designState.skill) {
     const checkout = designState.root;
     if (!checkout) throw new Error('已选择 Impeccable，请核对 .matt/workspace.json 的 frontend.repo 是否为共同父目录下的实际 Git 子仓');
     console.log(`install impeccable@${impeccableVersion} (${checkout})`);
@@ -217,6 +217,10 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
     }
   } else if (designProvider === 'impeccable' && !designState.skill) {
     console.log(`Impeccable ${designState.status}：缺少前端 skill，请核对现有设计资产及安装状态。`);
+  }
+  if (requestedImpeccable === true && (apply || designState.skill)) {
+    if (!designState.paths?.launcher) throw new Error('Impeccable 缺少本平台的启动器，请维护者修复前端 skill');
+    if (frontendDesign.skillDigest && frontendDesign.skillDigest !== designState.versions.skillDigest) throw new Error('Impeccable skillDigest 与项目锁不符，请核对已安装分发包');
   }
   if (apply) for (const { name, old, next, action } of changes) {
     if (read(root, name) !== old) throw new Error(`文件在预览后发生变化：${name}，请重新运行`);
@@ -245,9 +249,8 @@ export async function install(root, command, apply, keep, requestedE2e, requeste
   if (fresh && discover(root).candidates.length < 2) throw new Error('首次安装需要在包含至少两个独立 Git 子仓库的共同父目录执行');
   if (!apply) return sync(root, command, false, keep, requestedE2e, requestedProvider, requestedImpeccable, host);
   const hasWorkflow = existsSync(safePath(root, workflowPath));
-  const existingDesign = !hasWorkflow ? inspectImpeccable(root, frontendWorkspace(root).frontend?.repo) : null;
   if (host !== 'orca' && fresh && command === 'init' && requestedE2e === undefined && !hasWorkflow) requestedE2e = await askE2e();
-  if (host !== 'orca' && fresh && command === 'init' && requestedImpeccable === undefined && !hasWorkflow && existingDesign?.provider !== 'impeccable') requestedImpeccable = await askImpeccable();
+  if (host !== 'orca' && fresh && command === 'init' && requestedImpeccable === undefined && !hasWorkflow) requestedImpeccable = await askImpeccable();
   return withInstallLock(root, () => sync(root, command, true, keep, requestedE2e, requestedProvider, requestedImpeccable, host));
 }
 

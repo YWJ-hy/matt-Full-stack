@@ -7,7 +7,7 @@ export function parseImpeccableOption(value) {
 }
 
 export async function askImpeccable() {
-  if (!process.stdin.isTTY || !process.stdout.isTTY) return false;
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return undefined;
   const prompt = createInterface({ input: process.stdin, output: process.stdout });
   try {
     const answer = (await prompt.question('是否在前端子仓安装可选的 Impeccable 设计能力？[y/N，默认不安装] ')).trim().toLowerCase();
