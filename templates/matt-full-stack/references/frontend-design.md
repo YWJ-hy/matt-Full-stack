@@ -9,6 +9,7 @@ Impeccable 是 Matt 的**可选前端设计能力**，不是默认依赖，也�
 - `provider: "none"`：不安装，前端继续普通 Matt 流程。
 - `provider: "impeccable"` 且 `status: "ready"`：复用前端子仓已有配置，不重新安装或初始化。
 - `provider: "impeccable"` 且 `status: "partial"`：列出缺少的 skill、`PRODUCT.md`、`DESIGN.md` 或 `.impeccable` 资产，交给用户决定下一步。
+- `provider: "impeccable"` 且 `status: "missing"` 表示前端仓里缺少安装产物。核对 `frontend.repo` 后，用 `update --impeccable on` 预览，再加 `--apply` 重试。安装器核实前端的 `SKILL.md` 后才保存此次启用选择。
 - `provider: "none"` 且首次初始化：可用 `matt init --impeccable on|off` 明确选择；交互式初始化默认不安装。非交互环境安全默认为 `off`，建议显式传参记录用户决定。
 
 用户明确选择安装后，Matt 只在前端子仓执行 pinned 命令：

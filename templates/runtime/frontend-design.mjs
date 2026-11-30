@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 export const impeccableVersion = '4.11.1';
 
@@ -20,20 +20,22 @@ function hookUsesImpeccable(root) {
 }
 
 export function inspectImpeccable(root, frontendRepo) {
-  const repo = typeof frontendRepo === 'string' && frontendRepo ? resolve(root, frontendRepo) : null;
-  if (!repo || relative(resolve(root), repo).startsWith('..') || !existsSync(repo)) {
+  const directChild = typeof frontendRepo === 'string' && /^[^/\\:]+$/.test(frontendRepo) && !['.', '..'].includes(frontendRepo);
+  const repo = directChild ? resolve(root, frontendRepo) : null;
+  if (!repo || !lstatSync(repo, { throwIfNoEntry: false })?.isDirectory() || !existsSync(join(repo, '.git'))) {
     return { status: 'unavailable', provider: 'none', root: null, skill: false, product: false, design: false, sidecar: false, hooks: false };
   }
-  const skill = file(repo, '.agents/skills/impeccable/SKILL.md') ?? file(repo, '.agents/skills/impeccable/SKILL.src.md');
+  const skillDir = directory(repo, '.agents/skills/impeccable');
+  const skill = file(repo, '.agents/skills/impeccable/SKILL.md');
   const product = file(repo, 'PRODUCT.md') ?? file(repo, 'product.md');
   const design = file(repo, 'DESIGN.md') ?? file(repo, 'design.md');
-  const sidecar = directory(repo, '.impeccable') && (file(repo, '.impeccable/design.json') || file(repo, '.impeccable/config.json'));
+  const sidecar = directory(repo, '.impeccable');
   const hooks = hookUsesImpeccable(repo);
-  const configured = !!(skill || product || design || sidecar);
+  const configured = !!(skill || skillDir || product || design || sidecar);
   return {
     status: configured ? (skill && product && design ? 'ready' : 'partial') : 'missing',
     provider: configured ? 'impeccable' : 'none', root: repo,
     skill: !!skill, product: !!product, design: !!design, sidecar: !!sidecar, hooks,
-    paths: { skill, product, design, sidecar: sidecar ? join(repo, '.impeccable') : null },
+    paths: { skill, product, design, sidecar },
   };
 }

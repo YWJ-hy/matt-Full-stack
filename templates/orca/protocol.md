@@ -10,7 +10,7 @@ Matt 收到新需求或跨端业务变更时，将用户原文或来源、项目
 node "<installer>" delegate-review --workspace "<workspaceRoot>" --to architect --request "<需求引用>/v1" --subject "<需求名> · 架构调查" --body-file "<正文文件绝对路径>" --json
 ```
 
-命令核对 Matt 和收件 bot 的本机绑定，首次向收件 bot 的新聊天发送 `question`，按角色和请求标识保存回执到 `.matt/private/review-requests/`。收件 bot 在自己的会话分析，按需启动调查 worker。完成后用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 交回规格或用例的路径、修订和待决定问题。
+命令核对当前 Matt 会话、双方 bot home 的项目身份标记和已登记的 bot ID。核对成功后，首次以 `bot:<已核实的ID>` 向收件方的新聊天发送 `question`，按角色和请求标识保存回执到 `.matt/private/review-requests/`。收件 bot 在自己的会话分析，按需启动调查 worker。完成后用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 交回规格或用例的路径、修订和待决定问题。
 
 - 拿到 `sent` 和 `messageId` 后报告「已发给目标 bot，等待接单」。看到目标会话的接单消息或执行记录后才报告「已接单」。收到产物并核对路径和修订后报告「草案已返回」。
 - 重查同一委派使用相同请求标识和正文。补充或修订使用新的请求标识，并传 `--chat <原聊天ID>`。从目标 bot 的回信或 `orca bot chats --bot <目标 bot 名>` 核对该 ID。

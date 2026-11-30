@@ -58,6 +58,15 @@ export function validateHome(home, homes) {
   return actual;
 }
 
+export function checkBotHome({ root, projectId, role, botId, home, homes, bound }) {
+  home = validateHome(home, homes);
+  const identity = encode({ format: 1, workspaceRoot: root, projectId, role, botId });
+  const marker = read(home, markerPath);
+  if (marker !== null && digest(marker) !== digest(identity)) throw new Error(`${home} 已绑定其他项目或角色，请核对 ${markerPath}`);
+  if (bound && marker === null) throw new Error(`${home} 缺少身份标记，请恢复绑定`);
+  return { home, newMarker: marker === null ? identity : null };
+}
+
 export function loadState(root, config) {
   const state = json(root, statePath, { format: 1, toolkitVersion: version, workspaceRoot: root, projectId: config.projectId, bots: {}, offers: {} });
   if (state.format !== 1 || typeof state.toolkitVersion !== 'string' || !/^\d+\.\d+\.\d+$/.test(state.toolkitVersion) || typeof state.workspaceRoot !== 'string' || !samePath(state.workspaceRoot, root) || state.projectId !== config.projectId) throw new Error('安装状态与当前项目不符，请核对 orca-install.json');
@@ -176,12 +185,9 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       pending.push({ kind: 'binding', role, detail: `在 ${name} 的会话中从自己的 home 运行 apply` });
       continue;
     }
-    home = validateHome(home, homes);
-    const identity = { format: 1, workspaceRoot: root, projectId: config.projectId, role, botId: bot.id };
-    const marker = read(home, markerPath);
-    if (marker !== null && digest(marker) !== digest(encode(identity))) throw new Error(`${home} 已绑定其他项目或角色，请核对 ${markerPath}`);
-    if (saved && marker === null) throw new Error(`${home} 缺少身份标记，请恢复绑定后再升级`);
-    if (!saved && marker === null) changes.push({ root: home, path: markerPath, old: null, next: encode(identity), action: 'bind', role });
+    const checked = checkBotHome({ root, projectId: config.projectId, role, botId: bot.id, home, homes, bound: !!saved });
+    home = checked.home;
+    if (checked.newMarker) changes.push({ root: home, path: markerPath, old: null, next: checked.newMarker, action: 'bind', role });
     const files = desiredFiles(root, config, role, repos, documents), hashes = {};
     for (const [path, content] of Object.entries(files)) {
       const old = read(home, path);

@@ -101,8 +101,9 @@ function manageTree(task, command, options) {
 function dispatch(tasks, task, command, options) {
   const actor = options.actor;
   required(actor, '执行或派发会话 --actor');
+  const recordingAcceptedTree = command === 'progress' && task.status === 'accepted' && options.tree !== undefined;
   const missing = blockers(tasks, task.needs, task.inputs);
-  if (!['receipt', 'sent'].includes(command) && missing.length) throw new Error('开发依赖未交付或已换版：' + missing.join(', '));
+  if (!recordingAcceptedTree && !['receipt', 'sent'].includes(command) && missing.length) throw new Error('开发依赖未交付或已换版：' + missing.join(', '));
   switch (command) {
     case 'claim': {
       if (task.status !== 'approved') throw new Error('任务已认领或暂停，请核对已有派单');
@@ -136,7 +137,7 @@ function dispatch(tasks, task, command, options) {
     }
     case 'progress':
     case 'deliver': {
-      if (task.status !== 'working' || actor !== task.owner) throw new Error('当前会话未持有本任务');
+      if (actor !== task.owner || (task.status !== 'working' && !recordingAcceptedTree)) throw new Error('当前会话未持有本任务');
       required(options.evidence, '阶段证据、交接引用或阻塞原因');
       if (options.tree !== undefined) {
         if (!task.isolated) throw new Error('共享 checkout 的路径记入交接证据，不能登记为可清理的隔离工作树');

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { systemEnv } from './system-env.mjs';
 import { parseWorkflow, savedFrontendDesign, savedProvider, workflowPath } from './workflow.mjs';
 import { inspectImpeccable } from './frontend-design.mjs';
+import { json } from './workspace-files.mjs';
 
 const [command, selected, ...extra] = process.argv.slice(2);
 const root = process.cwd();
@@ -64,7 +65,7 @@ async function main() {
   const { e2e } = workflow;
   const provider = savedProvider(e2e);
   if (command === 'plan' && !selected && !extra.length) {
-    const workspace = JSON.parse(readFileSync('.matt/workspace.json', 'utf8'));
+    const workspace = json(root, '.matt/workspace.json');
     const frontendDesign = savedFrontendDesign(workflow.frontendDesign);
     const impeccable = inspectImpeccable(root, workspace.frontend?.repo);
     const result = { enabled: e2e.enabled, provider: provider ?? null };
@@ -98,7 +99,7 @@ async function main() {
     return 0;
   }
   if (command === 'model') return verifyModel();
-  const workspace = JSON.parse(readFileSync('.matt/workspace.json', 'utf8'));
+  const workspace = json(root, '.matt/workspace.json');
   if (command === 'doctor') {
     let ok = true;
     for (const role of ['frontend', 'backend']) {

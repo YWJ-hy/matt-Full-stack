@@ -2,13 +2,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { blocks, e2eManaged, e2eSeeds, managed, seeds, source, specTemplates, version } from './release.mjs';
 import { discover } from './discover.mjs';
 import { skillSources } from './matt-skills.mjs';
 import { askE2e } from './e2e-option.mjs';
 import { parseWorkflow, savedFrontendDesign, savedProvider, validateProvider, workflowPath } from '../templates/runtime/workflow.mjs';
 import { documentLocations, localChoice, marker } from '../templates/runtime/docs.mjs';
+import { json } from '../templates/runtime/workspace-files.mjs';
 import { askImpeccable } from './frontend-design-option.mjs';
 import { inspectImpeccable, impeccableVersion } from './impeccable.mjs';
 
@@ -83,14 +84,11 @@ function atomicWrite(root, name, text) {
 }
 
 function frontendWorkspace(root) {
-  const text = read(root, '.matt/workspace.json');
-  if (text !== null) {
-    try { return JSON.parse(text.replace(/^\uFEFF/, '')); } catch {
-      if (discover(root).config.frontend?.repo) return discover(root).config;
-      throw new Error('.matt/workspace.json 需要有效的 JSON');
-    }
-  }
-  return discover(root).config;
+  const path = '.matt/workspace.json';
+  if (!existsSync(safePath(root, path))) return discover(root).config;
+  const mapping = json(root, path);
+  if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) throw new Error(`${path} 需要 JSON 对象`);
+  return mapping;
 }
 
 function sync(root, command, apply, keep, requestedE2e, requestedProvider, requestedImpeccable, host) {
@@ -116,12 +114,12 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
     workflowChanged = true;
   }
   const workspace = frontendWorkspace(root);
-  const designState = inspectImpeccable(root, workspace.frontend?.repo);
+  let designState = inspectImpeccable(root, workspace.frontend?.repo);
   const currentDesign = savedFrontendDesign(workflow.frontendDesign);
   const designProvider = requestedImpeccable === undefined
     ? (workflow.frontendDesign?.provider ?? (designState.provider === 'impeccable' ? 'impeccable' : currentDesign.provider))
     : requestedImpeccable ? 'impeccable' : 'none';
-  const frontendDesign = { provider: designProvider, detect: designProvider === 'impeccable' ? 'review' : currentDesign.detect, hooks: false };
+  const frontendDesign = { ...currentDesign, provider: designProvider };
   const shouldPersistDesign = oldWorkflow === null || requestedImpeccable !== undefined || workflow.frontendDesign !== undefined || designState.provider === 'impeccable';
   if (shouldPersistDesign && JSON.stringify(frontendDesign) !== JSON.stringify(workflow.frontendDesign ?? {})) {
     workflow.frontendDesign = frontendDesign;
@@ -188,9 +186,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
     existsSync(safePath(root, '.matt/orca.json')) || existsSync(safePath(root, marker)) ||
     discover(root).candidates.some(({ repo }) => existsSync(join(root, repo, marker)));
   if (useLocalTemplates) {
-    const file = read(root, '.matt/workspace.json');
-    const mapping = file === null ? discover(root).config : JSON.parse(file.replace(/^\uFEFF/, ''));
-    const docs = documentLocations(root, mapping);
+    const docs = documentLocations(root, workspace);
     if (docs.status === 'ambiguous') throw new Error('存在多份文档配置，请先用 matt docs 查看候选并选择 --owner');
     if (localDocs === null && docs.source) changes.push({ action: 'seed', name: localChoice, old: null, next: encode({ expectedOwner: docs.owner }) });
   }
@@ -198,7 +194,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   for (const name of specTemplates) projectSeeds[`${templates}/${name}`] = `templates/spec/${name}`;
   if (host === 'orca') projectSeeds['.matt/sessions.json'] = 'templates/orca/sessions.json';
   for (const [name, src] of Object.entries(projectSeeds)) {
-    if (!seeded.has(name) && !existsSync(safePath(root, name))) changes.push({ name, old: null, next: src ? template(src) : encode(discover(root).config), action: 'seed' });
+    if (!seeded.has(name) && !existsSync(safePath(root, name))) changes.push({ name, old: null, next: src ? template(src) : encode(workspace), action: 'seed' });
     if (seeded.has(name) && Object.hasOwn(originalSpecSeeds, src)) {
       const old = read(root, name);
       if (originalSpecSeeds[src].includes(digest(old))) changes.push({ name, old, next: template(src), action: 'update' });
@@ -209,6 +205,19 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   if (digest(previous) !== digest(manifest)) changes.push({ name: statePath, old: previous, next: manifest, action: 'manifest' });
   for (const change of changes) console.log(`${change.action} ${change.name}`);
   if (conflicts) throw new Error(`${conflicts} 处冲突，本次未应用；请对比模板或查看 AI_SETUP.md 的 --keep`);
+  // Verify the optional child install before committing the parent's workflow and manifest.
+  if (requestedImpeccable === true && designState.provider === 'none') {
+    const checkout = designState.root;
+    if (!checkout) throw new Error('已选择 Impeccable，请核对 .matt/workspace.json 的 frontend.repo 是否为共同父目录下的实际 Git 子仓');
+    console.log(`install impeccable@${impeccableVersion} (${checkout})`);
+    if (apply) {
+      installImpeccable(checkout);
+      designState = inspectImpeccable(root, workspace.frontend.repo);
+      if (!designState.skill) throw new Error(`Impeccable 安装后缺少 ${join(checkout, '.agents/skills/impeccable/SKILL.md')}，请核对安装结果`);
+    }
+  } else if (designProvider === 'impeccable' && !designState.skill) {
+    console.log(`Impeccable ${designState.status}：缺少前端 skill，请核对现有设计资产及安装状态。`);
+  }
   if (apply) for (const { name, old, next, action } of changes) {
     if (read(root, name) !== old) throw new Error(`文件在预览后发生变化：${name}，请重新运行`);
     if (action === 'remove-duplicate') unlinkSync(safePath(root, name));
@@ -218,18 +227,15 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   return { ...workflow.e2e, frontendDesign, impeccable: designState };
 }
 
-function installImpeccable(root, workspace, state) {
-  if (state.frontendDesign.provider !== 'impeccable' || state.impeccable.skill) return;
-  const repo = workspace.frontend?.repo;
-  if (!repo) throw new Error('已选择 Impeccable，但未能确定 frontend 子仓；请先核对 .matt/workspace.json');
-  if (typeof repo !== 'string' || !repo || repo.includes('/') || repo.includes('\\') || ['.', '..'].includes(repo)) throw new Error('已选择 Impeccable，但 frontend.repo 不是直接子仓名称');
-  const checkout = resolve(root, repo);
-  const actual = realpathSync(checkout);
-  if (relative(root, actual).startsWith('..') || dirname(actual) !== root || !existsSync(join(actual, '.git'))) throw new Error('已选择 Impeccable，但 frontend.repo 不是共同父目录下的实际 Git 子仓');
-  console.log(`在前端子仓安装 Impeccable（${repo}），不启用 hook…`);
-  execFileSync(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['--yes', `impeccable@${state.impeccableVersion}`, 'install', '--yes', '--providers=codex', '--scope=project', '--no-hooks'], {
-    cwd: actual, stdio: 'inherit', windowsHide: true,
-  });
+function installImpeccable(checkout) {
+  const args = ['--yes', `impeccable@${impeccableVersion}`, 'install', '--yes', '--providers=codex', '--scope=project', '--no-hooks'];
+  const options = { cwd: checkout, stdio: 'inherit', windowsHide: true };
+  if (process.platform === 'win32') {
+    // Node cannot execute .cmd directly. Only fixed arguments enter cmd, never the checkout path.
+    execFileSync('cmd.exe', ['/d', '/c', 'npx.cmd', ...args], {
+      ...options, env: { ...process.env, NoDefaultCurrentDirectoryInExePath: '1' },
+    });
+  } else execFileSync('npx', args, options);
 }
 
 export async function install(root, command, apply, keep, requestedE2e, requestedProvider, requestedImpeccable, host) {
@@ -242,12 +248,7 @@ export async function install(root, command, apply, keep, requestedE2e, requeste
   const existingDesign = !hasWorkflow ? inspectImpeccable(root, frontendWorkspace(root).frontend?.repo) : null;
   if (host !== 'orca' && fresh && command === 'init' && requestedE2e === undefined && !hasWorkflow) requestedE2e = await askE2e();
   if (host !== 'orca' && fresh && command === 'init' && requestedImpeccable === undefined && !hasWorkflow && existingDesign?.provider !== 'impeccable') requestedImpeccable = await askImpeccable();
-  return withInstallLock(root, () => {
-    const result = sync(root, command, true, keep, requestedE2e, requestedProvider, requestedImpeccable, host);
-    const workspace = frontendWorkspace(root);
-    if (requestedImpeccable === true) installImpeccable(root, workspace, { ...result, impeccableVersion });
-    return result;
-  });
+  return withInstallLock(root, () => sync(root, command, true, keep, requestedE2e, requestedProvider, requestedImpeccable, host));
 }
 
 export function withInstallLock(root, operation) {

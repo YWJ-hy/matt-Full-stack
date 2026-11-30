@@ -39,7 +39,7 @@ try {
       else console.log('工具文件已同步。请在共同父目录按 .matt/AI_SETUP.md 核对共享工程约定；已有配置直接复用，缺失时在环境会话中发送 $mattpocock-skills:setup-matt-pocock-skills。');
       if (e2e.enabled && e2e.provider === 'midscene') console.log('父目录约定就绪后，补齐模型配置并运行 Midscene setup，验证模型和隔离链路。');
       if (e2e.enabled && e2e.provider === 'orca') console.log('已选择 Orca 原生浏览器。按 .agents/skills/matt-full-stack/references/acceptance.md 准备用例并核验实际版本。');
-      if (e2e.frontendDesign?.provider === 'impeccable') console.log(`已选择 Impeccable 前端设计能力（${e2e.impeccable?.status ?? 'unknown'}）。默认不启用 hook；缺少 skill 时仅在用户明确选择安装后执行安装命令。`);
+      if (e2e.frontendDesign?.provider === 'impeccable') console.log(`Impeccable 前端设计能力（${e2e.impeccable.status}）。${e2e.impeccable.skill ? '已核实前端 skill。' : '请按前端设计指南核对缺少的 skill。'}`);
       if (e2e.frontendDesign?.provider === 'none') console.log('未启用 Impeccable；前端仍按普通 Matt 流程派单。');
     }
   } else throw new Error(`未知命令 ${command}`);

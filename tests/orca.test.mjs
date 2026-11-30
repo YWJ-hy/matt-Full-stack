@@ -11,7 +11,7 @@ import { delegateReview } from '../src/orca/delegate-review.mjs';
 import { buildPlan, configPath, markerPath, roles, statePath } from '../src/orca/plan.mjs';
 import { createClient, executable } from '../src/orca/cli.mjs';
 import { digest } from '../src/orca/files.mjs';
-import { get, put, repo, run, temp } from './helpers.mjs';
+import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
 import { applyDevelopmentSql, confirmDevelopmentSql } from '../templates/runtime/database-mcp/development.mjs';
 import { confirmWithPerson } from '../templates/runtime/database-mcp/confirmation.mjs';
 
@@ -104,6 +104,32 @@ function fixture() {
   return { root, homes, config, frontend, backend, bots, repos, calls, client, accept, options, failOffers: () => { failOffer = true; } };
 }
 
+test('接单方可在 worker 启动前登记实际工作树，取消后按授权清理', () => {
+  const f = fixture();
+  put(f.root, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true } } });
+  const entry = join(f.root, '.matt/runtime/tasks.mjs'), key = 'frontend/before-start';
+  const call = (operation, ...args) => JSON.parse(run(f.root, process.execPath, [entry, operation, key, ...args]));
+  call('approve', '--basis', 'approved v1', '--return-to', 'matt');
+  const { claimId } = call('claim', '--actor', 'matt', '--at', '1');
+  const accepted = call('accept', '--at', '2', '--actor', 'frontend-chat', '--claim-id', claimId);
+  snapshot(f.frontend);
+  const tree = join(f.root, 'accepted-tree');
+  run(f.frontend, 'git', ['worktree', 'add', '-q', '--detach', tree, 'HEAD']);
+  const at = ['--at', String(accepted.version)];
+  for (const args of [['progress', '--actor', 'other', '--tree', tree], ['deliver', '--actor', 'frontend-chat']]) {
+    const [op, ...flags] = args;
+    run(f.root, process.execPath, [entry, op, key, ...at, ...flags, '--evidence', 'tree exists'], 1);
+  }
+  const bound = call('progress', ...at, '--actor', 'frontend-chat', '--tree', tree, '--evidence', 'worktree created');
+  assert.equal(bound.status, 'accepted');
+  const canceled = call('cancel', '--at', String(bound.version), '--evidence', 'worker never started');
+  assert.equal(canceled.tree, tree);
+  const pending = call('cleanup', '--at', String(canceled.version), '--actor', 'matt', '--evidence', 'clean and released; removal authorized');
+  assert.equal(realpathSync(pending.tree), join(realpathSync(f.root), 'accepted-tree'));
+  run(f.frontend, 'git', ['worktree', 'remove', tree]);
+  assert.equal(call('removed', '--at', String(pending.version), '--actor', 'matt', '--evidence', 'git worktree removed').cleanup.state, 'removed');
+});
+
 function installAll(f) {
   const homes = {};
   for (const role of roles) {
@@ -135,10 +161,10 @@ test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用
   assert.equal(result.status, 'sent');
   assert.equal(result.messageId, 'msg-1');
   assert.deepEqual(delegateReview(options), result);
-  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:requirements-team', '--chat', 'new', '--type', 'question', '--subject', options.subject, '--body-file', bodyFile]]);
+  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:bot-architect', '--chat', 'new', '--type', 'question', '--subject', options.subject, '--body-file', bodyFile]]);
   assert.throws(() => delegateReview({ ...options, subject: '另一封请求' }), /请求标识/);
   delegateReview({ ...options, role: 'quality' });
-  assert.equal(sent[1][3], 'bot:tickets-quality');
+  assert.equal(sent[1][3], 'bot:bot-quality');
   delegateReview({ ...options, request: 'claim/v2', chat: 'architect-chat' });
   assert.equal(sent[2][5], 'architect-chat');
   assert.ok(!existsSync(join(f.root, '.matt/private/tasks.json')));
@@ -149,11 +175,22 @@ test('评审前阻塞和不确定回执均不会触发 worker 或重复发送', 
   put(f.root, 'request.txt', '需求原文');
   const options = { ...f.options('quality', homes.quality), role: 'architect', request: 'test', subject: '调查', bodyFile: join(f.root, 'request.txt') };
   assert.throws(() => delegateReview(options), /Matt/);
-  f.options('matt', homes.matt);
+  Object.assign(options, f.options('matt', homes.matt));
   const architect = f.bots.find(bot => bot.name === f.config.bots.architect);
   architect.paused = true;
   assert.throws(() => delegateReview(options), /派发受阻/);
   architect.paused = false;
+  for (const role of ['matt', 'architect']) {
+    const marker = get(homes[role], markerPath);
+    unlinkSync(join(homes[role], markerPath));
+    assert.throws(() => delegateReview(options), /身份标记/);
+    put(homes[role], markerPath, { ...JSON.parse(marker), projectId: 'another-project' });
+    assert.throws(() => delegateReview(options), /其他项目或角色/);
+    put(homes[role], markerPath, marker);
+  }
+  assert.throws(() => delegateReview({ ...options, cwd: homes.quality }), /home/);
+  assert.ok(!existsSync(join(f.root, '.matt/private/review-requests')));
+  architect.name = architect.name.toUpperCase();
   const list = f.client.run, calls = [];
   f.client.run = args => {
     if (args[0] === 'bot') return list(args);
