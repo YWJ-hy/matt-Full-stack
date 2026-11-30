@@ -18,7 +18,8 @@ async function start(role, ...args) {
 }
 try {
   console.log(`隔离体验工作区：${work}`);
-  run(source, process.execPath, ['examples/create-workspace.mjs', work, '--e2e', 'on']);
+  run(source, process.execPath, ['examples/create-workspace.mjs', work]);
+  run(work, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--e2e', 'on', '--apply']);
   for (const dir of ['frontend', 'backend', '.matt/runtime']) {
     run(work, process.execPath, [process.env.npm_execpath, 'ci', '--prefix', dir, '--ignore-scripts', '--no-audit', '--no-fund']);
   }
