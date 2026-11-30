@@ -1,6 +1,8 @@
 # 固定输入后独立审查
 
-Orca 中由 Quality 选择审查方式。按[需求分流](tasks.md)满足轻量条件的单端改动（含局部修复），可用一个独立只读 reviewer，分别报告 Standards 和 Spec。若两轴所需模型、工作树设置不相容，或用户指定独立双审，仍分两路。权限、数据写入、跨端和范围不清的改动一律分两路。两种方式都固定同一版输入。
+Orca 按仓派审。Matt 派单和责任端直收都由接单的 Frontend 或 Backend bot 在自己会话启动独立只读 subagent。只审查已有改动时，入口会话把请求交给目标仓的 bot，涉及两仓则分别派给两端并汇总报告。只审查单交回报告即完成。
+
+符合[轻量条件](tasks.md)的单端改动（含局部修复），可用一个 reviewer 分别报告 Standards 和 Spec。其余改动、两轴模型或工作树设置不相容、用户指定独立双审时，启动两个 reviewer，各审一轴。两路使用同一版输入。
 
 ## 确定仓库和基线
 
@@ -24,12 +26,15 @@ Orca 中由 Quality 选择审查方式。按[需求分流](tasks.md)满足轻量
 
 ## 派审和报告
 
-前端明确启用 Impeccable 时，Quality 从共同父目录运行 `node .matt/runtime/design.mjs review --sha <待审SHA> --target <文件或目录>`。多个目标重复传 `--target`。补丁模式使用**起始 SHA**，追加 `--patch <完整补丁绝对路径> --patch-sha256 <已核对的摘要>`。工具在临时目录还原候选并扫描。记录输入版本、目标、配置和报告位置。退出 0 的 `clean` 表示该次扫描无发现，`skipped` 表示按配置跳过，退出 2 表示有发现，退出 1 记作未扫描。将 Frontend 收尾检查另列。两轴审查与业务验收按各自依据出结论。
+前端明确启用 Impeccable 时，前端 reviewer（双审时由 Standards）从共同父目录运行 `node .matt/runtime/design.mjs review --sha <待审SHA> --target <文件或目录>`。多个目标重复传 `--target`。补丁模式使用**起始 SHA**，追加 `--patch <完整补丁绝对路径> --patch-sha256 <已核对的摘要>`。工具在临时目录还原候选并扫描。记录输入版本、目标、配置和报告位置。退出 0 的 `clean` 表示该次扫描无发现，`skipped` 表示按配置跳过，退出 2 表示有发现，退出 1 记作未扫描。将 Frontend 收尾检查另列。两轴审查与业务验收按各自依据出结论。
 
 有试合并时，两轴审查都固定实际候选 SHA 和目标 SHA，另附各任务提交、已批准的范围及同事变更的预期。按目标到候选的差异核实冲突解决，测试两方原行为及组合时才出现的回归。若目标、任务或试合并内容变化，更新比较范围和受影响的测试与审查记录，再按[合回与清理](worktrees.md)确认落地。
 
-**Orca bot 团队适配。** 下述会话解析命令追加 `--host orca`。Standards、Spec 各自有显式模型时使用该模型，否则启动审查 worker 时省略 `--model`；不采用下文面向其他宿主的实现会话或父会话继承规则。worker 的派单参数按 `matt-orca` skill 执行。
+**解析两轴配置。** 从共同父目录分别运行 `node .matt/runtime/sessions.mjs standards` 和 `node .matt/runtime/sessions.mjs spec`。
 
-从共同父目录运行 `node .matt/runtime/sessions.mjs standards` 和 `node .matt/runtime/sessions.mjs spec` 取得配置，`repository: implementation` 指本次选定的目标仓。独立审查没有实现会话时，`inherit` 继承发起审查的父会话。双审时两轴使用独立只读上下文、并行审查、分别报告；宿主无法嵌套派审时交父会话代派，已有实现会话仍继承其模型。
+- Orca 责任端对两条命令都追加 `--host orca --repo <frontend|backend>`，用本 bot 的角色替换占位符。按 `matt-orca` skill 使用各轴的 `workerModelArgs`。本 bot 无法启动独立 reviewer 时，向原会话报告哪一轴待审及原因。
+- 其他宿主按 `repository: implementation` 绑定选定的目标仓。`inherit` 继承实现会话模型，独立审查时继承发起审查的父会话模型。宿主无法嵌套时由父会话代派。
 
-每位 reviewer 都收到仓库、固定 SHA 或补丁摘要、交付依据和已核实的[工单引用](issues.md)。提交消息里的裸编号不是切换来源的依据。Standards 按本仓规范和 Matt 的代码异味基线，Spec 对照任务单/修复预期与公共契约。独立审查缺依据时询问来源；用户确认没有，则报告「Spec 未审：无依据」，仍可交付 Standards。报告标明仓库、工单（如有）、审查模式与范围；阻塞或未审不报通过。若审后有修改，重新固定最终 SHA 或生成新补丁、复测并复审，不用旧报告签收新改动。
+每位 reviewer 在全新只读上下文中直接读取本仓规范、固定 diff 或完整补丁、获批任务包或修复预期，以及已核实的[工单引用](issues.md)。双审并行，分别报告。Standards 核对本仓规范和 Matt 的代码异味基线，Spec 核对任务预期与公共契约。独立审查缺依据时询问来源，用户确认没有则标记 Spec 未审，交付 Standards 结果。提交消息里的裸编号不能代替已核实的工单引用。
+
+责任端交回仓库、起始与待审 SHA（或补丁摘要）、测试证据、两轴结论及未解决的问题。获准返修时，复测后用新 SHA 或新补丁重新派审。向原会话报告最终版本对应的结论，逐项注明阻塞或未审的范围。

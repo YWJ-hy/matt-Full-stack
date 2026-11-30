@@ -114,7 +114,7 @@ node .matt/runtime/sessions.mjs frontend --worktree-base
 
 命令输出可供任意会话工具读取的 JSON。`freshContext: true` 表示新派的实现或审查角色只接收本单，不复制父会话历史；可用 subagent 或新会话，与 `worktree` 是否隔离 checkout 无关。派发者使用宿主实际提供的模型选择、工作目录、工作树及权限机制，并按派单模板回报结果。只能手动开会话的工具也可以使用同一份输出开会话并粘贴派单。模型不可用或无法满足隔离时标记待派发，由使用者选择合适的工具或调整配置。
 
-Orca bot 团队另见同目录 [ORCA_SETUP.md](ORCA_SETUP.md)。派单追加 `--host orca`：本次 `--model` 优先于角色模型，默认时直接省略 worker 的 `--model`。旧 `inherit` 在该模式下也按 bot 默认处理，输出 `model: null`、`modelSource: bot-default`；不会继承主控或实现 bot。Standards 与 Spec 的接单方是 Quality。其他宿主不加此参数，保留原有模型语义。
+Orca 派单追加 `--host orca`。指定 `standards` 或 `spec` 时还需传 `--repo frontend` 或 `--repo backend`，由对应 bot 启动审查 subagent。本次 `--model` 优先于角色模型。默认或旧 `inherit` 输出 `model: null`、`modelSource: bot-default`，启动 worker 时省略 `--model`，使用派审 bot 的默认模型。详见 [Orca 安装指南](ORCA_SETUP.md)。
 
 最后一条用于启用隔离的实现角色。`worktreeBase` 保留原 checkout、branch、sha 和 dirty，另给出实际起点 startSha、合回目标 targetBranch 和 targetSha。代码依赖用 `--requires-sha <已交付提交>`，多项可重复，指定组合起点用 `--start-sha`，另选已约定的本地目标用 `--target-branch`。由宿主创建任务树，Orca 继承仓库的 setup；连续阶段和返修在原树继续。
 

@@ -6,20 +6,20 @@
       "skills": ["diagnosing-bugs"]
     },
     "frontend": {
-      "purpose": "负责项目的前端实现、测试与返修，按批准的公共和前端规格交付。",
-      "skills": ["tdd", "codebase-design", "diagnosing-bugs"]
+      "purpose": "负责前端实现、测试与返修，在本 bot 内派独立 subagent 审查前端改动。",
+      "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "backend": {
-      "purpose": "负责项目的后端实现、接口测试与返修，按批准的公共和后端规格交付。",
-      "skills": ["tdd", "codebase-design", "diagnosing-bugs"]
+      "purpose": "负责后端实现、接口测试与返修，在本 bot 内派独立 subagent 审查后端改动。",
+      "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "architect": {
       "purpose": "分析项目需求，调查前后端和旧系统，设计任务包与依赖，向 Matt 提交业务决定和变更影响。",
       "skills": ["grilling", "domain-modeling"]
     },
     "quality": {
-      "purpose": "组织独立的规范与需求审查，并按项目配置验收真实前后端版本组合。",
-      "skills": ["code-review", "diagnosing-bugs"]
+      "purpose": "独立设计业务验收用例，按项目配置验证实际运行的前后端版本组合并交回证据。",
+      "skills": ["diagnosing-bugs"]
     }
   }
 }

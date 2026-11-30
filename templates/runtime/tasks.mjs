@@ -63,7 +63,7 @@ function summary(tasks, task) {
   let acceptance = task.verification?.result ?? 'unrecorded';
   if (task.verification && task.verification.candidate !== candidate) acceptance = 'stale';
   return {
-    key: task.key, implementation: task.status, reviewRequester: task.dispatcher ?? null, candidate,
+    key: task.key, implementation: task.status, reviewRequester: task.owner ?? null, candidate,
     deliveryEvidence: candidate ? task.history.findLast(event => event.command === 'deliver')?.evidence ?? null : null,
     developmentBlockedBy, integrationBlockedBy, acceptance, acceptanceEvidence: task.verification?.evidence ?? null,
     merge: task.mergeEvidence ? 'merged' : 'unrecorded', mergeEvidence: task.mergeEvidence ?? null,

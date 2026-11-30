@@ -140,6 +140,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   let sessions;
   try { sessions = JSON.parse(execFileSync(process.execPath, [runtime, '--host', 'orca'], { cwd: root, encoding: 'utf8', env: systemEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })); }
   catch (error) { throw new Error(`无法解析 Orca 派单配置，请运行 matt update 并核对 sessions.json：${error.stderr?.toString().trim() || error.message}`); }
+  if (['standards', 'spec'].some(axis => sessions[axis]?.botRole !== null)) throw new Error('请先运行 matt update --host orca --apply 更新父目录运行器，以支持按责任仓派审');
   const listing = inventory(client);
   const repos = projectRepos(root, config, listing.repos);
   const impeccable = inspectImpeccable(root, repos.frontend.checkout ? relativeRepo(root, repos.frontend.checkout) : null);

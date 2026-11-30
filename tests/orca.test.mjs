@@ -105,9 +105,11 @@ test('单端文案直收和跨端权限单分别记录派审人、受验组合�
   const batch = ['--basis', 'approved: supervisor only; denied writes nothing', '--return-to', 'matt-chat'];
   let backend = call('approve', api, ...batch, '--integration', ui);
   const frontend = implement(call('approve', ui, ...batch, '--integration', api), 'matt-chat', 'ui-owner', 'ui SHA-1');
+  assert.equal(summary(ui).reviewRequester, 'ui-owner');
   const verifyArgs = (candidate, actor = 'matt-chat') => ['--actor', actor, '--candidate', candidate, '--result', 'passed', '--evidence', 'delivery.md#pair-1'];
   assert.match(denied('verify', frontend, ...verifyArgs(summary(ui).candidate)), /依赖未就绪/);
   backend = implement(backend, 'matt-chat', 'api-owner', 'api SHA-1');
+  assert.equal(summary(api).reviewRequester, 'api-owner');
   const candidate = summary(ui).candidate;
   assert.match(denied('verify', frontend, ...verifyArgs(candidate, 'ui-owner')), /派发会话/);
   const signed = step('verify', frontend, ...verifyArgs(candidate));
@@ -438,6 +440,9 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   assert.equal(f.calls.filter(args => args[1] === 'add').length, 2);
   assert.deepEqual(JSON.parse(get(f.root, configPath)), f.config);
   assert.ok(existsSync(join(homes.architect, 'skills/grilling/SKILL.md')));
+  for (const role of ['frontend', 'backend', 'quality']) {
+    assert.equal(existsSync(join(homes[role], 'skills/code-review/SKILL.md')), role !== 'quality');
+  }
   assert.ok(!existsSync(join(f.root, '.matt/private/orca-bootstrap.md')));
   assert.equal(f.calls.filter(args => args[1] === 'create').length, 4);
   assert.equal(doctor(f.options()).status, 'ready');
@@ -508,6 +513,28 @@ test('升级有本地冲突时整批停止；保留记忆和 SOUL 受管区外�
   assert.ok(get(homes.backend, 'SOUL.md').endsWith('User preference.\n'));
 });
 
+test('仍向 Quality 派审的旧运行器须先升级，已有 Quality 技能保留在受管清单之外', () => {
+  const f = fixture(), homes = installAll(f);
+  const path = 'skills/code-review/SKILL.md';
+  const state = JSON.parse(get(f.root, statePath));
+  for (const role of ['frontend', 'backend']) {
+    unlinkSync(join(homes[role], path));
+    delete state.bots[role].files[path];
+  }
+  put(homes.quality, path, 'locally customized old review skill');
+  state.bots.quality.files[path] = digest('old review skill');
+  put(f.root, statePath, state);
+  const runtime = '.matt/runtime/sessions.mjs';
+  const current = get(f.root, runtime);
+  put(f.root, runtime, `console.log(JSON.stringify({standards:{botRole:'quality'},spec:{botRole:'quality'}}));`);
+  assert.throws(() => apply(f.options()), /matt update/);
+  put(f.root, runtime, current);
+  assert.equal(apply(f.options()).status, 'ready');
+  assert.ok(existsSync(join(homes.frontend, path)) && existsSync(join(homes.backend, path)));
+  assert.equal(get(homes.quality, path), 'locally customized old review skill');
+  assert.equal(JSON.parse(get(f.root, statePath)).bots.quality.files[path], undefined);
+});
+
 test('拒绝重建的同名 bot、外部 home、文件链接以及错误项目映射', () => {
   const f = fixture(), homes = installAll(f);
   f.bots[0].id = 'replacement';
@@ -542,10 +569,27 @@ test('Orca 模型优先级：派单 > 角色 > 接单 bot 默认，旧 inherit �
   assert.equal(invoke(['frontend', '--model', '@review']).model, 'review-model');
   assert.equal(invoke(['frontend', '--model', '@review']).modelSource, 'dispatch');
   assert.equal(invoke(['frontend', '--model', 'bot-default']).model, null);
-  for (const role of ['backend', 'standards', 'spec']) {
-    assert.equal(invoke([role]).model, null);
-    assert.equal(invoke([role]).modelSource, 'bot-default');
-    assert.equal(invoke([role]).botRole, role === 'backend' ? role : 'quality');
+  assert.equal(invoke(['backend']).botRole, 'backend');
+  const inventory = invoke([]);
+  for (const axis of ['standards', 'spec']) {
+    assert.equal(inventory[axis].botRole, null);
+    assert.match(run(f.root, process.execPath, [runtime, axis, '--host', 'orca'], 1), /--repo/);
+    for (const repo of ['frontend', 'backend']) {
+      const review = invoke([axis, '--repo', repo]);
+      assert.equal(review.botRole, repo);
+      assert.equal(review.repository, repo);
+      assert.equal(review.access, 'read-only');
+      assert.equal(review.freshContext, true);
+      assert.equal(review.modelSource, 'bot-default');
+      assert.deepEqual(review.workerModelArgs, []);
+    }
+  }
+  settings.roles.spec.model = '@review';
+  put(f.root, '.matt/sessions.json', settings);
+  assert.deepEqual(invoke(['spec', '--repo', 'frontend']).workerModelArgs, ['--model', 'review-model']);
+  assert.equal(invoke(['spec', '--repo', 'backend', '--model', '@coding']).modelSource, 'dispatch');
+  for (const args of [['spec', '--host', 'orca', '--repo', 'quality'], ['frontend', '--host', 'orca', '--repo', 'backend'], ['spec', '--repo', 'frontend']]) {
+    assert.match(run(f.root, process.execPath, [runtime, ...args], 1), /--repo/);
   }
   assert.match(run(f.root, process.execPath, [runtime, 'backend', '--model', 'x'], 1), /仅用于/);
   assert.match(run(f.root, process.execPath, [runtime, '--host', 'orca', '--model', 'x'], 1), /已指定角色/);

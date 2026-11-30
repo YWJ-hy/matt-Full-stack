@@ -65,7 +65,7 @@ node bin/matt.mjs $operation --host orca --workspace "$project"
 node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 ```
 
-用户明确启用 Impeccable 时，运行 `node bin/matt.mjs init --host orca --workspace "$project" --impeccable on --apply`。Matt 复用已有 skill 或补装缺项，列出已有 hook 配置。Frontend 在任务树核对实际上下文，按授权修改界面。Matt 将未决问题交回原用户会话。Quality 对固定候选执行只读扫描、两轴审查及配置的验收。
+用户明确启用 Impeccable 时，运行 `node bin/matt.mjs init --host orca --workspace "$project" --impeccable on --apply`。Matt 复用已有 skill 或补装缺项，列出已有 hook 配置。Frontend 在任务树核对实际上下文，按授权修改界面。Matt 将未决问题交回原用户会话。前端 reviewer 对固定候选执行配置的扫描，Quality 按业务用例验收。
 
 初始化会把查找共享文档的命令写入父目录 `AGENTS.md` 的受管段。从任何 checkout 发起任务，都按这条说明从共同父目录运行 `node .matt/runtime/docs.mjs`（或调用该脚本的绝对路径），使用本次返回的 `agentDocs` 和 `specs`。具体路径在安装结果中汇报。项目自有模板可放在 `<specs>/_templates/`，没有对应模板时使用本机的 `fallbackTemplates`。第一份需求起草时才创建需求目录。
 
@@ -168,12 +168,12 @@ Matt 收到低风险单端小改时走轻量任务卡，完整功能单通过 `d
 ```powershell
 node .matt/runtime/sessions.mjs frontend --host orca
 node .matt/runtime/sessions.mjs frontend --host orca --model '@coding'
-node .matt/runtime/sessions.mjs spec --host orca --model 'bot-default'
+node .matt/runtime/sessions.mjs spec --host orca --repo backend --model 'bot-default'
 ```
 
 优先级为：**本次 `--model` → `.matt/sessions.json` 对应角色的显式模型 → 省略 worker 模型参数**。别名仍由 `.matt/private/models.json` 或 `--models <文件>` 解析，无法解析就报错。
 
-省略 model、旧配置中的 `inherit`，以及显式 `bot-default`，在 Orca 模式均输出 `model: null`、`modelSource: "bot-default"`。模型参数直接取解析结果的 `workerModelArgs`。Standards、Spec 均由 Quality 接单。两轴设置相容且风险低时可合并为一个独立 reviewer，分别给出结论。其他宿主省略 `--host orca` 后保留原来的跨工具行为。
+省略 model、旧配置中的 `inherit`，以及显式 `bot-default`，在 Orca 模式均输出 `model: null`、`modelSource: "bot-default"`。模型参数直接取解析结果的 `workerModelArgs`。前后端 bot 启动本端 Standards 和 Spec 审查时，用 `--repo frontend` 或 `--repo backend` 指定责任仓。无角色参数的配置预览中，两轴的 `botRole: null` 表示待选择目标仓。其他宿主省略 `--host orca`。
 
 Orca 的 bot 消息接口没有模型覆盖参数，因此显式模型随任务传给接单 bot，由它在独立执行/审查会话中使用。workerModelArgs 为空时直接启动 worker，记录来源为默认。
 
@@ -184,6 +184,7 @@ Orca 的 bot 消息接口没有模型覆盖参数，因此显式模型随任务�
 - `.matt/private/orca-install.json` 保存 bot ID、实际 home、受管文件摘要和卡片状态；每个 bot home 的 `.matt-orca.json` 标识其项目与角色。
 - `SOUL.md` 只更新 `matt-orca` 标记段，段外内容与 `MEMORY.md` 保留。技能文件按上次安装摘要更新；本地修改冲突时整批文件同步停止。将项目偏好放在 SOUL 标记段之外；`plan --json` 的 `conflicts[].proposed` 给出新版内容，`scope: section` 表示仅替换标记段，`file` 表示完整文件。接受新版后重新预览。
 - 已停止管理的旧文件保留；清单不再把它们当作当前模板。安装器不会清理工作树、自动合并或删除 bot。
+- 从 1.22 升级后，前后端 bot 各自安装 `code-review`。Quality home 中旧版安装的技能文件按上述规则保留，实际派单遵循新版角色说明。
 - 同名 bot 被重建或改名，目录被移走、身份标记缺失或指向其他项目时停止。先核对真实身份并恢复相符的配置/绑定，不能仅凭同名接管。
 - 卡片被拒绝而你决定重新提出：先核对该 bot 确实未创建，再只移除安装清单 `offers` 中该角色的记录，从主控会话重新 `apply`。`unknown` 表示调用结果不明，先核对原卡片；脚本不自动重发。
 - 安装用 `.matt/private/orca-install.lock` 防止并发写入。进程中断后，仅在确认锁中 PID 已结束时移除该锁，再重新预览。逐文件采用原子替换，已经完成的相同内容可在重跑时复用。

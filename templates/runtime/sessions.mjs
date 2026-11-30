@@ -5,7 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { systemEnv } from './system-env.mjs';
 
-const defaultRoles = ['frontend', 'backend', 'standards', 'spec'];
+const repoRoles = ['frontend', 'backend'];
+const reviewRoles = ['standards', 'spec'];
+const defaultRoles = [...repoRoles, ...reviewRoles];
 const orcaRoles = [...defaultRoles, 'architect'];
 const workspace = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
@@ -64,15 +66,18 @@ function worktreeBase(role, options) {
 
 function plan() {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    models: { type: 'string' }, model: { type: 'string' }, host: { type: 'string' }, 'worktree-base': { type: 'boolean' },
+    models: { type: 'string' }, model: { type: 'string' }, host: { type: 'string' }, repo: { type: 'string' }, 'worktree-base': { type: 'boolean' },
     'target-branch': { type: 'string' }, 'start-sha': { type: 'string' }, 'requires-sha': { type: 'string', multiple: true },
   } });
   const [selected] = positionals;
   const roles = values.host === 'orca' ? orcaRoles : defaultRoles;
-  if (positionals.length > 1 || (selected !== undefined && !roles.includes(selected))) throw new Error('用法：sessions.mjs [角色] [--host orca] [--models 映射文件] [--worktree-base]');
+  if (positionals.length > 1 || (selected !== undefined && !roles.includes(selected))) throw new Error('用法：sessions.mjs [角色] [--host orca] [--repo frontend|backend] [--models 映射文件] [--worktree-base]');
   if (values.host !== undefined && values.host !== 'orca') throw new Error('--host 仅支持 orca；其他宿主省略该参数');
   if (values.model !== undefined && (values.host !== 'orca' || !selected)) throw new Error('--model 仅用于 --host orca 且已指定角色的派单');
-  if (values['worktree-base'] && !['frontend', 'backend'].includes(selected)) throw new Error('--worktree-base 仅用于 frontend 或 backend 实现角色');
+  if (values.host === 'orca' && reviewRoles.includes(selected)) {
+    if (!repoRoles.includes(values.repo)) throw new Error('请用 --repo frontend 或 --repo backend 指定本次审查的责任端');
+  } else if (values.repo !== undefined) throw new Error('--repo 仅用于 --host orca 的 standards 或 spec 审查');
+  if (values['worktree-base'] && !repoRoles.includes(selected)) throw new Error('--worktree-base 仅用于 frontend 或 backend 实现角色');
   if (!values['worktree-base'] && ['target-branch', 'start-sha', 'requires-sha'].some(key => values[key] !== undefined)) throw new Error('起点、依赖和目标选项需要 --worktree-base');
   const config = object(load('.matt/sessions.json'), 'sessions', ['version', 'roles']);
   if (config.version !== 1) throw new Error('需要 sessions.json version 1');
@@ -95,7 +100,7 @@ function plan() {
       if (!alias || !validModel(resolved) || resolved.startsWith('@') || ['inherit', 'bot-default'].includes(resolved)) throw new Error(`请为 ${role} 的 ${requested} 映射当前工具支持的模型 ID`);
     }
     if (resolved === 'bot-default' && values.host !== 'orca') throw new Error('bot-default 仅适用于 --host orca');
-    const review = role === 'standards' || role === 'spec';
+    const review = reviewRoles.includes(role);
     result[role] = { role, model: resolved, worktree, workspaceRoot: workspace, repository: review ? 'implementation' : role, access: review ? 'read-only' : 'implementation', freshContext: true };
     if (values.host === 'orca') {
       const defaultModel = ['inherit', 'bot-default'].includes(resolved);
@@ -106,7 +111,8 @@ function plan() {
       result[role].model = defaultModel ? null : resolved;
       result[role].workerModelArgs = defaultModel ? [] : ['--model', resolved];
       result[role].modelSource = defaultModel ? 'bot-default' : values.model !== undefined ? 'dispatch' : 'role';
-      result[role].botRole = review ? 'quality' : role;
+      result[role].botRole = review ? values.repo ?? null : role;
+      if (review && values.repo) result[role].repository = values.repo;
     }
     if (values['worktree-base']) {
       if (!worktree) throw new Error(`${role} 未配置 worktree: true`);

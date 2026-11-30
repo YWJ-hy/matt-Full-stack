@@ -35,6 +35,6 @@ node .matt/runtime/tasks.mjs design-answer frontend/T01 --at <当前版本> --id
 
 局部改动继承既有设计。新建或更换整套视觉系统时，单独列出 `DESIGN.md` 和 `.impeccable/design.json` 的写入范围。已有文件由用户选择刷新、合并或覆盖，并记录授权修订。上游 seeded world 的自动刷新同样按此约定处理。只批准页面时，交付页面并列出待授权的设计文档。
 
-## 收尾与 Quality
+## 收尾与独立审查
 
-Frontend 按上游适用规则做视觉收尾，将其扫描结果单列。`frontendDesign.detect` 仅控制 Quality 的追加扫描。`off` 表示跳过追加扫描，`review` 时使用[提交或补丁审查流程](review.md)。Quality 可做只读 `detect`；Standards、Spec 和配置的浏览器 E2E 继续按既有规则给出各自结论。
+Frontend 按上游规则做视觉收尾并附扫描结果。`frontendDesign.detect` 控制前端 reviewer 对固定候选的追加扫描。`off` 表示跳过，`review` 时按[提交或补丁审查流程](review.md)记录独立扫描证据。

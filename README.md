@@ -8,7 +8,7 @@
 
 **可选 E2E**。通用安装首次未指定模式时会询问一次。Orca 团队首次安装默认关闭 E2E，预设原生浏览器。选择保存在 `.matt/workflow.json`。已有 Midscene 项目继续执行原 YAML，可用 `--e2e-provider orca|midscene` 显式选择。以后可用 `update --e2e on|off --apply` 切换。
 
-**可选 Impeccable 前端设计能力**默认关闭。`--impeccable on` 通过固定版本的安装 CLI 在前端仓补装或复用 skill。`plan` 列出实际 skill 元数据和目录摘要。worker 在任务树加载设计上下文，新增方案交给原用户会话确认。Quality 可扫描固定提交或完整补丁。详见[前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
+**可选 Impeccable 前端设计能力**默认关闭。`--impeccable on` 通过固定版本的安装 CLI 在前端仓补装或复用 skill。`plan` 列出实际 skill 元数据和目录摘要。worker 在任务树加载设计上下文，新增方案交给原用户会话确认。前端 reviewer 对固定提交或完整补丁执行配置的扫描。详见[前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
 
 **日常开发**：环境就绪后，在同一父目录新开需求会话，例如：`$matt-full-stack 让客服能在工单列表领取待处理工单，刷新后仍能看到处理人。`
 
@@ -22,11 +22,13 @@
 目标父目录是：xxx
 ```
 
-低风险单端小改由 Matt 或责任端用一张任务卡派发。派发者联系 Quality 审查固定版本。轻量单可由一位独立 reviewer 分别给出规范和需求结论。完整功能单交给 Matt。Orca 需求架构师核对现行代码与旧规则，在 `spec/<需求>/` 准备任务包；Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。Matt 集中确认业务预期和任务范围。跨端任务由后端先写 `api.md`，前后端使用同版定义并行开发。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
+低风险单端小改由 Matt 或责任端用一张任务卡派发。Orca 的前后端 bot 各自在本 bot 内派独立只读 subagent 审查本仓固定版本，Matt 派单、直接接单和只审查请求都按目标仓路由。轻量单可由一位 reviewer 分别给出规范和需求结论。
+
+完整功能单交给 Matt。Orca 需求架构师核对现行代码与旧规则，在 `spec/<需求>/` 准备任务包。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。Matt 集中确认业务预期和任务范围。跨端任务由后端先写 `api.md`，前后端使用同版定义并行开发。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
 
 Matt 默认按一项需求处理。不同业务结果值得分批交付时才列子任务；只有一个结果但需要先验证技术风险时，在同一任务下列阶段。你可以只批准其中几项。也可以直接在前端或后端 bot 提问、排查、授权局部修复，进展回到发起的会话。两个入口共用派单记录，可在消费父目录运行 `node .matt/runtime/tasks.mjs list` 查看。
 
-**可选工作树隔离**。按[会话配置](AI_SETUP.md#跨工具会话配置)启用后，每个独立任务在每个责任仓各用一个任务分支，阶段和返修续用原树。存在代码依赖时，从已核实包含交付的提交开工。Quality 检查当前目标与任务的试合并结果；你可以一起或分别授权合回和清理。
+**可选工作树隔离**。按[会话配置](AI_SETUP.md#跨工具会话配置)启用后，每个独立任务在每个责任仓各用一个任务分支，阶段和返修续用原树。存在代码依赖时，从已核实包含交付的提交开工。各端审查试合并候选，Quality 按配置验收实际版本组合。你可以一起或分别授权合回和清理。
 
 **已有功能异常**：仍用同一入口，例如 `$matt-full-stack 只排查：领取工单后刷新又变回未领取。` 只排查会在给出复现和定位结果后停止；改成「排查并修复」才会派修，最后重跑「领取 → 刷新」。两种 E2E 模式都可以排障。
 

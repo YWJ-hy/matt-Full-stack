@@ -101,7 +101,7 @@ try {
     patch: { type: 'string' }, 'patch-sha256': { type: 'string' } } });
   if (!['context', 'review'].includes(command)) throw new Error('design.mjs context|review --sha <完整SHA> --target <项目内路径>');
   const config = savedFrontendDesign(parseWorkflow(readFileSync(safePath(root,workflowPath),'utf8')).frontendDesign);
-  if (command === 'review' && (config.provider === 'none' || config.detect === 'off')) console.log(JSON.stringify({status:'skipped',scope:'Quality',reason: config.provider === 'none' ? 'provider:none' : 'detect:off'}));
+  if (command === 'review' && (config.provider === 'none' || config.detect === 'off')) console.log(JSON.stringify({status:'skipped',scope:'Frontend review',reason: config.provider === 'none' ? 'provider:none' : 'detect:off'}));
   else {
     const main = inspectImpeccable(root,json(root,'.matt/workspace.json').frontend?.repo);
     if (!main.root || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(values.sha) || !values.target?.length) throw new Error('需要前端仓、完整 SHA 和目标路径');
