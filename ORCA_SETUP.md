@@ -67,6 +67,8 @@ node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 
 用户明确启用 Impeccable 时，运行 `node bin/matt.mjs init --host orca --workspace "$project" --impeccable on --apply`。Matt 复用已有 skill 或补装缺项，列出已有 hook 配置。Frontend 在任务树核对实际上下文，按授权修改界面。Matt 将未决问题交回原用户会话。前端 reviewer 对固定候选执行配置的扫描，Quality 按业务用例验收。
 
+安装时主动询问用户是否启用 CodeGraph，并说明缺少 CLI 时会帮忙安装。用户同意后，再请用户选择仅前端、仅后端或两端。按选定范围准备索引后继续登记 bot。用户选择跳过时直接继续登记。已给出的选择直接采用。[按仓启用 CodeGraph](AI_SETUP.md#按仓启用-codegraph)
+
 初始化会把查找共享文档的命令写入父目录 `AGENTS.md` 的受管段。从任何 checkout 发起任务，都按这条说明从共同父目录运行 `node .matt/runtime/docs.mjs`（或调用该脚本的绝对路径），使用本次返回的 `agentDocs` 和 `specs`。具体路径在安装结果中汇报。项目自有模板可放在 `<specs>/_templates/`，没有对应模板时使用本机的 `fallbackTemplates`。第一份需求起草时才创建需求目录。
 
 使用 Orca 原生浏览器验收时，用例保存在 `<specs>/<需求名>/acceptance.md`，可以随需求规格提交。Midscene 从共同父目录的 `e2e/cases/` 读取 YAML，这个目录独立于 `.matt-docs.json` 的 `specs` 配置。如果只有前后端子仓受 Git 管理，同事克隆子仓后还需另行取得这些 YAML。

@@ -1,9 +1,9 @@
 import test from 'node:test';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { source } from '../src/release.mjs';
 import { apply } from '../src/orca/install.mjs';
 import { doctor } from '../src/orca/doctor.mjs';
@@ -341,6 +341,70 @@ test('五个 bot 和 doctor 使用同一后端文档目录，规则缺失指出�
   assert.equal(ready.documents.specs, join(f.backend, 'requirements'));
   for (const home of Object.values(homes)) assert.deepEqual(JSON.parse(get(home, 'skills/matt-orca/project.json')).documents, ready.documents);
   assert.ok(!existsSync(ready.documents.specs));
+});
+
+test('只写 spec 的调查经确认续派，架构师落盘 ADR，Matt 从规格链接读回', () => {
+  const f = fixture();
+  put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'handbook/agents', specs: 'requirements' });
+  put(f.backend, 'handbook/agents/domain.md', '本项目 ADR 位于后端的 architecture/decisions/。');
+  const homes = installAll(f);
+  const protocol = get(homes.matt, 'skills/matt-orca/references/protocol.md');
+  assert.match(protocol, /ADR 文件绝对路径/);
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /确认后续派/);
+  const project = JSON.parse(get(homes.architect, 'skills/matt-orca/project.json'));
+  const shared = join(project.documents.specs, 'audit', 'shared.md');
+  const target = join(f.backend, 'architecture/decisions/0001-event-log.md');
+  const cli = join(project.workspaceRoot, '.matt/runtime/adr.mjs');
+  const pathFromSpec = relative(dirname(shared), target).split(sep).join('/');
+  const messages = [], list = f.client.run;
+  f.client.run = args => {
+    if (args[0] === 'bot') return list(args);
+    assert.deepEqual(args.slice(0, 4), ['orchestration', 'send', '--to', 'bot:bot-architect']);
+    messages.push({ chat: args[5], body: get(dirname(args.at(-1)), 'body.md') });
+    return { messageId: `msg-${messages.length}` };
+  };
+  const dispatch = (request, chat, body) => {
+    put(homes.matt, 'body.md', body);
+    return delegateReview({ ...f.options('matt', homes.matt), role: 'architect', request, chat, subject: '审计历史', bodyFile: join(homes.matt, 'body.md') });
+  };
+  dispatch('audit/v1', 'new', `本轮只允许写 ${dirname(shared)}。请交回 ADR 提议。`);
+  put(dirname(shared), 'shared.md', '# 审计历史\n');
+  assert.ok(!existsSync(dirname(target)));
+  const decision = '# 保留不可变的领取事件\n\n采用追加事件保存领取历史。覆盖快照会丢失审计所需的历史归属。\n';
+  dispatch('audit/adr-0001-v1', 'architect-chat', `用户确认记录。\n新增文件：${target}\n更新引用：${shared}\n${decision}`);
+  assert.equal(messages[1].chat, 'architect-chat');
+  const authorized = messages[1].body.match(/^新增文件：(.*)$/m)[1];
+  assert.equal(authorized, target);
+  const record = () => execFileSync(process.execPath, [cli, 'record', authorized], { cwd: homes.architect, input: decision, encoding: 'utf8', windowsHide: true }).trim();
+  assert.equal(record(), authorized);
+  put(dirname(shared), 'shared.md', get(dirname(shared), 'shared.md') + `领取历史按 [ADR-0001](${pathFromSpec}) 追加记录。\n`);
+  const link = get(dirname(shared), 'shared.md').match(/\[ADR-0001\]\(([^)]+)\)/)[1];
+  const linked = resolve(dirname(shared), link);
+  assert.equal(linked, authorized);
+  assert.equal(run(homes.matt, process.execPath, [cli, 'read', linked]), decision);
+  assert.equal(record(), authorized);
+  put(homes.architect, 'other.md', '# 另一项决定\n');
+  assert.match(run(homes.architect, process.execPath, [cli, 'record', target, join(homes.architect, 'other.md')], 1), /已有不同内容/);
+  assert.equal(run(homes.matt, process.execPath, [cli, 'read', linked]), decision);
+  assert.deepEqual(readdirSync(dirname(authorized)), ['0001-event-log.md']);
+});
+
+test('ADR 文件读写限制在映射项目内，空草案不会创建记录', () => {
+  const f = fixture();
+  const cli = join(f.root, '.matt/runtime/adr.mjs');
+  const draft = join(f.root, 'draft.md');
+  const outside = temp('adr-outside-');
+  symlinkSync(outside, join(f.backend, 'elsewhere'), process.platform === 'win32' ? 'junction' : 'dir');
+  put(f.root, 'draft.md', '# 独立决策\n');
+  for (const invalid of [join(outside, '0001-test.md'), join(f.backend, 'elsewhere', '0001-test.md'), join(f.frontend, '.git', '0001-test.md')]) {
+    assert.match(run(f.root, process.execPath, [cli, 'record', invalid, draft], 1), /路径|项目之外|链接/);
+    assert.ok(!existsSync(invalid));
+  }
+  put(f.root, 'draft.md', '\n');
+  const target = join(f.backend, 'docs/adr/0001-default.md');
+  assert.match(run(f.root, process.execPath, [cli, 'record', target, draft], 1), /正文为空/);
+  assert.ok(!existsSync(dirname(target)));
+  assert.match(run(f.root, process.execPath, [cli, 'read', target], 1), /ENOENT/);
 });
 
 test('可选数据库绑定随角色登记、可重试并可撤下，连接信息不进入 Orca 或报告', () => {

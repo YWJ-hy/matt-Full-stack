@@ -117,6 +117,7 @@ function plan() {
     if (values['worktree-base']) {
       if (!worktree) throw new Error(`${role} 未配置 worktree: true`);
       result[role].worktreeBase = worktreeBase(role, values);
+      result[role].worktreeSetup = { cwd: 'task-worktree-root', argv: [process.execPath, fileURLToPath(new URL('./worktree-codegraph.mjs', import.meta.url)), role] };
     }
   }
   return selected ? result[selected] : result;

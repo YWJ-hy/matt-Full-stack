@@ -29,6 +29,19 @@ node $matt init
 
 核对 `.matt/workspace.json` 中的前后端仓库；有歧义时请用户确认。用 `node .matt/runtime/sessions.mjs` 检查派单角色设置。
 
+### 按仓启用 CodeGraph
+
+用户按本手册安装时，由环境会话主动询问。用户已经给出的选择直接采用，只问尚未明确的部分。
+
+1. 先问「要启用 CodeGraph 来查找代码调用关系吗？如果本机缺少 CLI，我会帮你安装。」等待答复。用户选择跳过，就继续配置 Matt。
+2. 用户同意后，再问「在哪些仓库建立索引：仅前端、仅后端，还是前后端都启用？」列出已核对的仓库名。如果发现某端已有 `.codegraph/`、`CODEGRAPH_DIR` 指定的索引目录或 `codegraph.json`，在提问时注明，供用户选择。
+
+范围确定后，运行 `codegraph --version`。若找不到命令，执行 `npm install -g @colbymchenry/codegraph`，再运行 `codegraph --version` 验证。两端共用本机的 CLI。安装失败时报告具体错误和待初始化的仓库，继续 Matt 安装。
+
+在每个选定的**业务仓根目录**运行 `codegraph status --json .`，核对 `projectPath` 指向该仓。若 `initialized` 为 `false`，执行 `codegraph init --yes .`，再检查状态。已有索引且 `pendingChanges` 显示变更时，执行 `codegraph sync .`。向用户报告各端索引状态。
+
+启用独立 worktree 后，接单方在创建或续接任务树时按本仓设置准备该树的索引。
+
 ### 配置父目录的 Matt 工程约定（两种模式共用）
 
 先在共同父目录运行 `node .matt/runtime/docs.mjs`。已配置时，`agentDocs` 是工单和领域约定目录，`specs` 是共享规格目录，后文的文档路径均按这两个位置解析。需要识别已有布局或首次选择文档所在仓库时，按 [ORCA_SETUP.md](ORCA_SETUP.md) 第 1 节的 `matt docs` 步骤操作。沿用旧父目录布局时，在**两个业务仓库的共同父目录**检查原版 setup 的产物：`CLAUDE.md`（没有则看 `AGENTS.md`）的 `## Agent skills` 段，以及它引用的 `docs/agents/issue-tracker.md`、`docs/agents/domain.md`；使用 `triage` 时还需 `docs/agents/triage-labels.md`。读到本项目的工单归属和领域文档布局即可复用，不要求预先创建空术语表或 ADR。
@@ -117,6 +130,8 @@ node .matt/runtime/sessions.mjs frontend --worktree-base
 Orca 派单追加 `--host orca`。指定 `standards` 或 `spec` 时还需传 `--repo frontend` 或 `--repo backend`，由对应 bot 启动审查 subagent。本次 `--model` 优先于角色模型。默认或旧 `inherit` 输出 `model: null`、`modelSource: bot-default`，启动 worker 时省略 `--model`，使用派审 bot 的默认模型。详见 [Orca 安装指南](ORCA_SETUP.md)。
 
 最后一条用于启用隔离的实现角色。`worktreeBase` 保留原 checkout、branch、sha 和 dirty，另给出实际起点 startSha、合回目标 targetBranch 和 targetSha。代码依赖用 `--requires-sha <已交付提交>`，多项可重复，指定组合起点用 `--start-sha`，另选已约定的本地目标用 `--target-branch`。由宿主创建任务树，Orca 继承仓库的 setup；连续阶段和返修在原树继续。
+
+建树或续接后，接单方在实际任务树根目录执行同一结果中的 `worktreeSetup.argv`。已用 CodeGraph 的仓库会在该树建索引或同步变更，结果随建树回执登记。
 
 两个入口从消费父目录运行 `node .matt/runtime/tasks.mjs list` 核对批准、认领、执行者、返回会话和工作树占用。派单命令见 `.agents/skills/matt-full-stack/references/claims.md`，试合并、复验和清理步骤见同目录 `worktrees.md`。升级时，已有 `spec/_templates/` 模板继续由项目维护；新交付在沿用模板时按指南补记批次、试合并版本及清理授权。
 

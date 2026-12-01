@@ -637,6 +637,65 @@ test('每个任务按仓库固定起点，依赖交付独立于最终目标，�
   assert.equal(git(ui, 'rev-parse', 'target'), dependent.targetSha);
 });
 
+test('工作树 setup 按仓启用 CodeGraph，在实际任务树建索引、复用或同步', () => {
+  const work = temp('worktree-codegraph-'), ui = repo(work, 'ui', true), api = repo(work, 'api', false);
+  for (const dir of [ui, api]) snapshot(dir);
+  cli(work, ['init', '--apply', '--e2e', 'off']);
+  put(work, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true }, backend: { worktree: true } } });
+  const task = join(work, 'UI task'), service = join(work, 'API task');
+  run(ui, 'git', ['worktree', 'add', '-qb', 'task', task]);
+  run(api, 'git', ['worktree', 'add', '-qb', 'task', service]);
+  const plan = role => JSON.parse(run(work, process.execPath, ['.matt/runtime/sessions.mjs', role, '--worktree-base'])).worktreeSetup.argv;
+  const frontend = plan('frontend'), backend = plan('backend');
+
+  const bin = temp('codegraph-cli-');
+  put(bin, 'codegraph.cmd', '@echo off\r\nnode "%~dp0fixture.cjs" %*\r\n');
+  put(bin, 'codegraph', '#!/bin/sh\nexec node "$(dirname "$0")/fixture.cjs" "$@"\n');
+  chmodSync(join(bin, 'codegraph'), 0o755);
+  put(bin, 'fixture.cjs', `const fs = require('node:fs'), path = require('node:path');
+    const db = '.codegraph/codegraph.db', source = fs.readFileSync('README.md', 'utf8');
+    const cmd = process.argv.slice(2).join(' ');
+    fs.appendFileSync(path.join(__dirname, 'calls'), cmd + '\\n');
+    if (cmd === 'status --json .') {
+      const initialized = fs.existsSync(db);
+      console.log(JSON.stringify({ projectPath: process.cwd(), indexPath: path.resolve('.codegraph'), initialized,
+        pendingChanges: { modified: initialized && fs.readFileSync(db, 'utf8') !== source ? 1 : 0 } }));
+    } else if (cmd === 'init --yes .' || cmd === 'sync .') {
+      if (fs.existsSync('fail-index')) process.exit(2);
+      fs.writeFileSync(db, source);
+    } else process.exit(3);`);
+  const env = { ...process.env, CODEGRAPH_DIR: '.codegraph' };
+  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+  env[pathKey] = bin + delimiter + env[pathKey];
+  const setup = (cwd, [exe, ...args], status = 0) => {
+    const r = spawnSync(exe, args, { cwd, env, encoding: 'utf8', windowsHide: true });
+    assert.equal(r.status, status, r.error?.message ?? r.stderr);
+    return status ? r.stderr : JSON.parse(r.stdout).codegraph;
+  };
+  put(ui, '.codegraph/codegraph.db', 'original');
+  assert.equal(setup(service, backend), 'skipped');
+  assert.match(setup(service, frontend, 1), /独立工作树根目录/);
+  assert.match(setup(ui, frontend, 1), /独立工作树根目录/);
+  assert.ok(!existsSync(join(bin, 'calls')));
+  assert.equal(setup(task, frontend), 'initialized');
+  assert.equal(run(task, 'git', ['status', '--porcelain']).trim(), '');
+  assert.equal(setup(task, frontend), 'reused');
+  put(task, 'README.md', 'next stage');
+  assert.equal(setup(task, frontend), 'synced');
+  assert.equal(get(task, '.codegraph/codegraph.db'), 'next stage');
+  assert.equal(get(ui, '.codegraph/codegraph.db'), 'original');
+  assert.equal(get(bin, 'calls').trim().split('\n').filter(cmd => cmd.startsWith('init')).length, 1);
+
+  // A tracked marker alone is common on a fresh clone. A failed init remains retryable.
+  put(service, '.codegraph/.gitignore', '*\n!.gitignore\n');
+  put(service, 'fail-index', '');
+  assert.match(setup(service, backend, 1), /init --yes/);
+  unlinkSync(join(service, 'fail-index'));
+  assert.equal(setup(service, backend), 'initialized');
+  assert.equal(get(service, '.codegraph/.gitignore'), '*\n!.gitignore\n');
+  assert.equal(existsSync(join(api, '.codegraph')), false);
+});
+
 test('隔离试合并揭示文本冲突和组合回归，落地前发现目标前移', () => {
   const work = temp('trial-merge-');
   const ui = repo(work, 'ui', true); repo(work, 'api', false);

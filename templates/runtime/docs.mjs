@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { encode, json, read, safePath, write } from './workspace-files.mjs';
 
@@ -39,6 +39,18 @@ function directory(base, path, roots) {
   }
   if (!parts.length) throw new Error('文档路径需要指向仓库中的目录');
   return safePath(base, parts.join('/'), { directory: true });
+}
+
+// A document may live in either mapped Git checkout or in the shared parent.
+export function projectMarkdownPath(root, mapping, file) {
+  if (!isAbsolute(file) || !file.endsWith('.md') || file.split(/[\\/]/).includes('..')) throw new Error('请使用项目内已确认的 Markdown 文件绝对路径');
+  const { frontend, backend, parent } = projectRoots(root, mapping);
+  for (const base of [frontend, backend, parent].filter(Boolean)) {
+    const path = relative(base, file);
+    if (isAbsolute(path) || path === '..' || path.startsWith(`..${sep}`)) continue;
+    return safePath(base, portable(path.split(sep).join('/')));
+  }
+  throw new Error('ADR 路径在项目之外');
 }
 
 function locations(roots, owner, config, source) {

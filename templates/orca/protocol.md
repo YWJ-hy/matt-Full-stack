@@ -2,7 +2,7 @@
 
 ## 评审前委派
 
-Matt 按父层 `references/tasks.md` 选定完整功能流程后，将核实的需求正文、影响预期的讨论、项目父目录、规格可写目录和要交回的产物写入委派正文。收到架构师草案后，给 Quality 的正文附本地草案路径、修订、场景和用例可写范围。两次委派分别使用 `--to architect` 和 `--to quality`。
+Matt 按父层 `references/tasks.md` 选定完整功能流程后，将核实的需求正文、影响预期的讨论、项目父目录、规格可写目录和要交回的产物写入委派正文。要求架构师随草案交回符合条件的 ADR 提议，即使本轮只授权写 spec。收到架构师草案后，给 Quality 的正文附本地草案路径、修订、场景和用例可写范围。两次委派分别使用 `--to architect` 和 `--to quality`。
 
 从 Matt bot home 读取 `skills/matt-orca/project.json`，将 `installer` 和 `workspaceRoot` 的实际绝对路径代入命令。
 
@@ -15,6 +15,10 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to architect 
 - 拿到 `sent` 和 `messageId` 后报告「已发给目标 bot，等待接单」。看到目标会话的接单消息或执行记录后才报告「已接单」。收到产物并核对路径和修订后报告「草案已返回」。
 - 重查同一委派使用相同请求标识和正文。补充或修订使用新的请求标识，并传 `--chat <原聊天ID>`。从目标 bot 的回信或 `orca bot chats --bot <目标 bot 名>` 核对该 ID。
 - 目标不可用时报告派发受阻。发送中断或缺少消息 ID 时保留原请求和正文，按 Orca 回执指引或目标聊天核对送达情况。已送达的委派在原聊天续接。确认未送达并解决阻塞后，再用新的请求标识发送。
+
+### 确认后的 ADR 续派
+
+用户确认某项 ADR 后，Matt 用 `delegate-review --to architect --request "<需求ID>/adr-<编号>-<修订>" --chat "<原架构师聊天ID>"` 续派，附上 `--workspace`、`--subject` 和新的 `--body-file`。正文列明已确认的决定与理由、**单独授权新增的 ADR 文件绝对路径**，以及允许补链接的 `shared.md`。这份续派为原先只写 spec 的调查增加这一个 ADR 文件的写入授权。架构师按父层 skill 的「提议和记录 ADR」写入，回复实际文件和规格链接。Matt 按同一节读回核对后，把所需 ADR 随单交给后续实现和审查。
 
 ## 实现派单与回执
 

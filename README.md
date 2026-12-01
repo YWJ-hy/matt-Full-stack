@@ -10,6 +10,8 @@
 
 **可选 Impeccable 前端设计能力**默认关闭。`--impeccable on` 通过固定版本的安装 CLI 在前端仓补装或复用 skill。`plan` 列出实际 skill 元数据和目录摘要。worker 在任务树加载设计上下文，新增方案交给原用户会话确认。前端 reviewer 对固定提交或完整补丁执行配置的扫描。详见[前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
 
+**可选 CodeGraph 代码索引**。按通用或 Orca 安装指南配置时，AI 会先问是否启用 CodeGraph。你同意后，再选择前端、后端或两端。AI 会按需安装本机 CLI，并为选定的仓库准备索引。以后在任务工作树中可以用 `codegraph callers <函数名>` 找调用方，用 `codegraph affected <文件路径>` 找可能受影响的测试。见[按仓启用 CodeGraph](AI_SETUP.md#按仓启用-codegraph)。
+
 **日常开发**：环境就绪后，在同一父目录新开需求会话，例如：`$matt-full-stack 让客服能在工单列表领取待处理工单，刷新后仍能看到处理人。`
 
 **Orca bot 团队**。把仓库交给能访问本机终端的 AI，输入「按照文档 ORCA_SETUP.md 配置好环境」。AI 先查父目录和前后端仓根目录的 `.matt-docs.json`，复用团队共享约定和规格路径。首次选择后端仓时，可将配置随该仓提交；新成员克隆后直接初始化本机。AI 在原会话汇报路径、登记和校验结果。新团队默认前后端各用独立 worktree，默认模型派单省略 `--model`。[Orca 安装指南](ORCA_SETUP.md)
