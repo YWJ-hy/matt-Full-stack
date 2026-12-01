@@ -70,7 +70,7 @@ test('文档配置有歧义时列出实际目录，本机选择可复用，旧�
   assert.match(cli(work, ['docs'], 1), /链接/);
 });
 
-test('两种模式保留父层约定；独立工作树各角色按完整引用读取父层工单，而非子仓同号单', () => {
+test('父层从正确工单接单，两种模式保留约定，原工单移除后各工作树仍可读取同版规格', () => {
   const work = temp('parent-matt-');
   const ui = repo(work, 'ui', true), api = repo(work, 'api', false);
   const ticket = '.scratch/claim/issues/123-claim.md';
@@ -81,6 +81,11 @@ test('两种模式保留父层约定；独立工作树各角色按完整引用�
   for (const path of docs) assert.ok(!existsSync(join(work, path)));
   for (const path of docs) put(work, path, `workspace convention: ${path}`);
   put(work, ticket, '#123 领取后刷新保留处理人');
+  assert.equal(get(work, ticket), '#123 领取后刷新保留处理人');
+  const spec = 'spec/claim/shared.md';
+  const scenario = 'v1 CLAIM-02：体验客服领取后刷新页面，列表仍显示该客服为处理人。';
+  put(work, spec, scenario);
+  unlinkSync(join(work, ticket));
   const block = '\n## Agent skills\n' + docs.join('\n') + '\n';
   put(work, 'AGENTS.md', get(work, 'AGENTS.md') + block);
   assert.ok(cli(work, ['update', '--e2e', 'on', '--apply']).includes(setup));
@@ -91,7 +96,7 @@ test('两种模式保留父层约定；独立工作树各角色按完整引用�
   for (const role of ['frontend', 'backend', 'standards', 'spec']) {
     assert.equal(plans[role].workspaceRoot, work);
     for (const path of docs) assert.equal(get(plans[role].workspaceRoot, path), `workspace convention: ${path}`);
-    assert.equal(get(plans[role].workspaceRoot, ticket), '#123 领取后刷新保留处理人');
+    assert.equal(get(plans[role].workspaceRoot, spec), scenario);
   }
   assert.ok(get(work, 'AGENTS.md').endsWith(block));
   assert.ok(!existsSync(join(work, '.git')));
@@ -438,17 +443,33 @@ test('需求模板要求本地 spec 自包含，并记录垂直任务和真实�
   const architect = get(source, 'templates/orca/roles/architect.md');
 
   assert.match(shared, /用户场景/);
-  assert.match(shared, /需求来源/);
+  assert.match(shared, /关键业务决定/);
   assert.match(shared, /范围外/);
-  assert.match(shared, /完整写在本需求目录内/);
+  assert.doesNotMatch(shared, /^## 需求来源/m);
   assert.match(task, /独立交付边界/);
-  assert.match(task, /外部需求包只作为来源记录/);
+  assert.match(task, /假设原需求已删除/);
   assert.match(tasks, /垂直业务结果/);
   assert.match(tasks, /阻塞任务与依赖产物/);
   assert.match(tasks, /仓库内相对链接/);
   assert.match(acceptance, /只依据当前需求目录内/);
   assert.match(workflow, /任务包自包含检查/);
-  assert.match(architect, /原始材料只作为来源记录/);
+  assert.match(workflow, /同一任务包.*`frontend\.md` 和 `backend\.md`/);
+  assert.match(workflow, /单端完整单只写接单端.*轻量单只用 `task\.md`/);
+  assert.match(task, /接单端 \| 场景 ID \| 本端实施说明/);
+  const dispatch = get(source, 'templates/matt-full-stack/references/dispatch.md');
+  for (const role of ['frontend', 'backend']) {
+    const filename = `${role}.md`;
+    assert.ok(dispatch.includes(filename));
+    assert.ok(get(source, `templates/orca/roles/${filename}`).includes(`本包 \`${filename}\``));
+    const brief = get(source, `templates/spec/${filename}`);
+    assert.match(brief, /按场景 ID/);
+    assert.ok(brief.includes('(acceptance.md)'));
+  }
+  assert.match(architect, /按场景 ID 写明/);
+  const downstream = ['spec/delivery.md', 'matt-full-stack/references/dispatch.md', 'matt-full-stack/references/review.md', 'orca/protocol.md'];
+  for (const name of downstream) {
+    assert.doesNotMatch(get(source, `templates/${name}`), /附完整引用|完整 URL 或父目录相对路径|工单完整引用|已核实的\[工单引用\]/, name);
+  }
 });
 
 test('安装指南和 README 提供可直接交给 AI 的升级提示词', () => {
@@ -677,7 +698,8 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   assert.ok(router.includes('(references/review.md)') && prompts.includes('(review.md)'));
   assert.ok(router.includes('(references/worktrees.md)') && prompts.includes('(worktrees.md)') && review.includes('(worktrees.md)'));
   assert.equal(get(work, `${skills}/matt-full-stack/references/worktrees.md`), get(source, 'templates/matt-full-stack/references/worktrees.md'));
-  assert.ok(router.includes('(references/issues.md)') && review.includes('(issues.md)'));
+  assert.ok(router.includes('(references/issues.md)'));
+  assert.match(review, /本地规格路径或正文指定为 Spec 输入/);
   assert.equal(get(work, `${skills}/matt-full-stack/references/issues.md`), get(source, 'templates/matt-full-stack/references/issues.md'));
   const skillNames = text => new Set([...text.matchAll(/\$mattpocock-skills:([a-z-]+)/g)].map(match => match[1]));
   const names = skillNames(`${router}\n${prompts}\n${review}`);

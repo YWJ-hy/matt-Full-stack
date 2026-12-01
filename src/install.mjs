@@ -16,19 +16,20 @@ import { inspectImpeccable, impeccableVersion } from './impeccable.mjs';
 const statePath = '.matt/manifest.json';
 // Earlier manifests recorded seed paths only. Upgrade known stock copies, preserving project edits.
 const originalSpecSeeds = {
-  'templates/spec/backend.md': ['8f16d9a9e738be724ab9ebfe046bf9b534bb95a3c2000d2b9bd3b049b47bac64', '560baba294b889f1e292b3fe172c9f2f9e6e7effef00660370e4391f8de61527'],
-  'templates/spec/delivery.md': ['6de476c95c8531641524663fabb8fd99fe5f6363a3a7afe70eda1e483a5b4983', '32d46fdad25d5d25f08dc74a999268c6cc273a567874469c833bfc28390f106c'],
-  'templates/spec/frontend.md': ['6a6f9ba7e659cfe69410f3bdf25740dc5edb48098b9c6695853291931190cc47'],
+  'templates/spec/backend.md': ['8f16d9a9e738be724ab9ebfe046bf9b534bb95a3c2000d2b9bd3b049b47bac64', '560baba294b889f1e292b3fe172c9f2f9e6e7effef00660370e4391f8de61527', '5395573706320889e6246b0f5ae44458c8b808f3a373b645b0b828e0236064f9'],
+  'templates/spec/delivery.md': ['6de476c95c8531641524663fabb8fd99fe5f6363a3a7afe70eda1e483a5b4983', '32d46fdad25d5d25f08dc74a999268c6cc273a567874469c833bfc28390f106c', '704e557d3fb630ef01ae1fb217b4aa2d7d504e3797831a4a99e9f271c9f425c4'],
+  'templates/spec/frontend.md': ['6a6f9ba7e659cfe69410f3bdf25740dc5edb48098b9c6695853291931190cc47', '046a04bd2a7a8b8a74ea49c8c0c0d3ce8fc977e3e4d3087690c1d6a490d4bbcb'],
   'templates/spec/shared.md': [
     'b3fa19e0a822d38057f2316576a5a89fcb69e3b572186e8e9c49fc352a739924',
     '8b5b4358d9f417034ba28b3b016de5d5bceb8f4110db67489dfec9d3f0924b22',
+    '675987f9b17442a0a7228af5133df209238340d8308b4c394094b5444ddbf066',
   ],
   'templates/spec/tasks.md': [
     'a6aca9289b24bc3e1c67effcf1b741ceb0052b22f680da7c51e2147eba6437f7',
     '2c2df95d6dacaa8c0232209c47a02a31a9a959503fdcdef7d86a19398f556ae4',
   ],
-  'templates/spec/task.md': ['bcd9f75941efbf67af1b53c7b96ee5ae99af2d86c5a4c2010919fc822925b67a'],
-  'templates/spec/acceptance.md': ['e9df33d747e9682bd2868133a2314ae94de055d6d9dc5a259c865ba5211fa705'],
+  'templates/spec/task.md': ['bcd9f75941efbf67af1b53c7b96ee5ae99af2d86c5a4c2010919fc822925b67a', '41f92ecf5d6372a8ea2006f2f0dc22b55f26395874518a744c687831fd494785', 'c022ebdc9836b88c7503d9a0ae462b89e632bfbce2ce9ddab0e7ec155e15a440'],
+  'templates/spec/acceptance.md': ['e9df33d747e9682bd2868133a2314ae94de055d6d9dc5a259c865ba5211fa705', '0c1d0b2e6c7519012cb1a587571c9175238b4d8abc984a731cb659c64c55e3e0'],
 };
 const encode = value => JSON.stringify(value, null, 2) + '\n';
 const digest = text => text === null ? null : createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');

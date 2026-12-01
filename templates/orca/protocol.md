@@ -2,12 +2,12 @@
 
 ## 评审前委派
 
-Matt 按父层 `references/tasks.md` 选定完整功能流程后，将用户原文或来源、项目父目录、规格可写目录和要交回的产物写入正文文件。收到架构师草案后，给 Quality 的正文附草案路径、修订、场景和用例可写范围。两次委派分别使用 `--to architect` 和 `--to quality`。
+Matt 按父层 `references/tasks.md` 选定完整功能流程后，将核实的需求正文、影响预期的讨论、项目父目录、规格可写目录和要交回的产物写入委派正文。收到架构师草案后，给 Quality 的正文附本地草案路径、修订、场景和用例可写范围。两次委派分别使用 `--to architect` 和 `--to quality`。
 
 从 Matt bot home 读取 `skills/matt-orca/project.json`，将 `installer` 和 `workspaceRoot` 的实际绝对路径代入命令。
 
 ```text
-node "<installer>" delegate-review --workspace "<workspaceRoot>" --to architect --request "<需求引用>/v1" --subject "<需求名> · 架构调查" --body-file "<正文文件绝对路径>" --json
+node "<installer>" delegate-review --workspace "<workspaceRoot>" --to architect --request "<需求ID>/v1" --subject "<需求名> · 架构调查" --body-file "<正文文件绝对路径>" --json
 ```
 
 命令核对当前 Matt 会话、双方 bot home 的项目身份标记和已登记的 bot ID。核对成功后，首次以 `bot:<已核实的ID>` 向收件方的新聊天发送 `question`，按角色和请求标识保存回执到 `.matt/private/review-requests/`。收件 bot 在自己的会话分析，按需启动调查 worker。完成后用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 交回规格或用例的路径、修订和待决定问题。
@@ -20,7 +20,7 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to architect 
 
 用户批准实现范围或授权修复后，Matt 派单与前后端直接接单共用父层 `references/claims.md`。发送前取得 claim，正文携带任务键、claimId、批准范围与回报会话。有 worker 时由收件方先 accept，再建树并启动 worker，收到真实启动回执后 start。直收者自己执行时使用同一协议。跨端证据交 Matt，原会话负责把结果送达用户。相同任务的阶段和返修按原执行会话定向续接，已有运行先核对回执。
 
-轻量单传已授权任务卡、预期和基线。完整单每次只交接一张任务：项目与需求 ID、工单完整引用（如有）、批准的 spec 修订或故障预期、场景 ID、责任仓库、实际 checkout 与起始 SHA、可编辑范围、测试边界、模型解析结果、返回地址。两端引用同一任务包入口、验收用例、接口及上游依赖，各自读取相关分端说明。交接时使用 `project.json` 的 `documents.specs` 下对应文件的绝对路径和获批修订，用 `documents.agentDocs` 下的工单与领域规则。完整指南在父目录 `.agents/skills/matt-full-stack/references/`。
+轻量单传已授权任务卡、预期和基线。完整单每次只交接一张任务，写明项目与需求 ID、批准的 spec 修订或故障预期、场景 ID、责任仓库、实际 checkout 与起始 SHA、可编辑范围、测试边界、模型解析结果、返回地址。完整单从任务入口选取收件端的实施说明，随单附共用规则、用例和适用的接口修订。本端派审沿用同一组输入。交接时使用 `project.json` 的 `documents.specs` 下对应文件的绝对路径和获批修订，用 `documents.agentDocs` 下的工单与领域规则。完整指南在父目录 `.agents/skills/matt-full-stack/references/`。
 
 需要结果回到派发者时，按当前 `orca-cli` 指南向目标 `bot:<name>` 使用 `--type question`。首次派发用 `--chat new`，续接用 `--chat <原聊天ID>`。正文通过 `--body-file` 传入，子 bot 按消息 ID `reply`。完整所有权交接才用 `handoff`。普通消息送达不表示开工或完成。登记返回的消息 ID；运行时 ID 和进度写入父目录的私有任务记录，最终证据写入轻量任务卡或完整任务包的 `delivery.md`。
 

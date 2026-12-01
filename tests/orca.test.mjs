@@ -124,6 +124,76 @@ test('单端文案直收和跨端权限单分别记录派审人、受验组合�
   assert.equal(summary(ui).acceptance, 'failed');
 });
 
+test('索引按需求定位前后端和子任务，只读取当前需求的已提交历史', () => {
+  const { root } = fixture();
+  const entry = '.matt/runtime/tasks.mjs';
+  const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
+  const approve = key => call('approve', key, '--basis', 'approved', '--return-to', 'matt');
+  const ui = 'frontend/tickets/T01', api = 'backend/tickets/T02';
+  const { historyFile } = approve(ui);
+  assert.equal(approve(api).historyFile, historyFile);
+  const other = approve('backend/Tickets');
+  assert.notEqual(other.historyFile.toLowerCase(), historyFile.toLowerCase());
+  assert.match(approve('frontend/../legacy').historyFile, /^\.matt\/private\/task-history\/_\w+\.json$/);
+  put(root, other.historyFile, 'unreadable unrelated history');
+  const tasks = call('list');
+  assert.ok(tasks.every(task => !Object.hasOwn(task, 'history')));
+  assert.equal(call('summary').length, tasks.length);
+
+  // Simulate exit between the history rename and index rename, including a new task.
+  const group = JSON.parse(get(root, historyFile));
+  group.tasks[ui].history.push({ command: 'cancel', evidence: 'uncommitted' });
+  group.tasks['backend/tickets/abandoned'] = { history: [] };
+  put(root, historyFile, group);
+  assert.deepEqual(call('history', 'tickets').map(e => e.key), [ui, api]);
+  assert.equal(call('list', ui)[0].history.length, 1);
+  call('follow', api, '--return-to', 'second-chat');
+  call('follow', api, '--return-to', 'second-chat');
+  const events = call('history', 'tickets');
+  assert.deepEqual(events.map(e => [e.key, e.version, e.command]), [[ui, 1, 'approve'], [api, 1, 'approve'], [api, 2, 'follow']]);
+  const saved = JSON.parse(get(root, historyFile));
+  assert.equal(saved.tasks[ui].history.length, 1);
+  assert.deepEqual(Object.keys(saved.tasks).sort(), [api, ui]);
+  assert.equal(get(root, other.historyFile), 'unreadable unrelated history');
+  saved.tasks[ui].history = [];
+  put(root, historyFile, saved);
+  assert.match(run(root, process.execPath, [entry, 'follow', ui, '--return-to', 'x'], 1), /历史不符/);
+});
+
+test('旧账本迁移可重试，保留原始事件、设计确认、受验组合与跨需求依赖', () => {
+  const { root } = fixture();
+  const entry = '.matt/runtime/tasks.mjs', ledger = '.matt/private/tasks.json';
+  const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
+  const api = 'backend/upstream', ui = 'frontend/downstream';
+  const approved = { command: 'approve', basis: 'v1', 'return-to': 'parent', time: '2026-01-01T00:00:00.000Z' };
+  const delivery = { command: 'deliver', evidence: 'commit abc', actor: 'owner', time: '2026-01-01T01:00:00.000Z' };
+  const task = { key: api, version: 2, status: 'delivered', owner: 'owner', needs: [], integration: [], returns: ['parent'],
+    history: [approved, delivery], deliveryVersion: 2, designDecisions: [{ answer: 'A', source: 'original-user-receipt' }] };
+  const legacy = { version: 1, tasks: [task, { key: ui, version: 1, status: 'approved', needs: [api], integration: [], returns: ['parent'], history: [approved] }] };
+  put(root, ledger, legacy);
+  const before = call('summary');
+  assert.deepEqual(call('history', 'upstream').map(e => e.command), ['approve', 'deliver']);
+  const conflict = '.matt/private/task-history/downstream.json';
+  put(root, conflict, { unrelated: true });
+  assert.match(run(root, process.execPath, [entry, 'migrate'], 1), /已有其他内容/);
+  assert.deepEqual(JSON.parse(get(root, ledger)), legacy);
+  assert.deepEqual(JSON.parse(get(root, conflict)), { unrelated: true });
+  unlinkSync(join(root, conflict));
+
+  // A normal write finishes the partial migration, then claims against the upstream version.
+  assert.deepEqual(call('claim', ui, '--at', '1', '--actor', 'matt').inputs, { [api]: 2 });
+  const index = JSON.parse(get(root, ledger));
+  assert.equal(index.version, 2);
+  assert.equal(index.tasks[0].deliveryEvidence, 'commit abc');
+  assert.ok(!Object.hasOwn(index.tasks[0], 'designDecisions'));
+  assert.ok(index.tasks.every(t => !Object.hasOwn(t, 'history')));
+  const [detail] = call('list', api);
+  for (const [field, value] of Object.entries(task)) assert.deepEqual(detail[field], value);
+  assert.deepEqual(call('summary', api)[0], before[0]);
+  assert.deepEqual(call('migrate'), { version: 2, tasks: 2 });
+  assert.deepEqual(JSON.parse(get(root, ledger)), index);
+});
+
 function fixture() {
   const root = temp('orca-project-');
   const frontend = repo(root, 'ui', true), backend = repo(root, 'api', false);

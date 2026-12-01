@@ -3,13 +3,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { encode, json, safePath, write } from './workspace-files.mjs';
+import { encode, json, safePath } from './workspace-files.mjs';
+import { detailedTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { verifyAnswer } from './design-answer.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const ledger = '.matt/private/tasks.json';
 const commands = {
-  list: [], summary: [], approve: ['basis', 'return-to', 'needs', 'integration', 'at'],
+  list: [], summary: [], history: [], migrate: [], approve: ['basis', 'return-to', 'needs', 'integration', 'at'],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
   progress: ['at', 'actor', 'evidence', 'tree'], deliver: ['at', 'actor', 'evidence'],
@@ -28,12 +28,6 @@ const required = (value, label) => {
 function taskKey(key) {
   if (!/^(frontend|backend)\/[^\s/].*$/u.test(required(key, '责任端/任务引用'))) throw new Error('任务键格式：frontend/<引用> 或 backend/<引用>');
   return key;
-}
-
-function load() {
-  const db = json(root, ledger, { version: 1, tasks: [] });
-  if (db.version !== 1 || !Array.isArray(db.tasks)) throw new Error('无法识别派单记录，请核对 ' + ledger);
-  return db;
 }
 
 function blockers(tasks, refs, inputs) {
@@ -64,7 +58,7 @@ function summary(tasks, task) {
   if (task.verification && task.verification.candidate !== candidate) acceptance = 'stale';
   return {
     key: task.key, implementation: task.status, reviewRequester: task.owner ?? null, candidate,
-    deliveryEvidence: candidate ? task.history.findLast(event => event.command === 'deliver')?.evidence ?? null : null,
+    deliveryEvidence: candidate ? task.deliveryEvidence ?? task.history?.findLast(event => event.command === 'deliver')?.evidence ?? null : null,
     developmentBlockedBy, integrationBlockedBy, acceptance, acceptanceEvidence: task.verification?.evidence ?? null,
     merge: task.mergeEvidence ? 'merged' : 'unrecorded', mergeEvidence: task.mergeEvidence ?? null,
   };
@@ -252,15 +246,18 @@ function main() {
   const flags = commands[command].map(name => [name, { type: 'string', multiple: ['needs', 'integration', 'option'].includes(name) }]);
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
+  if (command === 'history') return timeline(loadLedger(), required(positionals[0], '需求 ID，例如 ticket-claim'));
   if (command === 'list' || command === 'summary') {
-    const { tasks } = load();
-    const view = command === 'summary' ? summary : inspect;
-    return tasks.filter(task => !positionals.length || task.key === positionals[0]).map(task => view(tasks, task));
+    const db = loadLedger();
+    const selected = db.tasks.filter(task => !positionals.length || task.key === positionals[0]);
+    if (command === 'summary') return selected.map(task => summary(db.tasks, task));
+    return selected.map(task => inspect(db.tasks, positionals.length ? detailedTask(db, task) : task));
   }
-  const key = taskKey(positionals[0]);
+  if (command === 'migrate' && positionals.length) throw new Error('migrate 迁移整个工作区，无需任务键');
+  const key = command === 'migrate' ? null : taskKey(positionals[0]);
   let receipt;
   if (command === 'design-answer') {
-    const task = load().tasks.find(item => item.key === key);
+    const task = loadLedger().tasks.find(item => item.key === key);
     const decision = task?.designDecision;
     if (!decision || task.status !== 'held' || String(task.version) !== values.at || decision.id !== values.id || decision.revision !== values.revision) throw new Error('核对待用户确认的问题 ID、任务版本和方案修订');
     receipt = verifyAnswer(decision, values.via); // Never hold the shared task lock while the person answers.
@@ -275,9 +272,9 @@ function main() {
   }
   try {
     writeFileSync(fd, String(process.pid));
-    const db = load();
-    const changed = transition(db.tasks, command, key, values, receipt);
-    write(root, ledger, encode(db));
+    const db = migrateLedger(loadLedger());
+    if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };
+    const changed = updateTask(db, key, tasks => transition(tasks, command, key, values, receipt));
     return inspect(db.tasks, changed);
   } finally {
     closeSync(fd);
