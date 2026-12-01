@@ -8,7 +8,7 @@
 
 **可选 E2E**。通用安装首次未指定模式时会询问一次。Orca 团队首次安装默认关闭 E2E，预设原生浏览器。选择保存在 `.matt/workflow.json`。已有 Midscene 项目继续执行原 YAML，可用 `--e2e-provider orca|midscene` 显式选择。以后可用 `update --e2e on|off --apply` 切换。
 
-**可选 Impeccable 前端设计能力**默认关闭。`--impeccable on` 通过固定版本的安装 CLI 在前端仓补装或复用 skill。`plan` 列出实际 skill 元数据和目录摘要。worker 在任务树加载设计上下文，新增方案交给原用户会话确认。前端 reviewer 对固定提交或完整补丁执行配置的扫描。详见[前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
+**可选 Impeccable 前端设计能力**默认关闭。按通用或 Orca 安装指南首次配置时，AI 会问是否在前端仓启用。选择启用后，`--impeccable on` 通过固定版本的安装 CLI 在前端仓补装或复用 skill。`plan` 列出实际 skill 元数据和目录摘要。worker 在任务树加载设计上下文，新增方案交给原用户会话确认。前端 reviewer 对固定提交或完整补丁执行配置的扫描。详见[前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
 
 **可选 CodeGraph 代码索引**。按通用或 Orca 安装指南配置时，AI 会先问是否启用 CodeGraph。你同意后，再选择前端、后端或两端。AI 会按需安装本机 CLI，并为选定的仓库准备索引。以后在任务工作树中可以用 `codegraph callers <函数名>` 找调用方，用 `codegraph affected <文件路径>` 找可能受影响的测试。见[按仓启用 CodeGraph](AI_SETUP.md#按仓启用-codegraph)。
 

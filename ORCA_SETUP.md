@@ -4,7 +4,7 @@
 
 > 按照文档 ORCA_SETUP.md 配置好环境
 
-收到这句话后，AI 按下列步骤完成本机安装。新工作区直接采用团队默认值：前端和后端各用独立 worktree，使用默认模型时派单省略 `--model`，E2E 关闭，执行工具预设为 Orca 原生浏览器，Impeccable 默认不安装。安装结束时汇报这些设置，无需逐项询问。有明确的项目配置或用户给出的覆盖值时沿用实际选择。
+收到这句话后，AI 按下列步骤完成本机安装。新工作区直接采用团队默认值。前端和后端各用独立 worktree，使用默认模型时派单省略 `--model`，E2E 关闭，执行工具预设为 Orca 原生浏览器。首次安装时按第 1 节询问是否启用 Impeccable 和 CodeGraph。已有明确选择时直接沿用，安装结束时汇报实际设置。
 
 如果 Orca CLI 不支持完成某项配置或初始化操作，允许使用当前工具的 Computer Use 操作本机 Orca 界面，协助用户完成该步骤。完成后回到命令行继续执行可用的 `plan`、`apply` 和 `doctor` 校验，并在最终回报中说明通过 Computer Use 完成的操作及其结果。
 
@@ -57,7 +57,7 @@ node bin/matt.mjs docs --workspace "$project" --owner backend --apply
 
 在解析出的 `agentDocs` 核对 `issue-tracker.md` 与 `domain.md`。首次建立约定时，在当前会话确认工单和领域文档位置后写入。新同事接入已有配置时，若约定缺失，先指出缺失文件、核对分支或路径；避免用新文件覆盖团队约定。用户点名原版 setup skill 时按 [AI_SETUP.md](AI_SETUP.md) 的显式调用步骤执行。
 
-文档位置就绪后继续安装：
+文档位置就绪后，首次安装且用户尚未表态时，主动问「要在前端仓 `<实际仓名>` 启用 Impeccable 设计能力吗？默认关闭。」同意时给下面的预览和应用命令都加上 `--impeccable on`，跳过时都加上 `--impeccable off`。升级时沿用已保存的选择，用户要求切换时才传入新值。
 
 ```powershell
 $operation = if (Test-Path (Join-Path $project '.matt/manifest.json')) { 'update' } else { 'init' }
@@ -65,7 +65,7 @@ node bin/matt.mjs $operation --host orca --workspace "$project"
 node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 ```
 
-用户明确启用 Impeccable 时，运行 `node bin/matt.mjs init --host orca --workspace "$project" --impeccable on --apply`。Matt 复用已有 skill 或补装缺项，列出已有 hook 配置。Frontend 在任务树核对实际上下文，按授权修改界面。Matt 将未决问题交回原用户会话。前端 reviewer 对固定候选执行配置的扫描，Quality 按业务用例验收。
+启用 Impeccable 时，Matt 在前端仓复用已有 skill 或安装缺少的 skill，列出已有 hook 配置。Frontend 在任务树核对实际上下文，按授权修改界面。Matt 将未决问题交回原用户会话。前端 reviewer 对固定候选执行配置的扫描，Quality 按业务用例验收。
 
 安装时主动询问用户是否启用 CodeGraph，并说明缺少 CLI 时会帮忙安装。用户同意后，再请用户选择仅前端、仅后端或两端。按选定范围准备索引后继续登记 bot。用户选择跳过时直接继续登记。已给出的选择直接采用。[按仓启用 CodeGraph](AI_SETUP.md#按仓启用-codegraph)
 
