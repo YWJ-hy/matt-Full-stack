@@ -11,6 +11,7 @@ export const managed = {
   ...runtimeFiles(['run.mjs', 'workflow.mjs', 'frontend-design.mjs', 'design.mjs', 'design-answer.mjs', 'system-env.mjs', 'sessions.mjs', 'task-store.mjs', 'tasks.mjs', 'workspace-files.mjs', 'docs.mjs', 'adr.mjs']),
   '.matt/AI_SETUP.md': 'AI_SETUP.md',
   '.matt/ORCA_SETUP.md': 'ORCA_SETUP.md',
+  '.matt/WORKFLOW_CONFIG.md': 'WORKFLOW_CONFIG.md',
   '.agents/skills/matt-full-stack/SKILL.md': 'templates/matt-full-stack/SKILL.md',
   '.agents/skills/matt-full-stack/references/acceptance.md': 'templates/matt-full-stack/references/acceptance.md',
   '.agents/skills/matt-full-stack/references/dispatch.md': 'templates/matt-full-stack/references/dispatch.md',

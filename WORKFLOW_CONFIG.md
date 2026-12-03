@@ -1,0 +1,162 @@
+# Matt 工作流配置与文件位置
+
+想给团队加一条长期规则、换派单模型，或找出当前项目的验收用例，可以从下表直接定位。本文中的**父目录**指前端、后端两个 Git 仓库的共同父目录。以 `.matt/`、`.agents/`、`e2e/` 开头的路径均从这里算起；业务仓和 bot home 的路径另行标明。
+
+| 我想查或修改什么 | 从哪里开始 |
+|---|---|
+| 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
+| 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
+| 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
+| 派单模型、审查模型、独立工作树 | [会话与工作树](#会话与工作树) · `.matt/sessions.json`、`.matt/private/models.json` |
+| Orca 团队名称、仓库绑定、数据库权限 | [Orca 团队与数据库](#orca-团队与数据库) · `.matt/orca.json`、`.matt/private/database.json` |
+| 前端设计约定、扫描、代码索引 | [Impeccable 与 CodeGraph](#impeccable-与-codegraph) · 前端设计资产、各业务仓的索引配置 |
+| 浏览器用例、视觉模型、测试登录 | [浏览器验收](#浏览器验收) · `<任务包>/acceptance.md` 或父目录 `e2e/` |
+| 内置工作流说明、任务历史、报告、安装清单 | [工作流说明与运行记录](#工作流说明与运行记录) · 父目录、工具包及本机 bot home |
+
+**查看本机实际设置。** 在已初始化的共同父目录运行以下只读命令。安装前可从工具包运行 `node bin/matt.mjs docs --workspace "<父目录>"` 查找文档配置。
+
+```powershell
+node .matt/runtime/docs.mjs                  # 约定、规格、后备模板的绝对路径
+node .matt/runtime/docs.mjs --role frontend  # 团队当前前端约束的路径、修订和正文
+node .matt/runtime/sessions.mjs              # 通用宿主的角色、模型和工作树设置
+node .matt/runtime/sessions.mjs --host orca  # Orca 派单设置，含架构师
+node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已探测的设计能力
+```
+
+**Git 归属。** 团队把 `.matt-docs.json` 和共享 Markdown 提交到各文件实际所在的仓。父目录本身也有 Git 时，可一起管理父层的项目配置、工作流文件和业务用例。只有两个子仓有 Git 时，克隆子仓只能取得仓内文件，父目录的配置需要另行分发或初始化。`.matt/private/` 和 `.matt/reports/` 由父层 `.gitignore` 忽略，留在本机。
+
+## 共享文档与角色约束
+
+`.matt-docs.json` 可以放在父目录、前端仓或后端仓的**根目录**。`version` 当前为 `1`。`agentDocs` 和 `specs` 都相对这份文件所在目录解析，使用 `/` 分隔的相对路径。默认内容如下。
+
+```json
+{ "version": 1, "agentDocs": "docs/agents", "specs": "spec" }
+```
+
+例如项目把这份配置提交到 `backend/.matt-docs.json`，团队前端约束就放在 `backend/docs/agents/roles/frontend.md`，需求放在 `backend/spec/`。即使由前端 bot 接单，也从同一份共享文档读取。
+
+| 查找结果 | 如何处理 |
+|---|---|
+| `configured` | `source` 给出采用的配置文件，`agentDocs`、`specs`、`fallbackTemplates` 给出实际目录。 |
+| `ambiguous` | 多份配置指向不同目录。从工具包运行 `node bin/matt.mjs docs --workspace "<父目录>" --owner backend --apply` 选定已有的后端配置。`--owner` 也接受 `parent`、`frontend`。 |
+| `unconfigured` | 输出父目录默认路径及候选线索。首次选择文档仓时用同一条 `docs --owner` 命令，先省略 `--apply` 预览，再加上它保存。自定义目录用 `--agent-docs <目录> --specs <目录>`。 |
+
+`.matt/private/docs-location.json` 保存本机对共享配置的选择。仅在本机记录既有布局时，可在首次选择时加 `--local`。父层本地配置也能引用两个已映射子仓里的不同目录。团队要让新成员随克隆发现相同布局，应在选定的 Git 仓提交共享配置。
+
+| 要约束的角色 | 在 `<agentDocs>/` 下编辑 | 适用工作 |
+|---|---|---|
+| Matt 主控 | `roles/matt.md` | 接单、集中确认、派单与交付 |
+| 需求架构师 | `roles/architect.md` | 调研、规格、任务拆分与架构决定 |
+| 前端 | `roles/frontend.md` | 前端实现、返修及相应独立审查 |
+| 后端 | `roles/backend.md` | 契约、后端实现、返修及相应独立审查 |
+| Quality | `roles/quality.md` | 验收用例、执行与证据 |
+
+**怎么改、生效在哪一单。** 用 `docs.mjs --role frontend` 找到 `path`，在该 Markdown 增删长期条目并随所属仓提交。比如「新增表单统一复用 FormField」放入 `roles/frontend.md`；「这次把按钮改为保存」写入本单任务卡。五份角色文件按需创建，缺失时 `revision` 和 `content` 为 `null`，角色可以照常接单。
+
+成员拉取后，新单读取当前正文。前后端实现单在**首次认领**时把 `roleConstraints` 存入本机任务历史。用 `node .matt/runtime/tasks.mjs list <任务键>` 可查该单实际采用的修订和全文，返修和独立审查沿用这一版。升级前已经认领的旧单沿用原交接约定。其他角色把修订和正文保留在接单记录或原会话，派给 worker 时一同传递。独立发起的只审查请求读取目标仓当前角色约束。
+
+## 工程约定与需求规格
+
+| 实际位置 | 内容与维护人 |
+|---|---|
+| `<agentDocs>/issue-tracker.md` | 团队约定工单系统、项目归属、本地或远程位置及回写方式。本地 Markdown 工单可约定放在父目录 `.scratch/`。 |
+| `<agentDocs>/domain.md`、`<agentDocs>/triage-labels.md` | 前者指向术语表及架构决策记录（ADR）；后者供使用 triage 的项目定义标签。术语表和 ADR 的实际位置以 `domain.md` 为准。无自定义约定时，ADR 放在所属仓或业务上下文的 `docs/adr/`。 |
+| 父目录 `CLAUDE.md` 或 `AGENTS.md` 的 `## Agent skills` | 旧布局的工单与领域约定入口。优先读 `CLAUDE.md`，没有再读 `AGENTS.md`。父层公共工作流说明位于 `AGENTS.md` 的 `matt-full-stack` 标记段。 |
+| `<specs>/_templates/` | 团队自定义的规格模板。按文件优先使用；缺少哪份，就从 `docs.mjs` 输出的 `fallbackTemplates` 补哪份。后备位置通常是父目录 `.matt/spec-templates/`，传统布局使用父目录 `spec/_templates/`。 |
+
+**找一项需求。** 单项需求直接用 `<specs>/<需求>/` 作任务包。拆成可独立交付的结果时，在这个目录下建 `task1/`、`task2/` 等子目录，每包从 `task.md` 进入。
+
+| 文件 | 记录什么 |
+|---|---|
+| 需求根的 `shared.md`、`tasks.md` | `shared.md` 记录共用规则、场景和批准范围；多任务或分阶段时，`tasks.md` 列包入口、依赖和获批批次。 |
+| 包内 `task.md`、`frontend.md`、`backend.md` | 轻量单用一张 `task.md` 记录原行为、目标和验收预期。完整单从 `task.md` 链接到每个接单端的实施说明。 |
+| 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护接口契约，Quality 在评审前维护业务用例，交付时在 `delivery.md` 记录实际版本、结果和证据位置。 |
+| `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |
+
+## 项目映射与工作流开关
+
+**`.matt/workspace.json`** 由 `init` 根据 `discover` 的候选生成，随后由项目维护。`frontend`、`backend` 各有以下四个字段。工具无法唯一判定时会留 `null`，按项目实际值补齐。
+
+| 每端字段 | 用途 |
+|---|---|
+| `repo` | 父目录直接下属的 Git 仓目录名，例如前端 `web`、后端 `api`。决定文档发现、派单和工作树所用的仓。 |
+| `start` | 业务服务的启动命令，供环境会话核实和使用。 |
+| `baseUrl` | 业务测试服务的基础地址。Midscene 用 `frontend.baseUrl` 打开前端页面。 |
+| `healthUrl` | 该端的业务健康检查地址。Midscene 的 `doctor` 分别检查前端和后端。 |
+
+**`.matt/workflow.json`** 保存项目选择。切换 E2E 或设计能力时，从工具包运行 `node bin/matt.mjs update --workspace "<父目录>"` 并带上对应参数，先预览，再加 `--apply` 同步所需文件。Orca 工作区沿用 `--host orca`。
+
+| 字段 | 值、默认与生效范围 |
+|---|---|
+| `e2e.enabled` | 布尔值，开关参数 `--e2e on` 或 `--e2e off`。通用首次交互安装会询问，非交互和首次 Orca 安装默认关闭。关闭时完整功能单仍编写业务验收用例。 |
+| `e2e.provider` | `orca` 使用 Orca 原生浏览器，`midscene` 使用 YAML。参数 `--e2e-provider` 可在 E2E 关闭时预选。首次 Orca 预设 `orca`。普通工作区启用 E2E 时默认 `midscene`；关闭且未选择时可无值。升级保留已保存的选择，旧版只有 `enabled: true` 时沿用 Midscene。 |
+| `frontendDesign.provider`、`frontendDesign.choiceSource` | `provider` 为 `none`（默认）或 `impeccable`，通过 `--impeccable on` / `off` 设置。`choiceSource` 为 `explicit`、`default` 或 `unknown`。旧项目为 `unknown` 时用同一参数明确一次。 |
+| `frontendDesign.detect`、`frontendDesign.skillDigest`、`frontendDesign.hooks` | `detect` 为 `review`（默认）或 `off`，控制前端 reviewer 的候选版本扫描。可选 `skillDigest` 用 SHA-256 摘要（64 个小写十六进制字符）锁定项目 skill 内容。`hooks` 当前仅支持 `false`。 |
+
+## 会话与工作树
+
+`.matt/sessions.json` 由首次安装生成，`version` 为 `1`。在 `roles.<角色>` 下设置 `model` 和 `worktree`，下次派单时读取。通用宿主支持 `frontend`、`backend`、`standards`（规范审查）、`spec`（需求审查）；Orca 还支持 `architect`。`standards` 和 `spec` 分别指定审查会话的设置，两者都采用被审端的团队约束。
+
+| 设置 | 通用宿主 | Orca |
+|---|---|---|
+| `model` | 缺省为 `inherit`，也可填本工具的模型 ID 或 `@别名`。 | 本次 `--model` 优先于角色设置。缺省、`inherit` 或 `bot-default` 均使用接单 bot 的默认模型，启动 worker 时省略模型参数。 |
+| `worktree` | 布尔值。首次模板四个角色均为 `false`。 | 首次 Orca 模板前后端为 `true`，审查为 `false`。已有会话文件由项目维护；省略字段时为 `false`。 |
+| 别名映射 | 两种宿主都从本机 `.matt/private/models.json` 查找，例如 `@review` 对应 JSON 中的 `review` 键，值填实际模型 ID。 | 可用 `--models <映射文件>` 临时改用另一份；相对路径从父目录解析。 |
+
+从父目录运行 `node .matt/runtime/sessions.mjs spec --host orca --repo backend` 查看后端需求审查的实际设置。已启用独立工作树时，用 `node .matt/runtime/sessions.mjs frontend --worktree-base` 查起点和合回目标。本次可指定 `--target-branch`、`--start-sha` 或可重复的 `--requires-sha`。工作树由宿主创建，任务阶段和返修续用原树。
+
+## Orca 团队与数据库
+
+| 位置 | 配置与使用方式 |
+|---|---|
+| 父目录 `.matt/orca.json` | 首次 Orca `apply` 生成。`version: 1`，`projectId` 默认从父目录名和路径摘要生成。`bots` 中五个角色分别映射到唯一 bot 名。自定义名字宜在创建前完成；项目 ID 最长 24、bot 名最长 40 字符，使用小写字母、数字和连字符。 |
+| 同文件 `repos.frontend`、`repos.backend` | 默认为 `null`，按 `workspace.json` 的仓路径发现。本机若有多个 Orca 项目指向同一仓，用 `orca repo list --json` 核实后填 `id:<项目ID>`。 |
+| 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
+| 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。bot 的默认模型、个人记忆与连接由 Orca 管理。 |
+
+**可选 PostgreSQL。** 首次 Orca `apply` 在父目录创建 `.matt/private/database.json`，`version` 为 `1`，以下三项初始都是空字符串。连接 URL 仅在本机填写。
+
+| 字段 | 使用者与用途 |
+|---|---|
+| `connectionString` | Matt 和 Backend 查询表与字段，使用只读账号。 |
+| `qualityTestConnectionString` | Quality 查询测试库结构，使用单独的测试库只读连接。 |
+| `developmentWriteConnectionString` | Matt 通过 `confirm_dev_sql` 发起人工确认，Backend 通过 `apply_dev_sql` 执行获准的开发 SQL。URL 需明确账号、主机、库名，可带端口和 `sslmode`。 |
+
+新增或清空连接后，在工具包运行 `node bin/matt-orca.mjs apply --workspace "<父目录>"` 同步 `matt_db_schema` 绑定，再用 `node bin/matt-orca.mjs doctor --workspace "<父目录>" --json` 查 `database` 和角色状态。单纯更换密码，下次工具调用读取新值。
+
+## Impeccable 与 CodeGraph
+
+| 位置 | 作用与维护方式 |
+|---|---|
+| 前端仓 `.agents/skills/impeccable/` | 明确启用时复用已有 skill，缺少则用固定版本的安装 CLI 补装。`run.mjs plan` 可查看实际路径、版本和目录摘要；worker 在本任务工作树读取上下文。 |
+| 前端仓 `PRODUCT.md`、`DESIGN.md`、`.impeccable/design.json` | 产品和视觉规范由前端项目维护。静态探测依次检查仓根、`.agents/context/`、`docs/`，采用首个包含产品或设计文档的目录；实际任务按目标页面解析。 |
+| 前端仓 `.impeccable/config.json`、`.impeccable/config.local.json`、`.codex/hooks.json` | 前者存项目设计偏好，例如明确要求保存的 `comp-first` / `code-first`。本地配置和已有 hook 由前端项目及宿主管理。Matt 记录候选版本的设计配置摘要，安装时使用 `--no-hooks`。 |
+| 前端仓或后端仓 `codegraph.json`、`.codegraph/` | CodeGraph 按仓启用。各仓分别执行 `codegraph status --json .` 查看状态，选中的新仓在仓根用 `codegraph init --yes .` 建索引。在独立工作树内按 `sessions.mjs` 输出的 `worktreeSetup.argv` 初始化或同步本树索引。 |
+| 本机环境 `CODEGRAPH_DIR` | 覆盖默认索引目录名 `.codegraph`，工作树脚本要求本地单层目录名。脚本也向 CLI 传递已设置的 `CODEGRAPH_TELEMETRY`、`DO_NOT_TRACK`、`CODEGRAPH_NO_DAEMON`。团队可共享仓内配置，索引在各 checkout 本地生成。 |
+
+## 浏览器验收
+
+**Orca 原生浏览器**由 Quality 按任务包内的 `acceptance.md` 执行，轻量单按 `task.md` 的具名预期执行。用例随 `<specs>` 所在仓提交，脱敏结论写入 `delivery.md` 或任务卡。
+
+**Midscene** 从共同父目录读取下表文件。任务包中用 `acceptance.md` 的用例 ID 关联 YAML 和 case 名。即使 `specs` 设在后端仓，业务 YAML 的位置仍是父目录 `e2e/cases/`。
+
+| 位置 | 说明 |
+|---|---|
+| `e2e/matt.config.mjs` | 项目测试入口，连接 `session` 和 `prepare`。默认项目工厂 `.matt/runtime/project.mjs` 提供 Chromium、业务节点与 YAML 发现规则，默认串行运行文件；项目可通过 `nodes` 追加节点。 |
+| `e2e/login.mjs`、`.matt/private/state.json` | 项目在前者导出浏览器上下文选项 `session` 和每个 YAML 执行一次的 `prepare({ page, context, workspace })`。本机登录态可通过 `session.storageState` 指向后者，真实凭据只存本机。 |
+| `e2e/cases/**/*.{yaml,yml}` | 业务用例，用 `cases` 和 `steps` 编写。父目录在 Git 中时可提交 YAML 与无凭据的登录适配。用 `node .matt/runtime/run.mjs test` 执行全部，或在 `test` 后指定其中一份。 |
+| `.matt/model.env.example` → `.matt/private/model.env` | 前者是模板，后者是本机视觉模型配置。必填 `MIDSCENE_MODEL_BASE_URL`、`MIDSCENE_MODEL_NAME`、`MIDSCENE_MODEL_FAMILY`、`MIDSCENE_MODEL_API_KEY`。也接受 `MIDSCENE_{PLANNING,INSIGHT,LOCATE}_MODEL_*` 等模型专用设置。`node .matt/runtime/run.mjs model-config` 离线检查必填项，只报告缺项。 |
+| `.matt/runtime/selftest/`、两端的测试夹具 | 隔离自测配置和用例随工具安装。`setup <前端端口> <后端端口>` 接收本次夹具端口；业务服务地址仍从 `workspace.json` 读取。 |
+| `.matt/reports/` | 本机保存业务运行的 `<运行ID>/receipt.json`、HTML 及 `selftest-*/`。回执记录本地 checkout 状态，交付时另核实实际运行的前后端版本。 |
+
+## 工作流说明与运行记录
+
+| 想查看什么 | 安装后的位置 | 工具包中的来源或查询方式 |
+|---|---|---|
+| 配置手册、安装与升级步骤 | `.matt/WORKFLOW_CONFIG.md`、`.matt/AI_SETUP.md`、`.matt/ORCA_SETUP.md` | 工具包根目录的同名文件。参见[通用安装指南](AI_SETUP.md)和 [Orca 安装指南](ORCA_SETUP.md)。 |
+| 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。`tasks.md` 讲拆单，`issues.md` 讲工单，`dispatch.md` 讲派发，`claims.md` 讲认领，`review.md` 讲审查，`worktrees.md` 讲合回，`acceptance.md` 讲验收，`frontend-design.md` 讲前端设计。 |
+| Orca 内置角色、协作协议及随包技能 | bot home 的 `SOUL.md` 中 `matt-orca` 标记段、`skills/matt-orca/{SKILL.md,role.md,references/protocol.md}`、`skills/<技能名>/` | `templates/orca/team.json` 定义角色和技能分配，`templates/orca/roles/` 定义职责，`templates/orca/protocol.md` 定义交接；随包技能来自 `vendor/mattpocock/`。团队长期附加规则写在 `<agentDocs>/roles/`。 |
+| 派单、返修、设计答复及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | 在父目录运行 `node .matt/runtime/tasks.mjs list`、`summary` 或 `history <需求ID>`。这些状态仅供本机各会话共用；团队通过 Git 共享规格和交付结论。 |
+| 委派记录、数据库确认、设计扫描证据 | `.matt/private/review-requests/`、`.matt/private/development-sql/`、`.matt/reports/design-*/` | 依次存储 Orca 评审前委派回执、开发 SQL 确认与执行回执、前端审查扫描证据。 |
+| 安装版本、升级冲突及本机绑定 | `.matt/manifest.json`、`.matt/private/orca-install.json` | 前者记录工具版本和受管文件摘要；后者记录本机 bot ID、实际 home、受管文件与卡片状态。通用 `update` 和 Orca `plan` 可预览差异。 |
+| 受管文件、忽略规则与锁 | `.matt/runtime/`、父层 `AGENTS.md` 和 `.gitignore` 的标记段；`.matt/install.lock`、`.matt/private/orca-install.lock`、`.matt/private/tasks.lock` | 工具包 `src/release.mjs` 定义安装清单，`templates/runtime/`、`templates/instructions.md`、`templates/ignores.txt` 提供对应内容。锁由运行时维护。父层忽略规则另覆盖运行依赖、`midscene_run/` 及生成的节点清单。 |

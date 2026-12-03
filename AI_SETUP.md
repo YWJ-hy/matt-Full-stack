@@ -1,5 +1,7 @@
 # AI 实施手册
 
+查配置项、文件位置和 Git 归属，见[工作流配置与文件位置](WORKFLOW_CONFIG.md)。
+
 首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `orca` 或 `midscene`；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前设计业务用例，轻量单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
 
 **体验项目：** 创建脚本只生成 `frontend/` 和 `backend/` 两个 Git 子仓，不安装工具或复制父目录文件。创建后从共同父目录按本手册第 1 节初始化；选择 Orca 时改用 [ORCA_SETUP.md](ORCA_SETUP.md)。需要客服工单场景时，再从工具包的 `examples/` 目录显式复制需求和验收资产。

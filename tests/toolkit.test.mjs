@@ -898,6 +898,7 @@ test('旧版升级：预览无写入，冲突整批停止，保留合并和项�
   const older = temp('old-tool-');
   for (const entry of ['bin', 'src', 'vendor', 'templates', 'AI_SETUP.md', 'ORCA_SETUP.md']) cpSync(join(source, entry), join(older, entry), { recursive: true, filter: path => basename(path) !== 'node_modules' });
   put(older, 'package.json', { version: '0.9.0', type: 'module' });
+  put(older, 'WORKFLOW_CONFIG.md', '旧配置手册');
   put(older, 'AI_SETUP.md', '旧手册'); put(older, 'templates/model.env.example', '旧模板');
   put(older, 'templates/matt-full-stack/SKILL.md', '旧流程'); put(older, 'templates/instructions.md', '旧入口');
   const work = temp('upgrade-'); repo(work, 'ui', true); repo(work, 'api', false);
@@ -920,6 +921,7 @@ test('旧版升级：预览无写入，冲突整批停止，保留合并和项�
   assert.equal(JSON.parse(get(work, '.matt/workflow.json')).e2e.enabled, true);
   assert.equal(JSON.parse(get(work, '.matt/manifest.json')).version, version);
   assert.equal(get(work, local), '本地合并的手册');
+  assert.equal(get(work, '.matt/WORKFLOW_CONFIG.md'), get(source, 'WORKFLOW_CONFIG.md'));
   assert.equal(get(work, '.matt/model.env.example'), get(source, 'templates/model.env.example'));
   assert.equal(get(work, '.agents/skills/matt-full-stack/SKILL.md'), get(source, 'templates/matt-full-stack/SKILL.md'));
   assert.ok(get(work, 'AGENTS.md').includes(get(source, 'templates/instructions.md').trimEnd()));
