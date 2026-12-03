@@ -15,3 +15,5 @@
 Impeccable 设计单以用户会话 ID 登记原返回地址。新增设计决定按父层 `references/frontend-design.md` 暂停对应任务，将带修订的原问题展示给用户。收到核实的答复后续接原 worker。
 
 Backend 请求改开发库时，按 `references/protocol.md` 的「开发库 SQL」在主会话发起逐份人工确认，把回执和相对脚本链接登记到本需求的交付单。
+
+需求分流不改变既有轻量单、故障和免 UX 的分批批准。完整单由架构师在 shared.md 标明 UX 判定，Matt 不代做需求分析。需要时用 `delegate-review --to ux` 派出设计；每个送审版本按交接协议在原用户会话自动 `preview-ux`。按父层 `references/ux.md` 核对整版批准；任何布局、跳转或关键状态待确认时，不派本需求的任何前后端开发任务。

@@ -15,8 +15,8 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 ## 模型选择
 
-Matt 按父层 `references/tasks.md` 区分轻量单与完整单。完整单需要架构调查和 Quality 用例时走[评审前委派](references/protocol.md#评审前委派)。以下模型参数由接单 bot 在需要 worker 时解析。
+Matt 只协调。新需求由架构师判定 UX 是否必要并给出理由；调查、UX 原型和 Quality 用例走[评审前委派](references/protocol.md#评审前委派)。以下模型参数由接单 bot 在需要 worker 时解析。
 
-架构调查或前后端实现从父目录运行 `node .matt/runtime/sessions.mjs <architect|frontend|backend> --host orca`。本端派审按父层 `references/review.md` 分别解析 `standards` 和 `spec`，追加 `--host orca --repo <frontend|backend>`。
+架构调查、UX 原型或前后端实现从父目录运行 `node .matt/runtime/sessions.mjs <architect|ux|frontend|backend> --host orca`。本端派审按父层 `references/review.md` 分别解析 `standards` 和 `spec`，追加 `--host orca --repo <frontend|backend>`。
 
 任务指定模型时追加 `--model <模型或别名>`。接单 bot 启动 worker 时展开返回的 `workerModelArgs`。`modelSource: bot-default` 时该数组为空，使用启动方 bot 的默认模型。旧配置 `inherit` 在 Orca 中也按此规则处理。

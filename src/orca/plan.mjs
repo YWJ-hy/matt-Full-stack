@@ -37,14 +37,14 @@ export function configuration(root) {
   object(config, configPath, ['version', 'projectId', 'bots', 'repos']);
   if (config.version !== 1 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(config.projectId) || config.projectId.length > 24) throw new Error('orca.json 需要 version 1 和至多 24 字符的 projectId（小写字母、数字、连字符）');
   object(config.bots, 'bots', roles);
-  // Upgrade existing four-role projects without renaming their bound bots.
-  const needsArchitect = !Object.hasOwn(config.bots, 'architect');
-  if (needsArchitect) config.bots.architect = `${config.projectId}-architect`;
+  // Seed only newly introduced roles, never rename existing bindings.
+  const missing = ['architect', 'ux'].filter(role => !Object.hasOwn(config.bots, role));
+  for (const role of missing) config.bots[role] = `${config.projectId}-${role}`;
   for (const role of roles) if (typeof config.bots[role] !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(config.bots[role]) || config.bots[role].length > 40) throw new Error(`bots.${role} 需要至多 40 字符的小写名字`);
   if (new Set(Object.values(config.bots)).size !== roles.length) throw new Error('各角色的 bot 必须使用不同名字');
   object(config.repos, 'repos', ['frontend', 'backend']);
   for (const role of ['frontend', 'backend']) if (config.repos[role] !== null && (typeof config.repos[role] !== 'string' || !/^id:.+/.test(config.repos[role]))) throw new Error(`repos.${role} 需要 Orca id: 标识或 null（按路径发现）`);
-  const change = old === null || needsArchitect
+  const change = old === null || missing.length > 0
     ? { root, path: configPath, old, next: encode(config), action: old === null ? 'seed' : 'update' }
     : null;
   return { config, change };
@@ -76,6 +76,22 @@ export function loadState(root, config) {
     if (!binding || typeof binding.id !== 'string' || typeof binding.home !== 'string' || !binding.files || typeof binding.files !== 'object' || Array.isArray(binding.files)) throw new Error('bot 绑定状态格式无效');
   }
   return state;
+}
+
+// Review mail and preview must originate in this project's bound Matt session.
+export function mattSession({ root, client, homes = botRoot(), cwd = process.cwd() }) {
+  const { config } = configuration(root);
+  const { bots: bindings } = loadState(root, config);
+  const { bots } = client.run(['bot', 'list']);
+  const local = bots.filter(bot => !bot.server);
+  const callers = local.filter(bot => bot.self);
+  if (callers.length !== 1 || callers[0].name.toLowerCase() !== config.bots.matt || !bindings.matt || callers[0].id !== bindings.matt.id) {
+    throw new Error('操作受阻，请从本项目已绑定的 Matt bot 会话执行');
+  }
+  const binding = bindings.matt;
+  const checked = checkBotHome({ root, projectId: config.projectId, role: 'matt', botId: binding.id, home: binding.home, homes, bound: true });
+  if (!samePath(realpathSync(cwd), checked.home)) throw new Error(`操作受阻，请从 Matt 的 bot home ${checked.home} 执行`);
+  return { config, bindings, local };
 }
 
 function projectRepos(root, config, listed) {
@@ -141,6 +157,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   try { sessions = JSON.parse(execFileSync(process.execPath, [runtime, '--host', 'orca'], { cwd: root, encoding: 'utf8', env: systemEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })); }
   catch (error) { throw new Error(`无法解析 Orca 派单配置，请运行 matt update 并核对 sessions.json：${error.stderr?.toString().trim() || error.message}`); }
   if (['standards', 'spec'].some(axis => sessions[axis]?.botRole !== null)) throw new Error('请先运行 matt update --host orca --apply 更新父目录运行器，以支持按责任仓派审');
+  if (sessions.ux?.botRole !== 'ux' || sessions.ux?.access !== 'prototype') throw new Error('父目录运行器不支持 UX 原型角色，请先运行 matt update --host orca --apply');
   const listing = inventory(client);
   const repos = projectRepos(root, config, listing.repos);
   const impeccable = inspectImpeccable(root, repos.frontend.checkout ? relativeRepo(root, repos.frontend.checkout) : null);
@@ -151,7 +168,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       if (!existsSync(documents.agentDocs) || !read(documents.agentDocs, name)?.trim()) pending.push({ kind: 'conventions', detail: `缺少共享约定：${join(documents.agentDocs, name)}；请核对分支和已选路径` });
     }
   } else if (!/^## Agent skills\s*$/m.test(conventions)) pending.push({ kind: 'conventions', detail: '父目录尚未登记 Agent skills 共享约定，请按 AI_SETUP.md 完成环境接入' });
-  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-store.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.matt/runtime/adr.mjs', '.matt/runtime/worktree-codegraph.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
+  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-store.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/ux-review.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.matt/runtime/adr.mjs', '.matt/runtime/worktree-codegraph.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'ux', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
     if (!read(root, path)?.trim()) pending.push({ kind: 'workspace-assets', detail: `父层工作流文件缺失或为空：${path}；请用 matt update 修复` });
   }
   for (const [role, repo] of Object.entries(repos)) if (!repo.selector) pending.push({ kind: 'repo', role, detail: `apply 将注册 ${repo.checkout}` });

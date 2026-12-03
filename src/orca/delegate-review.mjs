@@ -1,11 +1,11 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { digest, encode, json, safePath, write } from './files.mjs';
-import { botRoot, checkBotHome, configuration, loadState, samePath } from './plan.mjs';
+import { botRoot, checkBotHome, mattSession } from './plan.mjs';
 
 // Original needs and draft specs can be delegated before implementation approval.
 export function delegateReview({ root, client, role, request, subject, bodyFile, chat = 'new', homes = botRoot(), cwd = process.cwd() }) {
-  if (!['architect', 'quality'].includes(role)) throw new Error('评审前委派使用 --to architect 或 --to quality');
+  if (!['architect', 'quality', 'ux'].includes(role)) throw new Error('评审前委派使用 --to architect、quality 或 ux');
   if (![request, subject, bodyFile, chat].every(value => typeof value === 'string' && value.trim())) {
     throw new Error('需要 --request <稳定请求标识>、--subject <主题>、--body-file <正文路径> 和有效的聊天目标');
   }
@@ -13,24 +13,14 @@ export function delegateReview({ root, client, role, request, subject, bodyFile,
   const file = resolve(cwd, bodyFile);
   const body = readFileSync(file, 'utf8');
   if (!body.trim()) throw new Error('请填写委派正文');
-  const { config } = configuration(root);
-  const { bots: bindings } = loadState(root, config);
-  const { bots } = client.run(['bot', 'list']);
-  const local = bots.filter(bot => !bot.server);
-  const callers = local.filter(bot => bot.self);
-  if (callers.length !== 1 || callers[0].name.toLowerCase() !== config.bots.matt || !bindings.matt || callers[0].id !== bindings.matt.id) {
-    throw new Error('派发受阻，请从本项目已绑定的 Matt bot 会话委派');
-  }
+  const { config, bindings, local } = mattSession({ root, client, homes, cwd });
   const target = `bot:${config.bots[role]}`;
   const targets = local.filter(bot => bot.name.toLowerCase() === config.bots[role]);
   if (targets.length !== 1 || !bindings[role] || targets[0].id !== bindings[role].id || targets[0].paused) {
     throw new Error(`派发受阻，请核对 ${target} 的本机绑定和暂停状态`);
   }
-  for (const boundRole of ['matt', role]) {
-    const binding = bindings[boundRole];
-    const checked = checkBotHome({ root, projectId: config.projectId, role: boundRole, botId: binding.id, home: binding.home, homes, bound: true });
-    if (boundRole === 'matt' && !samePath(realpathSync(cwd), checked.home)) throw new Error(`派发受阻，请从 Matt 的 bot home ${checked.home} 执行委派`);
-  }
+  const binding = bindings[role];
+  checkBotHome({ root, projectId: config.projectId, role, botId: binding.id, home: binding.home, homes, bound: true });
 
   const name = `.matt/private/review-requests/${role}-${digest(request)}.json`;
   const path = safePath(root, name);
