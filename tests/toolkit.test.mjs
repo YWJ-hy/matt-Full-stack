@@ -15,6 +15,7 @@ test('团队首次选择后端，新同事克隆后按相对路径复用文档�
   put(ui, 'spec/example.test.js', '// test directory'); snapshot(ui);
   put(api, 'handbook/agents/issue-tracker.md', 'shared issue convention');
   put(api, 'handbook/agents/domain.md', 'shared domain convention');
+  put(api, 'handbook/agents/roles/frontend.md', '新增表单复用 FormField。');
   const docs = (...args) => JSON.parse(cli(work, ['docs', ...args]));
   assert.equal(docs().status, 'unconfigured');
   const choice = ['--owner', 'backend', '--agent-docs', 'handbook/agents', '--specs', 'requirements'];
@@ -37,6 +38,11 @@ test('团队首次选择后端，新同事克隆后按相对路径复用文档�
   const actual = JSON.parse(run(ui, process.execPath, [join(colleague, '.matt/runtime/docs.mjs')]));
   assert.equal(actual.agentDocs, fresh.agentDocs);
   assert.equal(actual.specs, fresh.specs);
+  cli(colleague, ['update', '--host', 'orca', '--apply']);
+  const roleDoc = JSON.parse(run(ui, process.execPath, [join(colleague, '.matt/runtime/docs.mjs'), '--role', 'frontend']));
+  assert.equal(roleDoc.path, join(fresh.agentDocs, 'roles', 'frontend.md'));
+  assert.equal(roleDoc.content, '新增表单复用 FormField。');
+  assert.equal(roleDoc.revision, createHash('sha256').update(roleDoc.content).digest('hex'));
   assert.ok(existsSync(join(actual.fallbackTemplates, 'shared.md')));
   for (const role of ['ui', 'api']) assert.equal(run(join(colleague, role), 'git', ['status', '--porcelain']), '');
   assert.ok(!existsSync(actual.specs));

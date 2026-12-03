@@ -3,6 +3,7 @@
 从共同父目录运行 `node .matt/runtime/docs.mjs`，取得工程约定目录 `agentDocs` 和需求规格目录 `specs`。
 
 - **工单约定**　接收或回写工单时，读 `agentDocs` 下的 `issue-tracker.md`，确认工单归属和所需授权。
+- **角色约束**　接单或续接时按 `.agents/skills/matt-full-stack/SKILL.md` 的「读取本单角色约束」取得团队在 `agentDocs/roles/` 维护的对应规则。
 - **领域文档**　查团队术语和已有架构决策记录（ADR）时，按 `agentDocs` 下的 `domain.md` 定位。本次需求的业务决定见对应规格。
 - **需求规格**　在 `specs` 下按需求维护可独立使用的规格。轻量单使用一张 task.md。完整单在 shared.md 记录问题、场景和业务决定，多任务或分阶段时用 tasks.md 记录范围与依赖，执行进度从 `tasks.mjs summary` 读取。完整单由任务入口链接每个实际接单端的实施说明。单项直接用根目录，拆分时每个 task 目录维护本包文件。原需求地址仅供接单分析，后续按本地规格修订和场景 ID 追溯。
 

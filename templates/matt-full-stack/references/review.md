@@ -26,6 +26,8 @@ Orca 按仓派审。Matt 派单和责任端直收都由接单的 Frontend 或 Ba
 
 ## 派审和报告
 
+派审前用 `tasks.mjs list <任务键>` 取得本端实现时的 `roleConstraints`，将角色、修订和正文交给每位 reviewer。报告以这版规则检查适用条目。独立的只审查请求在接单时用 `docs.mjs --role <frontend|backend>` 读取目标仓角色约束，两轴共用这份输入。
+
 前端明确启用 Impeccable 时，前端 reviewer（双审时由 Standards）从共同父目录运行 `node .matt/runtime/design.mjs review --sha <待审SHA> --target <文件或目录>`。多个目标重复传 `--target`。补丁模式使用**起始 SHA**，追加 `--patch <完整补丁绝对路径> --patch-sha256 <已核对的摘要>`。工具在临时目录还原候选并扫描。记录输入版本、目标、配置和报告位置。退出 0 的 `clean` 表示该次扫描无发现，`skipped` 表示按配置跳过，退出 2 表示有发现，退出 1 记作未扫描。将 Frontend 收尾检查另列。两轴审查与业务验收按各自依据出结论。
 
 有试合并时，两轴审查都固定实际候选 SHA 和目标 SHA，另附各任务提交、已批准的范围及同事变更的预期。按目标到候选的差异核实冲突解决，测试两方原行为及组合时才出现的回归。若目标、任务或试合并内容变化，更新比较范围和受影响的测试与审查记录，再按[合回与清理](worktrees.md)确认落地。

@@ -20,6 +20,8 @@
 >
 > 从共同父目录 `<workspaceRoot>` 运行 `.matt/runtime/docs.mjs`，随单交付本地任务包、共用规则、领域约定及所需术语表/ADR 的可读路径，涉及 triage 时附标签规则。派审时沿用相同约定和交付依据。独立 worktree 无权读取时，由派发者附所需的本地规格和约定正文。
 >
+> 本端角色约束取自本单 `roleConstraints`：`<role、revision、content 全文；content 为 null 时注明本单无附加约束>`。实现与返修沿用这一版。
+>
 > 通过 `$mattpocock-skills:tdd` 在 `<本端已确认的公开边界>` 逐个验证行为，先观察失败，再做最小实现。若尚需设计公开接口，调用 `$mattpocock-skills:codebase-design`，由 Backend 将技术接口变化直接同步给使用端，把用户可见行为或范围变化交 Matt。开发期间运行类型检查和单项测试，最后运行该仓完整测试。
 >
 > 向启动本 worker 的会话交回最终 SHA 或完整补丁与摘要、对应场景或故障、测试命令和结果、启动或迁移条件、未验证项，供独立审查使用。另一端未完成时也请先交接本端。

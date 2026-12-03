@@ -226,6 +226,42 @@ function fixture() {
   return { root, homes, config, frontend, backend, bots, repos, calls, client, accept, options, failOffers: () => { failOffer = true; } };
 }
 
+test('实现与审查共用首次认领的约束，返修沿用原版，新单读取修改或删除后的文件', () => {
+  const f = fixture();
+  const cli = join(f.root, '.matt/runtime/tasks.mjs');
+  const task = (cwd, ...args) => JSON.parse(run(cwd, process.execPath, [cli, ...args]));
+  const rule = 'handbook/roles/frontend.md';
+  put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'handbook', specs: 'spec' });
+  const claim = (key, actor) => {
+    task(f.root, 'approve', key, '--basis', 'chat/1', '--return-to', actor);
+    return task(f.frontend, 'claim', key, '--actor', actor, '--at', '1');
+  };
+  const missing = claim('frontend/empty', 'direct').roleConstraints;
+  assert.deepEqual(missing, { role: 'frontend', path: join(f.backend, rule), revision: null, content: null });
+  assert.ok(!existsSync(join(f.backend, 'handbook')));
+  const key = 'frontend/forms';
+  put(f.backend, rule, 'v1 复用 FormField');
+  const first = claim(key, 'matt');
+  assert.equal(first.roleConstraints.content, 'v1 复用 FormField');
+  put(f.backend, rule, 'v2 复用 AddressForm');
+  const accepted = task(f.frontend, 'accept', key, '--actor', 'frontend-chat', '--claim-id', first.claimId, '--at', '2');
+  assert.deepEqual(accepted.roleConstraints, first.roleConstraints);
+  const tree = join(temp('role-review-'), 'tree');
+  snapshot(f.frontend);
+  run(f.frontend, 'git', ['worktree', 'add', '--detach', tree, 'HEAD']);
+  assert.deepEqual(task(tree, 'list', key)[0].roleConstraints, first.roleConstraints);
+  assert.deepEqual(task(tree, 'list', 'frontend/empty')[0].roleConstraints, missing);
+  task(f.root, 'hold', key, '--at', '3', '--evidence', '返修');
+  task(f.root, 'approve', key, '--basis', 'chat/2', '--return-to', 'matt', '--at', '4');
+  assert.deepEqual(task(f.root, 'claim', key, '--actor', 'matt', '--at', '5').roleConstraints, first.roleConstraints);
+  const direct = claim('frontend/next', 'direct').roleConstraints;
+  assert.equal(direct.content, 'v2 复用 AddressForm');
+  assert.notEqual(direct.revision, first.roleConstraints.revision);
+  unlinkSync(join(f.backend, rule));
+  assert.deepEqual(claim('frontend/after-removal', 'direct').roleConstraints, missing);
+  assert.deepEqual(task(tree, 'list', key)[0].roleConstraints, first.roleConstraints);
+});
+
 test('接单方可在 worker 启动前登记实际工作树，取消后按授权清理', () => {
   const f = fixture();
   put(f.root, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true } } });
@@ -339,7 +375,18 @@ test('五个 bot 和 doctor 使用同一后端文档目录，规则缺失指出�
   const ready = doctor(f.options());
   assert.equal(ready.status, 'ready');
   assert.equal(ready.documents.specs, join(f.backend, 'requirements'));
-  for (const home of Object.values(homes)) assert.deepEqual(JSON.parse(get(home, 'skills/matt-orca/project.json')).documents, ready.documents);
+  for (const [role, home] of Object.entries(homes)) {
+    const project = JSON.parse(get(home, 'skills/matt-orca/project.json'));
+    assert.deepEqual(project.documents, ready.documents);
+    assert.match(get(home, 'skills/matt-orca/SKILL.md'), /读取本单角色约束/);
+    const entry = join(project.workspaceRoot, '.matt/runtime/docs.mjs');
+    const readRole = () => JSON.parse(run(home, process.execPath, [entry, '--role', project.role]));
+    const path = join(ready.documents.agentDocs, 'roles', `${role}.md`);
+    assert.deepEqual(readRole(), { role, path, revision: null, content: null });
+    const content = `${role} 团队约定`;
+    put(dirname(path), `${role}.md`, content);
+    assert.deepEqual(readRole(), { role, path, revision: digest(content), content });
+  }
   assert.ok(!existsSync(ready.documents.specs));
 });
 

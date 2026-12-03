@@ -14,6 +14,8 @@
 
 **日常开发**：环境就绪后，在同一父目录新开需求会话，例如：`$matt-full-stack 让客服能在工单列表领取待处理工单，刷新后仍能看到处理人。`
 
+**团队角色约束**。在 `.matt-docs.json` 的 `agentDocs` 目录下，按需创建 `roles/matt.md`、`roles/architect.md`、`roles/frontend.md`、`roles/backend.md` 或 `roles/quality.md`，随工程约定一起提交 Git。例如把「新增表单复用 FormField」写入默认位置 `docs/agents/roles/frontend.md`。同事拉取后，新任务会读取新约定，已有实现单及其审查沿用首次认领时的版本。在项目共同父目录运行 `node .matt/runtime/docs.mjs --role frontend` 可查看实际路径、修订和正文。
+
 **Orca bot 团队**。把仓库交给能访问本机终端的 AI，输入「按照文档 ORCA_SETUP.md 配置好环境」。AI 先查父目录和前后端仓根目录的 `.matt-docs.json`，复用团队共享约定和规格路径。首次选择后端仓时，可将配置随该仓提交；新成员克隆后直接初始化本机。AI 在原会话汇报路径、登记和校验结果。新团队默认前后端各用独立 worktree，默认模型派单省略 `--model`。[Orca 安装指南](ORCA_SETUP.md)
 
 已有工作区升级时，可以直接把下面的提示词发给 AI：

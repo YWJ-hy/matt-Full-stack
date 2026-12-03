@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { encode, json, safePath } from './workspace-files.mjs';
 import { detailedTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { verifyAnswer } from './design-answer.mjs';
+import { roleConstraints } from './docs.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const commands = {
@@ -46,7 +47,9 @@ function blockers(tasks, refs, inputs) {
 }
 
 function inspect(tasks, task) {
-  return { ...task, developmentBlockedBy: blockers(tasks, task.needs, task.inputs), integrationBlockedBy: blockers(tasks, task.integration) };
+  const constraints = task.history?.find(event => event.command === 'claim')?.roleConstraints;
+  return { ...task, ...(constraints && { roleConstraints: constraints }),
+    developmentBlockedBy: blockers(tasks, task.needs, task.inputs), integrationBlockedBy: blockers(tasks, task.integration) };
 }
 
 function summary(tasks, task) {
@@ -235,8 +238,12 @@ function transition(tasks, command, key, options, receipt) {
   } else {
     dispatch(tasks, task, command, options);
   }
+  const event = { command, ...options, time: new Date().toISOString() };
+  if (command === 'claim' && !task.history.some(prior => prior.command === 'claim')) {
+    event.roleConstraints = roleConstraints(root, task.key.split('/')[0]);
+  }
   task.version++;
-  task.history.push({ command, ...options, time: new Date().toISOString() });
+  task.history.push(event);
   return task;
 }
 

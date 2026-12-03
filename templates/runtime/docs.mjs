@@ -1,7 +1,8 @@
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { encode, json, read, safePath, write } from './workspace-files.mjs';
+import { parseArgs } from 'node:util';
+import { digest, encode, json, read, safePath, write } from './workspace-files.mjs';
 
 export const marker = '.matt-docs.json';
 export const localChoice = '.matt/private/docs-location.json';
@@ -112,10 +113,21 @@ export function documentLocations(root, mapping, options = {}) {
   return { status: 'unconfigured', ...locations(roots, 'parent', defaults, null), candidates: candidateInfo() };
 }
 
+export function roleConstraints(root, role) {
+  const roles = ['matt', 'architect', 'frontend', 'backend', 'quality'];
+  if (!roles.includes(role)) throw new Error('角色约束使用 --role ' + roles.join('|'));
+  const layout = documentLocations(root, json(root, '.matt/workspace.json'));
+  if (layout.status === 'ambiguous') throw new Error('共享文档目录有歧义，请先用 matt docs 选择 --owner');
+  const name = `roles/${role}.md`;
+  const content = lstatSync(layout.agentDocs, { throwIfNoEntry: false }) ? read(layout.agentDocs, name) : null;
+  return { role, path: join(layout.agentDocs, name), revision: digest(content), content };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const root = fileURLToPath(new URL('../../', import.meta.url));
-    const result = documentLocations(root, json(root, '.matt/workspace.json'));
+    const { values } = parseArgs({ options: { role: { type: 'string' } } });
+    const result = values.role === undefined ? documentLocations(root, json(root, '.matt/workspace.json')) : roleConstraints(root, values.role);
     console.log(encode(result).trimEnd());
     if (result.status === 'ambiguous') process.exitCode = 2;
   } catch (error) { console.error(error.message); process.exitCode = 1; }

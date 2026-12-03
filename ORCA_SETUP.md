@@ -57,6 +57,8 @@ node bin/matt.mjs docs --workspace "$project" --owner backend --apply
 
 在解析出的 `agentDocs` 核对 `issue-tracker.md` 与 `domain.md`。首次建立约定时，在当前会话确认工单和领域文档位置后写入。新同事接入已有配置时，若约定缺失，先指出缺失文件、核对分支或路径；避免用新文件覆盖团队约定。用户点名原版 setup skill 时按 [AI_SETUP.md](AI_SETUP.md) 的显式调用步骤执行。
 
+可选的团队角色约束存放在同一个 `agentDocs` 下的 `roles/<角色>.md`，角色名取各 bot 的 `project.json` 中的 `role`。团队在该文档所属仓库维护并提交，只创建有约束的角色文件。安装或升级工作流后，从共同父目录用 `node .matt/runtime/docs.mjs --role frontend` 核对实际来源和正文。后续修改角色文档，成员拉取后即可用于新单。
+
 文档位置就绪后，首次安装且用户尚未表态时，主动问「要在前端仓 `<实际仓名>` 启用 Impeccable 设计能力吗？默认关闭。」同意时给下面的预览和应用命令都加上 `--impeccable on`，跳过时都加上 `--impeccable off`。升级时沿用已保存的选择，用户要求切换时才传入新值。
 
 ```powershell

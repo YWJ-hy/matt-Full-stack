@@ -111,7 +111,7 @@ export function bootstrap(root, config) {
 function desiredFiles(root, config, role, repos, documents) {
   const purpose = team.roles[role].purpose;
   const files = {
-    'SOUL.md': `## Matt 项目职责\n\n${purpose}\n\n本项目的需求、开发、审查、验收及团队就绪检查，先读取 skills/matt-orca/SKILL.md；角色、项目位置与协作对象见该 skill 的 project.json。模型规则以该 skill 为准。`,
+    'SOUL.md': `## Matt 项目职责\n\n${purpose}\n\n本项目的需求、开发、审查、验收、角色约束维护及团队就绪检查，先读取 skills/matt-orca/SKILL.md。角色、项目位置与协作对象见该 skill 的 project.json。模型规则以该 skill 为准。`,
     'skills/matt-orca/SKILL.md': read(source, 'templates/orca/SKILL.md'),
     'skills/matt-orca/role.md': read(source, `templates/orca/roles/${role}.md`),
     'skills/matt-orca/references/protocol.md': read(source, 'templates/orca/protocol.md'),
