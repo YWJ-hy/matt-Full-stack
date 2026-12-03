@@ -61,7 +61,7 @@ node bin/matt.mjs docs --workspace "$project" --owner backend --apply
 
 可选的团队角色约束存放在同一个 `agentDocs` 下的 `roles/<角色>.md`，角色名取各 bot 的 `project.json` 中的 `role`。团队在该文档所属仓库维护并提交，只创建有约束的角色文件。安装或升级工作流后，从共同父目录用 `node .matt/runtime/docs.mjs --role frontend` 核对实际来源和正文。后续修改角色文档，成员拉取后即可用于新单。
 
-文档位置就绪后，首次安装且用户尚未表态时，主动问「要在前端仓 `<实际仓名>` 启用 Impeccable 设计能力吗？默认关闭。」同意时给下面的预览和应用命令都加上 `--impeccable on`，跳过时都加上 `--impeccable off`。升级时沿用已保存的选择，用户要求切换时才传入新值。
+文档位置就绪后，首次安装且用户尚未表态时，主动问「要在前端仓 `<实际仓名>` 启用 Impeccable 设计能力吗？默认关闭。」同意时给下面的预览和应用命令都加上 `--impeccable on`，跳过时都加上 `--impeccable off`。升级时沿用已保存的选择，用户要求切换时才传入新值。用户选择 Midscene 验收时，在预览和应用命令中都加 `--e2e on --e2e-provider midscene`。
 
 ```powershell
 $operation = if (Test-Path (Join-Path $project '.matt/manifest.json')) { 'update' } else { 'init' }
@@ -78,13 +78,12 @@ node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 使用 Orca 原生浏览器验收时，用例保存在 `<specs>/<需求名>/acceptance.md`，可以随需求规格提交。Midscene 从共同父目录的 `e2e/cases/` 读取 YAML，这个目录独立于 `.matt-docs.json` 的 `specs` 配置。如果只有前后端子仓受 Git 管理，同事克隆子仓后还需另行取得这些 YAML。
 
 ```powershell
-node bin/matt-orca.mjs plan --workspace "$project"
-node bin/matt-orca.mjs apply --workspace "$project"
+node bin/matt-orca.mjs plan --workspace "$project" --json
 ```
 
-`plan` 只读，不创建文件或 bot。首次 `apply` 保存项目配置、注册缺失的本机 Orca 前后端项目，并在命令回执的 `bootstrap` 中给出登记说明。普通终端没有 bot 会话身份，因此这一步会报告待创建及退出码 2，属于可继续的安装状态。
+`plan` 只读。核对输出中 `config` 的 `projectId`、五个 bot 的名字和仓库映射。新项目采用默认值时可直接执行下方 `apply`。**自定义项目 ID 时，须在第一次 `matt-orca.mjs apply` 前确定。** 即使尚未创建 bot，首次 `apply` 也会把 `projectId` 保存到 `.matt/private/orca-install.json`，后续安装按这个 ID 校验项目身份。
 
-配置 `.matt/orca.json` 由项目维护，示例：
+需要自定义时，将 `plan --json` 返回的 `config` 对象保存为消费父目录的 `.matt/orca.json`。文件已存在就编辑对应字段。以下示例展示其结构。
 
 ```json
 {
@@ -104,13 +103,19 @@ node bin/matt-orca.mjs apply --workspace "$project"
 }
 ```
 
-自动名称带项目路径的短摘要，以区分同名目录。需要自定义时，在创建 bot 前编辑配置：`projectId` 使用至多 24 字符的小写字母、数字、连字符；bot 名字使用同样字符集，最长 40 字符且彼此不同。`repos` 的 `null` 表示按 `.matt/workspace.json` 的实际仓库路径发现；多个 Orca 项目指向同一目录时，填从 `orca repo list --json` 核实的 `id:<项目ID>`。配置不包含模型、密钥或连接器登录。
+自动名称带项目路径的短摘要，以区分同名目录。`projectId` 最长 24 字符，bot 名字最长 40 字符且彼此不同，两者都用小写字母或数字，可用单个连字符分隔。`repos` 的 `null` 表示按 `.matt/workspace.json` 的实际仓库路径发现。多个 Orca 项目指向同一目录时，填从本机 `orca repo list --environment local --json` 核实的 `id:<项目ID>`。编辑配置后重新运行上面的 `plan --json`，确认输出中的实际 ID、名字和仓库均符合预期。
+
+```powershell
+node bin/matt-orca.mjs apply --workspace "$project"
+```
+
+首次 `apply` 保存项目配置、注册缺失的本机 Orca 前后端项目，并在回执的 `bootstrap` 中给出 bot 登记说明。从普通终端首次安装时，退出码 2 和待创建的 bot 列表表示需要继续第 2 节。
 
 ## 2. 创建与登记
 
 ### PostgreSQL 查表和开发库变更
 
-首次运行 Orca 安装器的 `apply` 会在共同父目录创建 `.matt/private/database.json`。该目录由父目录的 Git 忽略规则覆盖。文件初始内容如下。
+首次运行 Orca 安装器的 `apply` 会在共同父目录创建 `.matt/private/database.json`。无需数据库工具时，保留空配置，直接继续「登记团队」。文件初始内容如下。
 
 ```json
 {
@@ -121,7 +126,9 @@ node bin/matt-orca.mjs apply --workspace "$project"
 }
 ```
 
-在本机把只读账号的 PostgreSQL URL 填入 `connectionString` 即可为 Matt 和后端启用查表。格式为 `postgresql://user:password@host:5432/database`，账号和密码中的特殊字符按 URL 编码。需要 Quality 核对测试库结构时，单独填写 `qualityTestConnectionString`。前端使用公共契约。
+填写连接串前，若共同父目录在 Git 工作树内，从工具包根目录运行 `git -C "$project" check-ignore -q -- .matt/private/database.json`，退出码须为 0。再运行 `git -C "$project" ls-files -- .matt/private`，须成功且输出为空。检查失败时先处理忽略规则或跟踪状态，再填入凭据。
+
+在本机私密编辑器把只读账号的 PostgreSQL URL 填入 `connectionString` 即可为 Matt 和后端启用查表。格式为 `postgresql://user:password@host:5432/database`，账号和密码中的特殊字符按 URL 编码。需要 Quality 核对测试库结构时，单独填写 `qualityTestConnectionString`。前端使用公共契约。
 
 运行 `node bin/matt-orca.mjs apply --workspace "$project"`。安装器按锁文件安装 MCP 依赖，给已登记的对应 bot 绑定 `matt_db_schema`；新 bot 在登记时补绑。老工作区先执行 `node bin/matt.mjs update --host orca --workspace "$project" --apply`。清空对应连接并再次运行 Orca 安装器会撤下该角色的绑定。更换密码后，下次调用自动读取新值。
 
@@ -159,7 +166,15 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 | 1 | 配置错误、文件冲突或 Orca 调用失败 |
 | 2 | `apply / doctor` 还有待创建、待登记、待同步、已暂停或共享约定缺失等事项 |
 
-当 `doctor.status` 为 `ready` 且二次预览的 `changes`、`conflicts`、`pending` 均为空，在**发起安装的会话**总结：项目父目录、前后端仓库、documents.agentDocs 与 documents.specs 的实际路径、五个 bot 的实际名称与绑定状态、前后端各自的 worktree 设置、模型来源，以及 E2E 开关和预设执行工具。从 `doctor --json` 的 `sessions`、`e2e`、`e2eProvider` 读取实际值。示例结论为「五个 bot 已就绪。前后端各用独立工作树；默认 worker 省略模型参数；E2E 已关闭，预设 Orca 原生浏览器。」有待处理项时说明具体角色和所需操作，完成后继续校验。
+`doctor.status` 为 `ready` 且二次预览的 `changes`、`conflicts`、`pending` 均为空时，可报告「五个 bot 已就绪」。有待处理项时说明具体角色和所需操作，完成后继续校验。在**发起安装的会话**汇报父目录、前后端仓库、`documents.agentDocs` 与 `documents.specs` 的实际路径、五个 bot 的名字和绑定状态，以及 `sessions` 中实际的 worktree 设置和模型来源。
+
+从 `doctor --json` 的 `e2e` 和 `e2eProvider` 读取验收配置，单独汇报 E2E 状态。
+
+| 实际配置 | 初始化与回报 |
+|---|---|
+| `e2e: false` | 报告「E2E 已关闭」及预设执行工具。 |
+| `e2e: true`，`orca` | 报告「已启用 Orca 原生浏览器验收」。执行需求用例时，按父层 `.agents/skills/matt-full-stack/references/acceptance.md` 核验业务版本。 |
+| `e2e: true`，`midscene` | 首次安装或升级均按 AI 手册第 2 节准备环境，在消费父目录运行 `node .matt/runtime/run.mjs setup <前端夹具端口> <后端夹具端口>`。模型验证和隔离自测 `ENV-01` 都通过，才报告「Midscene 环境就绪」和报告位置。若缺少配置或授权，或验证失败，报告「Midscene 初始化未完成」及原因。[Midscene 环境准备](AI_SETUP.md#2-准备-midscene-运行环境) |
 
 当前安装器同步角色说明、工作流和各角色需要的随包 Matt skills。外部连接器和事件自动化属于后续接入；已有 bot 的个人记忆、连接和默认模型由 Orca 维护。
 
@@ -185,7 +200,7 @@ Orca 的 bot 消息接口没有模型覆盖参数，因此显式模型随任务�
 
 ## 5. 升级与恢复
 
-更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`。已登记团队的配置文件升级可从普通终端进行；提出新 bot 卡片仍须主控会话。
+更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`，按第 3 节核对团队和 E2E 状态。已登记团队的配置文件升级可从普通终端进行，提出新 bot 卡片仍须主控会话。
 
 - `.matt/private/orca-install.json` 保存 bot ID、实际 home、受管文件摘要和卡片状态；每个 bot home 的 `.matt-orca.json` 标识其项目与角色。
 - `SOUL.md` 只更新 `matt-orca` 标记段，段外内容与 `MEMORY.md` 保留。技能文件按上次安装摘要更新；本地修改冲突时整批文件同步停止。将项目偏好放在 SOUL 标记段之外；`plan --json` 的 `conflicts[].proposed` 给出新版内容，`scope: section` 表示仅替换标记段，`file` 表示完整文件。接受新版后重新预览。

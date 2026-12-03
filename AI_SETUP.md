@@ -10,26 +10,36 @@
 
 Orca bot 团队按 [ORCA_SETUP.md](ORCA_SETUP.md) 的 `--host orca` 流程执行。该入口已指定首次安装默认值，项目约定可在同一会话补齐，父目录就绪后继续登记 bot。下文的首次模式选择适用于通用安装。
 
-首次接入且尚无选择时，先问用户「只做开发派单（推荐），还是同时启用浏览器 E2E？」以及「是否在前端子仓启用 Impeccable 设计能力（默认关闭）？」用户已说明则直接采用。交互终端也会在首次 `init --apply` 询问。非交互环境默认关闭。已有明确选择直接沿用，升级见第 5 节。首次探测到的设计文档可直接引用。已接入 Orca 团队的工作区首次开启时默认选 Orca，团队配置尚未创建时，初始化用 `--e2e on --e2e-provider orca`。普通工作区默认使用 Midscene。
+全新工作区先确认两个独立选择：只做开发派单（推荐）还是同时启用浏览器 E2E，以及是否在前端子仓启用 Impeccable（默认关闭）。用户已说明的直接采用。交互终端会在首次 `init --apply` 询问缺少的选择。非交互安装必须显式传 `--e2e on` 或 `--e2e off`，省略 `--impeccable` 则默认关闭设计能力。已有工作区的升级见第 5 节。
 
-在**消费父目录**启动终端；定位本地工具包。下例是 PowerShell（所选模式为仅开发；启用 E2E 时将两条命令的 `off` 改为 `on`）：
+在**消费父目录**启动终端，定位本地工具包。下例使用 PowerShell。
 
 ```powershell
 $matt = 'C:\path\to\matt-full-stack\bin\matt.mjs' # 替换成发现的绝对路径
 node --version
 node $matt discover
-node $matt init --e2e off
-node $matt init --e2e off --impeccable off --apply
-node $matt init
 ```
 
-明确启用时使用 `node $matt init --e2e off --impeccable on --apply`。Matt 使用 `impeccable@4.11.1` 安装 CLI，关闭新 hook 安装。选择来源为 `unknown` 的旧项目在下一次设计任务前用 `update --impeccable on|off --apply` 确认。项目锁定 skill 摘要、现有 hook 状态和用户答复流程见前端设计指南。
-
-使用 Node 22.12+ 的受支持 LTS 版本。上游独立保存；不需要发布 npm 包或把下游变为 monorepo。可用 `--workspace <父目录>` 显式指定目标。末次输出 `changes=0` 仅表示工具文件同步完成。父目录不必有 `.git`；不自动建立、嵌套或提交 Git 仓库。已有子仓的安装、调试、提交仍按各自指令执行。
+使用 Node 22.12+ 的受支持 LTS 版本。上游独立保存，无需发布 npm 包或把下游变为 monorepo。可用 `--workspace <父目录>` 显式指定目标。父目录不必有 `.git`，已有子仓的安装、调试、提交仍按各自指令执行。
 
 `discover` 只看直接下属 Git 仓库（含 worktree）、根级包/锁/启动脚本及 README 的本地地址；输出是**候选**。只读核对技术栈和仓库指令，不搜索 `.env`、浏览器配置或历史凭据。`.matt/workspace.json` 的 URL 和启动命令留给业务验收，初始化时不访问、不执行，也不改写为夹具地址。已有两个空 Git 仓但技术栈尚未选定时，先请用户确认两端选型，不用示例栈代替。
 
-核对 `.matt/workspace.json` 中的前后端仓库；有歧义时请用户确认。用 `node .matt/runtime/sessions.mjs` 检查派单角色设置。
+**安装前确定文档位置。** 前后端映射有歧义时，请用户确认两个直接子仓，以 `discover` 输出的 `config` 为基础补齐消费父目录的 `.matt/workspace.json`。然后运行 `node $matt docs`。结果为 `configured` 时复用输出路径。若为 `ambiguous`，请用户从列出的仓库中选一个，执行 `node $matt docs --owner <角色> --apply` 后再预览安装。`unconfigured` 时，按 Orca 手册第 1 节的文档发现表核对已有约定或选择新位置。[文档位置选择](ORCA_SETUP.md#1-准备与预览)
+
+把用户的两项选择分别填入下例，使用同一组参数预览和应用。启用 E2E 时，普通工作区默认使用 Midscene。需要预设 Orca 原生浏览器时，在预览和应用命令中都加 `--e2e-provider orca`。
+
+```powershell
+$e2e = 'off'        # 浏览器验收：on 或 off
+$impeccable = 'off' # 前端设计：on 或 off
+node $matt init --e2e $e2e --impeccable $impeccable
+# 核对预览后执行
+node $matt init --e2e $e2e --impeccable $impeccable --apply
+node $matt init
+```
+
+末次预览的 `changes=0` 表示工具文件同步完成。核对 `.matt/workspace.json` 的前后端仓库，并用 `node .matt/runtime/sessions.mjs` 检查派单角色设置。
+
+显式启用 Impeccable 会复用前端子仓已有的 skill，缺少时用 `impeccable@4.11.1` 在该子仓安装，跳过新 hook 安装。已有项目单独启用设计能力时，先运行 `node $matt update --impeccable on`，核对后再加 `--apply`，沿用已选 E2E 设置。选择来源为 `unknown` 的旧项目在下一次设计任务前用 `update --impeccable on|off --apply` 确认。项目锁定 skill 摘要、现有 hook 状态和用户答复流程见前端设计指南。
 
 ### 按仓启用 CodeGraph
 
@@ -46,9 +56,9 @@ node $matt init
 
 ### 配置父目录的 Matt 工程约定（两种模式共用）
 
-先在共同父目录运行 `node .matt/runtime/docs.mjs`。已配置时，`agentDocs` 是工单和领域约定目录，`specs` 是共享规格目录，后文的文档路径均按这两个位置解析。需要识别已有布局或首次选择文档所在仓库时，按 [ORCA_SETUP.md](ORCA_SETUP.md) 第 1 节的 `matt docs` 步骤操作。沿用旧父目录布局时，在**两个业务仓库的共同父目录**检查原版 setup 的产物：`CLAUDE.md`（没有则看 `AGENTS.md`）的 `## Agent skills` 段，以及它引用的 `docs/agents/issue-tracker.md`、`docs/agents/domain.md`；使用 `triage` 时还需 `docs/agents/triage-labels.md`。读到本项目的工单归属和领域文档布局即可复用，不要求预先创建空术语表或 ADR。
+安装后从共同父目录运行 `node .matt/runtime/docs.mjs`。在返回的 `agentDocs` 中读取 `issue-tracker.md`、`domain.md`，使用 `triage` 时还需 `triage-labels.md`。后文的 `spec/` 指返回的 `specs`。沿用旧父目录布局时，再核对父目录 `CLAUDE.md`（没有则看 `AGENTS.md`）的 `## Agent skills` 段和其中的链接。能读到本项目的工单归属和领域文档布局即可复用。
 
-缺失或不完整时，请用户在**同一环境会话**显式发送 `$mattpocock-skills:setup-matt-pocock-skills`。这是交互式 skill，不是 shell 命令：先确认选择和草案，再写入父目录；保留已有内容，`## Agent skills` 放在 `matt-full-stack` 受管标记之外。不要到工具包、前端或后端重复运行。若宿主没有该 skill，提示启用原版插件后继续，不能把 `init --apply` 或 Midscene 自测当作替代。
+已有团队配置却缺少文件时，先核对分支和 `agentDocs` 路径。确需新建或补齐约定时，请用户在**同一环境会话**显式发送交互式 skill `$mattpocock-skills:setup-matt-pocock-skills`。先让它拟定草案，确认工单归属、领域文档位置和写入路径。若 `agentDocs` 指向子仓或自定义目录，把获准的约定写入该目录，使用指向它的实际链接。沿用旧父目录布局时，将 `## Agent skills` 段放在 `matt-full-stack` 受管标记之外。若宿主缺少该 skill，提示启用原版插件后继续。
 
 父目录没有 Git 仓库时，推荐使用父目录的本地 Markdown 工单（`.scratch/`），无需 `git init`。若选择 GitHub/GitLab，由用户确认用于全栈工单的远程仓库及必要的 Git/标签操作；不默认借用子仓 remote。工单可链接 `spec/<需求名>/shared.md`，两端以同一份公共契约为准。
 
@@ -59,20 +69,20 @@ node $matt init
 **先向用户收齐模型配置。** 在消费父目录运行 `node .matt/runtime/run.mjs model-config`。它不联网，只列缺少的字段，不显示已有值。初次接入缺少配置是预期结果：此时暂停后续步骤，直接问用户缺哪几项；已有的不要重复问，也不要用默认值代填。
 
 - 缺少非敏感项时问：「你要用哪一个视觉模型？请提供服务商的 base URL、模型名和匹配的 Midscene family。」只问检查点名的项。
-- 缺 API key 时发起安全输入。在 T3 中用 `request_secret` 文件交付；没有安全输入功能时，请用户在本地私密编辑器填写 `.matt/private/model.env`，完成后告知。不要让用户在聊天中粘贴 Key，也不要打印凭据文件、请求头或原生 `model verify` 输出。
-- 写入前检查父目录的 `.gitignore`。若父目录有 Git，用 `git check-ignore .matt/private/model.env .matt/private/state.json .matt/reports/sample` 和 `git ls-files -- .matt/private .matt/reports midscene_run e2e/midscene_run` 确认私有路径均被忽略且未被跟踪。限制私有目录和文件为当前用户可读写；仅在文件不存在时从 `.matt/model.env.example` 复制。按缺项补齐，保留其他模型设置；不要从 shell、业务 `.env` 或其他项目借用凭据。
+- 写入凭据前检查消费父目录的 `.gitignore`。若父目录在 Git 工作树内，从父目录对 `.matt/private/model.env`、`.matt/private/state.json`、`.matt/reports/sample`、`midscene_run/sample`、`e2e/midscene_run/sample` **逐个**运行 `git check-ignore -q -- <路径>`，每次都须返回 0。再运行 `git ls-files -- .matt/private .matt/reports midscene_run e2e/midscene_run`，须成功且输出为空。任一检查失败，先处理该路径的忽略规则或跟踪状态。
+- 缺 API key 时发起安全输入。在 T3 中用 `request_secret` 文件交付。没有安全输入功能时，请用户在本地私密编辑器填写 `.matt/private/model.env`，完成后告知。限制私有目录和文件为当前用户可读写。仅在文件不存在时从 `.matt/model.env.example` 复制，按缺项补齐，保留其他设置。不要从 shell、业务 `.env` 或其他项目借用凭据，也不要在聊天中粘贴 Key 或打印凭据文件、请求头、原生 `model verify` 输出。
 - 重跑 `model-config` 确认无缺项。向用户确认允许向所配置端点发送 Midscene 的验证请求（含测试图像，可能计费），再执行下面的 `setup`。用户未提供必要信息或未授权时，明确报告「初始化未完成」并说明还缺什么，不能用确定性冒烟替代。
 
 **准备浏览器和隔离夹具。**
 
-```powershell
-npm.cmd ci --prefix .matt/runtime --ignore-scripts --no-audit --no-fund
-node .matt/runtime/run.mjs chromium
-```
+在消费父目录按平台安装锁定依赖，然后运行 `node .matt/runtime/run.mjs chromium`。
+
+- Windows PowerShell 用 `npm.cmd ci --prefix .matt/runtime --ignore-scripts --no-audit --no-fund`。
+- macOS / Linux 用 `npm ci --prefix .matt/runtime --ignore-scripts --no-audit --no-fund`。
 
 父层依赖和锁位于 `.matt/runtime/`；浏览器使用 Playwright 缓存。Linux 缺系统库时由有权限的维护者运行 `node .matt/runtime/node_modules/playwright/cli.js install-deps chromium`。所有 `run.mjs` 命令从消费父目录运行。
 
-`init` 只写父目录。**环境会话**在前后端仓各自的测试目录中复用或编写以下入口，保持与项目相同的语言、框架和代理/API 地址配置方式。它们不进入生产构建、路由或启动链。
+`init` 将 Midscene 运行器写入父目录。**环境会话**在前后端仓各自的测试目录中复用或编写以下夹具入口，保持与项目相同的语言、框架和代理/API 地址配置方式。它们不进入生产构建、路由或启动链。
 
 - **后端**：启动独立的本地测试服务，只处理 `GET /__matt_selftest/marker?run=<UUID>`。进程启动时在内存生成一个随机实例值；每次返回 JSON `{"marker":"<实例值>:<run>"}`，禁用缓存。既不导入业务应用，也不初始化 ORM、数据库（含测试库）、迁移、种子、队列或后台任务。
 - **前端**：用独立测试入口提供 `/__matt_selftest.html?run=<UUID>`。页面通过真实 HTTP 向指定后端夹具请求上述标记，将响应的 `marker` 原样写入可见的 `[data-matt-marker]` 元素。优先按项目惯例使用同源代理；项目使用直接 API 地址时只允许本机夹具 origin。勿在页面硬编码结果或拦截请求来返回 mock。
