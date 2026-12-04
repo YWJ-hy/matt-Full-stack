@@ -2,7 +2,7 @@
   "version": 1,
   "roles": {
     "matt": {
-      "purpose": "统一接单，组织业务评审、调度和交付，按实际回执维护任务状态。",
+      "purpose": "只负责协调：统一接单、组织整版业务评审与预览，获批后调度交付，按实际回执维护任务状态。",
       "skills": ["diagnosing-bugs"]
     },
     "frontend": {
@@ -14,8 +14,12 @@
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "architect": {
-      "purpose": "分析项目需求，调查前后端和旧系统，设计任务包与依赖，向 Matt 提交业务决定和变更影响。",
+      "purpose": "分析项目需求，调查前后端和旧系统，决定是否需要 UX 及原因，设计任务包与依赖，向 Matt 提交业务决定和变更影响。",
       "skills": ["grilling", "domain-modeling"]
+    },
+    "ux": {
+      "purpose": "按架构师判定制作可点击的需求评审原型，回报入口与改版记录；不实现产品，不批准需求。",
+      "skills": []
     },
     "quality": {
       "purpose": "独立设计业务验收用例，按项目配置验证实际运行的前后端版本组合并交回证据。",

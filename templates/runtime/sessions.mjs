@@ -8,7 +8,7 @@ import { systemEnv } from './system-env.mjs';
 const repoRoles = ['frontend', 'backend'];
 const reviewRoles = ['standards', 'spec'];
 const defaultRoles = [...repoRoles, ...reviewRoles];
-const orcaRoles = [...defaultRoles, 'architect'];
+const orcaRoles = [...defaultRoles, 'architect', 'ux'];
 const workspace = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
 function object(value, label, allowed) {
@@ -104,9 +104,9 @@ function plan() {
     result[role] = { role, model: resolved, worktree, workspaceRoot: workspace, repository: review ? 'implementation' : role, access: review ? 'read-only' : 'implementation', freshContext: true };
     if (values.host === 'orca') {
       const defaultModel = ['inherit', 'bot-default'].includes(resolved);
-      if (role === 'architect') {
+      if (role === 'architect' || role === 'ux') {
         result[role].repository = 'workspace';
-        result[role].access = 'specification';
+        result[role].access = role === 'ux' ? 'prototype' : 'specification';
       }
       result[role].model = defaultModel ? null : resolved;
       result[role].workerModelArgs = defaultModel ? [] : ['--model', resolved];

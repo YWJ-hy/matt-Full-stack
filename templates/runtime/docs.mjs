@@ -114,7 +114,7 @@ export function documentLocations(root, mapping, options = {}) {
 }
 
 export function roleConstraints(root, role) {
-  const roles = ['matt', 'architect', 'frontend', 'backend', 'quality'];
+  const roles = ['matt', 'architect', 'ux', 'frontend', 'backend', 'quality'];
   if (!roles.includes(role)) throw new Error('角色约束使用 --role ' + roles.join('|'));
   const layout = documentLocations(root, json(root, '.matt/workspace.json'));
   if (layout.status === 'ambiguous') throw new Error('共享文档目录有歧义，请先用 matt docs 选择 --owner');

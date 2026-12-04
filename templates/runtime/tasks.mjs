@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { encode, json, safePath } from './workspace-files.mjs';
 import { detailedTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
+import { dispatchUx } from './ux-review.mjs';
 import { verifyAnswer } from './design-answer.mjs';
 import { roleConstraints } from './docs.mjs';
 
@@ -199,6 +200,7 @@ function transition(tasks, command, key, options, receipt) {
   if (task?.status === 'canceled' && !['follow', 'receipt', 'release', 'cleanup', 'retain', 'removed'].includes(command)) throw new Error('任务已取消');
   if (task?.cleanup && !['follow', 'receipt', 'removed', 'retain'].includes(command)) throw new Error('工作树正在清理或已移除，请先核对现场');
   if (task?.designDecision && !['design-answer', 'design-hold', 'cancel', 'follow', 'release', 'receipt'].includes(command)) throw new Error('待用户确认设计问题');
+  if (['claim', 'sent', 'accept', 'start'].includes(command)) dispatchUx(root, key, task.ux, false);
   if (command === 'design-hold') {
     if (!key.startsWith('frontend/') || (!task.designDecision && !['approved','claimed','sent','accepted','working'].includes(task.status))) throw new Error('需要正在开发或待派的前端任务');
     const choices = [...new Set((options.option ?? []).map(value => required(value, '可选择的答复')))];
@@ -215,7 +217,9 @@ function transition(tasks, command, key, options, receipt) {
     task.status = decision.resumeStatus;
     delete task.designDecision;
   } else if (command === 'approve') {
+    const ux = dispatchUx(root, key, task?.ux, true);
     task = approve(tasks, task, key, options);
+    if (ux) task.ux = ux;
   } else if (command === 'verify' || command === 'merged') {
     recordOutcome(tasks, task, command, options);
   } else if (command === 'follow') {

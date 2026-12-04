@@ -8,7 +8,7 @@ const runtimeFiles = names => Object.fromEntries(names.map(name => [`.matt/runti
 export const managed = {
   ...runtimeFiles(['worktree-codegraph.mjs']),
   ...runtimeFiles(['database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),
-  ...runtimeFiles(['run.mjs', 'workflow.mjs', 'frontend-design.mjs', 'design.mjs', 'design-answer.mjs', 'system-env.mjs', 'sessions.mjs', 'task-store.mjs', 'tasks.mjs', 'workspace-files.mjs', 'docs.mjs', 'adr.mjs']),
+  ...runtimeFiles(['run.mjs', 'workflow.mjs', 'frontend-design.mjs', 'design.mjs', 'design-answer.mjs', 'ux-review.mjs', 'system-env.mjs', 'sessions.mjs', 'task-store.mjs', 'tasks.mjs', 'workspace-files.mjs', 'docs.mjs', 'adr.mjs']),
   '.matt/AI_SETUP.md': 'AI_SETUP.md',
   '.matt/ORCA_SETUP.md': 'ORCA_SETUP.md',
   '.matt/WORKFLOW_CONFIG.md': 'WORKFLOW_CONFIG.md',
@@ -19,6 +19,7 @@ export const managed = {
   '.agents/skills/matt-full-stack/references/tasks.md': 'templates/matt-full-stack/references/tasks.md',
   '.agents/skills/matt-full-stack/references/claims.md': 'templates/matt-full-stack/references/claims.md',
   '.agents/skills/matt-full-stack/references/review.md': 'templates/matt-full-stack/references/review.md',
+  '.agents/skills/matt-full-stack/references/ux.md': 'templates/matt-full-stack/references/ux.md',
   '.agents/skills/matt-full-stack/references/frontend-design.md': 'templates/matt-full-stack/references/frontend-design.md',
   '.agents/skills/matt-full-stack/references/worktrees.md': 'templates/matt-full-stack/references/worktrees.md',
 };

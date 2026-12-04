@@ -7,15 +7,17 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { source } from '../src/release.mjs';
 import { apply } from '../src/orca/install.mjs';
 import { doctor } from '../src/orca/doctor.mjs';
+import { pathToFileURL } from 'node:url';
+import { previewUx } from '../src/orca/preview-ux.mjs';
 import { delegateReview } from '../src/orca/delegate-review.mjs';
-import { buildPlan, configPath, markerPath, roles, statePath } from '../src/orca/plan.mjs';
+import { buildPlan, configuration, configPath, markerPath, roles, statePath } from '../src/orca/plan.mjs';
 import { createClient, executable } from '../src/orca/cli.mjs';
 import { digest } from '../src/orca/files.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
 import { applyDevelopmentSql, confirmDevelopmentSql } from '../templates/runtime/database-mcp/development.mjs';
 import { confirmWithPerson } from '../templates/runtime/database-mcp/confirmation.mjs';
 
-test('两入口竞争同一认领，部分批准与开发依赖受检，返修和占用中的原树可恢复', async () => {
+test('整版批准后两入口竞争同一认领，未登记项与开发依赖受检，返修沿用原树', async () => {
   const f = fixture();
   put(f.root, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true }, backend: { worktree: true } } });
   const entry = join(f.root, '.matt/runtime/tasks.mjs');
@@ -26,8 +28,8 @@ test('两入口竞争同一认领，部分批准与开发依赖受检，返修�
   assert.deepEqual(call('list'), []);
   assert.ok(!existsSync(join(f.root, '.matt/private/tasks.json')));
   assert.match(denied('claim', unapproved, '--at', '1', '--actor', 'matt'), /批准/);
-  call('approve', ui, '--basis', 'v1 T01 / chat 1', '--return-to', 'matt', '--integration', api);
-  call('approve', api, '--basis', 'v1 T01 / chat 1', '--return-to', 'matt', '--needs', ui);
+  call('approve', ui, '--basis', 'v1 整版同意 / chat 1', '--return-to', 'matt', '--integration', api);
+  call('approve', api, '--basis', 'v1 整版同意 / chat 1', '--return-to', 'matt', '--needs', ui);
   assert.match(denied('claim', api, '--at', '1', '--actor', 'matt'), /开发依赖/);
   const contenders = await Promise.allSettled(['matt', 'direct'].map(actor =>
     promisify(execFile)(process.execPath, [entry, 'claim', ui, '--at', '1', '--actor', actor], { cwd: f.backend, windowsHide: true })));
@@ -49,7 +51,7 @@ test('两入口竞争同一认领，部分批准与开发依赖受检，返修�
   assert.match(denied('start', ui, '--at', String(current.version), '--actor', 'other', '--claim-id', claim.claimId), /重复开工/);
   current = step('progress', current, ...worker, '--tree', 'tree-1', '--evidence', 'stage 1 receipt');
   const held = step('hold', current, '--evidence', 'needs rework');
-  const revised = step('approve', held, '--basis', 'v2 T01 / chat 2', '--return-to', 'matt', '--integration', api);
+  const revised = step('approve', held, '--basis', 'v2 整版同意 / chat 2', '--return-to', 'matt', '--integration', api);
   const retry = step('claim', revised, '--actor', 'matt');
   assert.notEqual(retry.claimId, claim.claimId);
   assert.match(denied('start', ui, '--at', String(retry.version), ...worker, '--claim-id', claim.claimId), /核对派单/);
@@ -303,7 +305,7 @@ test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用
   put(f.root, configPath, f.config);
   const homes = installAll(f);
   const project = JSON.parse(get(homes.matt, 'skills/matt-orca/project.json'));
-  assert.match(run(homes.matt, process.execPath, [project.installer, 'delegate-review', '--help']), /--to architect\|quality/);
+  assert.match(run(homes.matt, process.execPath, [project.installer, 'delegate-review', '--help']), /--to architect\|quality\|ux/);
   assert.match(get(homes.matt, 'skills/matt-orca/role.md'), /delegate-review/);
   const bodyFile = join(homes.matt, 'request.txt');
   put(homes.matt, 'request.txt', '请调查客服领取工单的现有规则并交回规格。');
@@ -325,7 +327,84 @@ test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用
   assert.equal(sent[1][3], 'bot:bot-quality');
   delegateReview({ ...options, request: 'claim/v2', chat: 'architect-chat' });
   assert.equal(sent[2][5], 'architect-chat');
+  const ux = delegateReview({ ...options, role: 'ux' });
+  assert.deepEqual(delegateReview({ ...options, role: 'ux' }), ux);
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3][3], 'bot:bot-ux');
   assert.ok(!existsSync(join(f.root, '.matt/private/tasks.json')));
+});
+
+test('UX 预览只从 Matt 原会话定向当前工作区，以实际本地入口导航回执为准', async () => {
+  const f = fixture(), home = f.accept('matt');
+  apply(f.options('matt', home));
+  const request = 'REQ-42', path = '规格 #1/' + request + '/ux/index.html';
+  put(f.backend, path, '<a href="step.html">下一步</a>');
+  const entry = realpathSync(join(f.backend, path)), url = pathToFileURL(entry).href;
+  const browser = [], page = 'page-matt';
+  const options = { ...f.options('matt', home), request, entryFor(root, id) {
+    assert.equal(root, f.root); assert.equal(id, request); return entry;
+  } };
+  let tab = { browserPageId: page }, nav = { url };
+  const commands = [{ command: 'tab create', flags: ['worktree', 'focus'] }, { command: 'goto', flags: ['page', 'url'] }];
+  const list = f.client.run;
+  f.client.run = args => {
+    if (args[0] === 'bot') return list(args);
+    if (args[0] === 'agent-context') return { commands };
+    browser.push([...args]);
+    if (args[0] === 'tab') return tab;
+    if (args[0] === 'goto') { if (nav instanceof Error) throw nav; return nav; }
+    assert.fail(`非预期调用：${args}`);
+  };
+  const open = ['tab', 'create', '--worktree', 'current', '--focus'];
+  const goto = ['goto', '--page', page, '--url', url];
+  assert.deepEqual(await previewUx(options), { status: 'opened', request, entry, url, browserPageId: page });
+  assert.deepEqual(browser.splice(0), [open, goto]);
+  assert.equal(existsSync(join(f.root, '.matt/private/tasks.json')), false);
+  nav = { url: 'about:blank' };
+  await assert.rejects(previewUx(options), /页面 page-matt.*导航回执/);
+  assert.deepEqual(browser.splice(0), [open, goto]);
+  nav = new Error('file navigation refused');
+  await assert.rejects(previewUx(options), /未发布.*file navigation refused/);
+  assert.deepEqual(browser.splice(0), [open, goto]);
+  tab = {};
+  await assert.rejects(previewUx(options), /缺少 browserPageId/);
+  assert.deepEqual(browser.splice(0), [open]);
+  commands[1].flags = ['url'];
+  await assert.rejects(previewUx(options), /不支持 goto/);
+  assert.deepEqual(browser, []);
+  await assert.rejects(previewUx({ ...options, entryFor() { throw new Error('找不到本版 index.html'); } }), /找不到本版/);
+  await assert.rejects(previewUx({ ...options, request: '' }), /--request/);
+  await assert.rejects(previewUx({ ...options, cwd: f.root }), /bot home/);
+  f.options();
+  await assert.rejects(previewUx(options), /已绑定的 Matt/);
+  assert.deepEqual(browser, []);
+});
+
+test('预览生产入口使用共享解析器和实际 specs，原型缺失或需求越界均不开页', async () => {
+  const f = fixture(), home = f.accept('matt'), request = 'REQ-24';
+  put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'policy', specs: 'design reviews' });
+  const options = f.options('matt', home);
+  apply(options);
+  const list = f.client.run, opened = [];
+  f.client.run = args => {
+    if (args[0] === 'bot') return list(args);
+    if (args[0] === 'agent-context') return { commands: [{ command: 'tab create', flags: ['worktree', 'focus'] }, { command: 'goto', flags: ['page', 'url'] }] };
+    opened.push(args);
+    if (args[0] === 'tab') return { browserPageId: 'local-preview' };
+    if (args[0] === 'goto') return { url: args[args.indexOf('--url') + 1] };
+    assert.fail(`非预期调用：${args}`);
+  };
+  const index = `design reviews/${request}/ux/index.html`;
+  put(f.backend, index, '<button>查看详情</button>');
+  const actual = realpathSync(join(f.backend, index));
+  const result = await previewUx({ ...options, request });
+  assert.equal(result.entry, actual);
+  assert.equal(result.url, pathToFileURL(actual).href);
+  assert.equal(opened.length, 2);
+  unlinkSync(actual);
+  await assert.rejects(previewUx({ ...options, request }));
+  await assert.rejects(previewUx({ ...options, request: '../escaped' }));
+  assert.equal(opened.length, 2);
 });
 
 test('评审前阻塞和不确定回执均不会触发 worker 或重复发送', () => {
@@ -363,7 +442,7 @@ test('评审前阻塞和不确定回执均不会触发 worker 或重复发送', 
   assert.deepEqual(calls, [['orchestration', 'send'], ['orchestration', 'send']]);
 });
 
-test('五个 bot 和 doctor 使用同一后端文档目录，规则缺失指出具体路径，规格可按需创建', () => {
+test('六个 bot 和 doctor 使用同一后端文档目录，规则缺失指出具体路径，规格可按需创建', () => {
   const f = fixture();
   put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'policy', specs: 'requirements' });
   put(f.backend, 'policy/issue-tracker.md', 'Project tracker');
@@ -607,10 +686,12 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   const f = fixture();
   const legacy = structuredClone(f.config);
   delete legacy.bots.architect;
+  delete legacy.bots.ux;
   put(f.root, configPath, legacy);
   const before = readdirSync(join(f.root, '.matt'));
   const preview = buildPlan(f.options());
-  assert.equal(preview.bots.length, 5);
+  assert.equal(preview.bots.length, 6);
+  assert.equal(preview.config.bots.ux, f.config.bots.ux);
   assert.equal(preview.config.bots.architect, f.config.bots.architect);
   assert.deepEqual(JSON.parse(get(f.root, configPath)), legacy);
   assert.equal(preview.sessions.backend.model, null);
@@ -625,7 +706,7 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
     assert.equal(existsSync(join(homes[role], 'skills/code-review/SKILL.md')), role !== 'quality');
   }
   assert.ok(!existsSync(join(f.root, '.matt/private/orca-bootstrap.md')));
-  assert.equal(f.calls.filter(args => args[1] === 'create').length, 4);
+  assert.equal(f.calls.filter(args => args[1] === 'create').length, 5);
   assert.equal(doctor(f.options()).status, 'ready');
   const state = JSON.parse(get(f.root, statePath));
   for (const role of roles) {
@@ -647,6 +728,24 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   assert.equal(doctor(f.options()).status, 'pending');
 });
 
+test('五角色旧配置只补 ux，保留自定义 bot 与仓库选择，不静默解决重名', () => {
+  const f = fixture();
+  const legacy = structuredClone(f.config);
+  delete legacy.bots.ux;
+  legacy.bots.architect = 'custom-architect';
+  legacy.repos.backend = 'id:custom-repo';
+  put(f.root, configPath, legacy);
+  const next = configuration(f.root);
+  assert.equal(next.change.action, 'update');
+  assert.deepEqual(next.config, { ...legacy, bots: { ...legacy.bots, ux: 'tickets-ux' } });
+  assert.deepEqual(JSON.parse(get(f.root, configPath)), legacy);
+  put(f.root, configPath, next.config);
+  assert.equal(configuration(f.root).change, null);
+  legacy.bots.frontend = 'tickets-ux';
+  put(f.root, configPath, legacy);
+  assert.throws(() => configuration(f.root), /不同名字/);
+});
+
 test('接受创建卡片不等于已安装；同名远程 bot 不会被绑定，也不从名字猜 home', () => {
   const f = fixture();
   f.bots.push({ id: 'remote', name: f.config.bots.matt, agent: 'codex', server: { name: 'other', on: 'other' } });
@@ -658,7 +757,7 @@ test('接受创建卡片不等于已安装；同名远程 bot 不会被绑定，
   assert.equal(result.status, 'pending');
   assert.equal(result.bots.find(bot => bot.role === 'frontend').status, 'pending');
   apply(f.options('matt', home));
-  assert.equal(f.calls.filter(args => args[1] === 'create').length, 4);
+  assert.equal(f.calls.filter(args => args[1] === 'create').length, 5);
 });
 
 test('创建回执丢失先记录 unknown，重跑不再发同一张卡片', () => {
@@ -709,6 +808,8 @@ test('仍向 Quality 派审的旧运行器须先升级，已有 Quality 技能�
   const current = get(f.root, runtime);
   put(f.root, runtime, `console.log(JSON.stringify({standards:{botRole:'quality'},spec:{botRole:'quality'}}));`);
   assert.throws(() => apply(f.options()), /matt update/);
+  put(f.root, runtime, `console.log(JSON.stringify({standards:{botRole:null},spec:{botRole:null}}));`);
+  assert.throws(() => doctor(f.options()), /不支持 UX.*matt update/);
   put(f.root, runtime, current);
   assert.equal(apply(f.options()).status, 'ready');
   assert.ok(existsSync(join(homes.frontend, path)) && existsSync(join(homes.backend, path)));
@@ -751,6 +852,10 @@ test('Orca 模型优先级：派单 > 角色 > 接单 bot 默认，旧 inherit �
   assert.equal(invoke(['frontend', '--model', '@review']).modelSource, 'dispatch');
   assert.equal(invoke(['frontend', '--model', 'bot-default']).model, null);
   assert.equal(invoke(['backend']).botRole, 'backend');
+  const ux = invoke(['ux']);
+  assert.deepEqual([ux.botRole, ux.repository, ux.access, ux.worktree, ux.workerModelArgs], ['ux', 'workspace', 'prototype', false, []]);
+  assert.deepEqual(invoke(['ux', '--model', '@review']).workerModelArgs, ['--model', 'review-model']);
+  assert.match(run(f.root, process.execPath, [runtime, 'ux'], 1), /用法/);
   const inventory = invoke([]);
   for (const axis of ['standards', 'spec']) {
     assert.equal(inventory[axis].botRole, null);

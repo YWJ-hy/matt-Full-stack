@@ -10,13 +10,15 @@
 
 **可选 E2E**。通用安装首次未指定模式时会询问一次。Orca 团队首次安装默认关闭 E2E，预设原生浏览器。选择保存在 `.matt/workflow.json`。已有 Midscene 项目继续执行原 YAML，可用 `--e2e-provider orca|midscene` 显式选择。以后可用 `update --e2e on|off --apply` 切换。
 
+**按需 UX 评审**：需求架构师判断哪些改动需要交互确认，UX 将受影响页面串成一份可点击原型，保存在 `<specs>/<需求ID>/ux/`。Orca 由 Matt 自动打开内置浏览器；整版批准后才派开发任务。不强制截图、造数据或预先提交规格。详见[需求级 UX 评审](templates/matt-full-stack/references/ux.md)。
+
 **可选 Impeccable 前端设计能力**默认关闭。按通用或 Orca 安装指南首次配置时，AI 会问是否在前端仓启用。选择启用后，`--impeccable on` 通过固定版本的安装 CLI 在前端仓补装或复用 skill。`plan` 列出实际 skill 元数据和目录摘要。worker 在任务树加载设计上下文，新增方案交给原用户会话确认。前端 reviewer 对固定提交或完整补丁执行配置的扫描。详见[前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
 
 **可选 CodeGraph 代码索引**。按通用或 Orca 安装指南配置时，AI 会先问是否启用 CodeGraph。你同意后，再选择前端、后端或两端。AI 会按需安装本机 CLI，并为选定的仓库准备索引。以后在任务工作树中可以用 `codegraph callers <函数名>` 找调用方，用 `codegraph affected <文件路径>` 找可能受影响的测试。见[按仓启用 CodeGraph](AI_SETUP.md#按仓启用-codegraph)。
 
 **日常开发**：环境就绪后，在同一父目录新开需求会话，例如：`$matt-full-stack 让客服能在工单列表领取待处理工单，刷新后仍能看到处理人。`
 
-**团队角色约束**。在 `.matt-docs.json` 的 `agentDocs` 目录下，按需创建 `roles/matt.md`、`roles/architect.md`、`roles/frontend.md`、`roles/backend.md` 或 `roles/quality.md`，随工程约定一起提交 Git。例如把「新增表单复用 FormField」写入默认位置 `docs/agents/roles/frontend.md`。同事拉取后，新任务会读取新约定，已有实现单及其审查沿用首次认领时的版本。在项目共同父目录运行 `node .matt/runtime/docs.mjs --role frontend` 可查看实际路径、修订和正文。
+**团队角色约束**。在 `.matt-docs.json` 的 `agentDocs` 目录下，按需创建 `roles/matt.md`、`roles/architect.md`、`roles/ux.md`、`roles/frontend.md`、`roles/backend.md` 或 `roles/quality.md`，随工程约定一起提交 Git。例如把「新增表单复用 FormField」写入默认位置 `docs/agents/roles/frontend.md`。同事拉取后，新任务会读取新约定，已有实现单及其审查沿用首次认领时的版本。在项目共同父目录运行 `node .matt/runtime/docs.mjs --role frontend` 可查看实际路径、修订和正文。
 
 **Orca bot 团队**。把仓库交给能访问本机终端的 AI，输入「按照文档 ORCA_SETUP.md 配置好环境」。AI 先查父目录和前后端仓根目录的 `.matt-docs.json`，复用团队共享约定和规格路径。首次选择后端仓时，可将配置随该仓提交；新成员克隆后直接初始化本机。AI 在原会话汇报路径、登记和校验结果。新团队默认前后端各用独立 worktree，默认模型派单省略 `--model`。[Orca 安装指南](ORCA_SETUP.md)
 

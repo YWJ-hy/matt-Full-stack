@@ -19,3 +19,5 @@
 **登记收尾。** 验收前从 `summary <键>` 固定 `candidate` 并随单传给 Quality，同时核对实际候选 SHA、目标和部署版本。本单派发会话收到同版回执后执行 `verify <键> --at <版本> --actor <派发会话> --candidate <受验时的标识> --result passed|failed|unverified|not-run --evidence "<交付单或任务卡的结果引用、实际候选版本对>"`。跨端任务在各端 `--integration` 列出需一起验收的其他端，按端登记同一份组合证据。E2E 关闭填 `not-run`，环境缺失填 `unverified`。依赖换版后保留旧版证据，重新核验。试合并目标或部署变化也须按实际 SHA 重新核验。实际按授权合回后执行 `merged <键> --at <版本> --actor <派发会话> --evidence "<合入回执与实际 SHA>"`。这两项登记都只记录已发生的动作。
 
 旧工作区可运行 `migrate` 立即拆分历史，也可等下次登记任务时自动迁移。备份或恢复时一起保留索引和 `task-history/`。写入使用短时互斥锁和原子替换。若持续提示锁占用，核实 `.matt/private/tasks.lock` 中的本机 PID 和进程；只在确认写入进程已经退出后解除残留锁。读取原记录再恢复，避免重发或重建工作树。
+
+需要 UX 的需求，其所有开发任务键都使用同一需求目录 ID。`approve`、`claim`、`sent`、`accept` 和 `start` 检查[整版 UX 批准](ux.md)，逐页反馈或 `design-answer` 不能解锁开发。

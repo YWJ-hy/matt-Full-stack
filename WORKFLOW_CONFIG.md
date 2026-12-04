@@ -47,11 +47,12 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 |---|---|---|
 | Matt 主控 | `roles/matt.md` | 接单、集中确认、派单与交付 |
 | 需求架构师 | `roles/architect.md` | 调研、规格、任务拆分与架构决定 |
+| UX | `roles/ux.md` | 整个需求的页面与交互原型，不写产品实现 |
 | 前端 | `roles/frontend.md` | 前端实现、返修及相应独立审查 |
 | 后端 | `roles/backend.md` | 契约、后端实现、返修及相应独立审查 |
 | Quality | `roles/quality.md` | 验收用例、执行与证据 |
 
-**怎么改、生效在哪一单。** 用 `docs.mjs --role frontend` 找到 `path`，在该 Markdown 增删长期条目并随所属仓提交。比如「新增表单统一复用 FormField」放入 `roles/frontend.md`；「这次把按钮改为保存」写入本单任务卡。五份角色文件按需创建，缺失时 `revision` 和 `content` 为 `null`，角色可以照常接单。
+**怎么改、生效在哪一单。** 用 `docs.mjs --role frontend` 找到 `path`，在该 Markdown 增删长期条目并随所属仓提交。比如「新增表单统一复用 FormField」放入 `roles/frontend.md`；「这次把按钮改为保存」写入本单任务卡。六份角色文件按需创建，缺失时 `revision` 和 `content` 为 `null`，角色可以照常接单。
 
 成员拉取后，新单读取当前正文。前后端实现单在**首次认领**时把 `roleConstraints` 存入本机任务历史。用 `node .matt/runtime/tasks.mjs list <任务键>` 可查该单实际采用的修订和全文，返修和独立审查沿用这一版。升级前已经认领的旧单沿用原交接约定。其他角色把修订和正文保留在接单记录或原会话，派给 worker 时一同传递。独立发起的只审查请求读取目标仓当前角色约束。
 
@@ -95,7 +96,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 
 ## 会话与工作树
 
-`.matt/sessions.json` 由首次安装生成，`version` 为 `1`。在 `roles.<角色>` 下设置 `model` 和 `worktree`，下次派单时读取。通用宿主支持 `frontend`、`backend`、`standards`（规范审查）、`spec`（需求审查）；Orca 还支持 `architect`。`standards` 和 `spec` 分别指定审查会话的设置，两者都采用被审端的团队约束。
+`.matt/sessions.json` 由首次安装生成，`version` 为 `1`。在 `roles.<角色>` 下设置 `model` 和 `worktree`，下次派单时读取。通用宿主支持 `frontend`、`backend`、`standards`（规范审查）、`spec`（需求审查）；Orca 还支持 `architect` 和 `ux`。`standards` 和 `spec` 分别指定审查会话的设置，两者都采用被审端的团队约束。
 
 | 设置 | 通用宿主 | Orca |
 |---|---|---|
@@ -109,7 +110,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 
 | 位置 | 配置与使用方式 |
 |---|---|
-| 父目录 `.matt/orca.json` | 首次 Orca `apply` 生成。`version: 1`，`projectId` 默认从父目录名和路径摘要生成。`bots` 中五个角色分别映射到唯一 bot 名。自定义名字宜在创建前完成；项目 ID 最长 24、bot 名最长 40 字符，使用小写字母、数字和连字符。 |
+| 父目录 `.matt/orca.json` | 首次 Orca `apply` 生成。`version: 1`，`projectId` 默认从父目录名和路径摘要生成。`bots` 中六个角色分别映射到唯一 bot 名。自定义名字宜在创建前完成；项目 ID 最长 24、bot 名最长 40 字符，使用小写字母、数字和连字符。 |
 | 同文件 `repos.frontend`、`repos.backend` | 默认为 `null`，按 `workspace.json` 的仓路径发现。本机若有多个 Orca 项目指向同一仓，用 `orca repo list --json` 核实后填 `id:<项目ID>`。 |
 | 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
 | 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。bot 的默认模型、个人记忆与连接由 Orca 管理。 |
@@ -154,7 +155,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 | 想查看什么 | 安装后的位置 | 工具包中的来源或查询方式 |
 |---|---|---|
 | 配置手册、安装与升级步骤 | `.matt/WORKFLOW_CONFIG.md`、`.matt/AI_SETUP.md`、`.matt/ORCA_SETUP.md` | 工具包根目录的同名文件。参见[通用安装指南](AI_SETUP.md)和 [Orca 安装指南](ORCA_SETUP.md)。 |
-| 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。`tasks.md` 讲拆单，`issues.md` 讲工单，`dispatch.md` 讲派发，`claims.md` 讲认领，`review.md` 讲审查，`worktrees.md` 讲合回，`acceptance.md` 讲验收，`frontend-design.md` 讲前端设计。 |
+| 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。`tasks.md` 讲拆单，`issues.md` 讲工单，`dispatch.md` 讲派发，`claims.md` 讲认领，`review.md` 讲审查，`worktrees.md` 讲合回，`acceptance.md` 讲验收，`ux.md` 讲需求级原型和整版确认，`frontend-design.md` 讲前端可选设计工具。 |
 | Orca 内置角色、协作协议及随包技能 | bot home 的 `SOUL.md` 中 `matt-orca` 标记段、`skills/matt-orca/{SKILL.md,role.md,references/protocol.md}`、`skills/<技能名>/` | `templates/orca/team.json` 定义角色和技能分配，`templates/orca/roles/` 定义职责，`templates/orca/protocol.md` 定义交接；随包技能来自 `vendor/mattpocock/`。团队长期附加规则写在 `<agentDocs>/roles/`。 |
 | 派单、返修、设计答复及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | 在父目录运行 `node .matt/runtime/tasks.mjs list`、`summary` 或 `history <需求ID>`。这些状态仅供本机各会话共用；团队通过 Git 共享规格和交付结论。 |
 | 委派记录、数据库确认、设计扫描证据 | `.matt/private/review-requests/`、`.matt/private/development-sql/`、`.matt/reports/design-*/` | 依次存储 Orca 评审前委派回执、开发 SQL 确认与执行回执、前端审查扫描证据。 |

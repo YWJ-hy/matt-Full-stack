@@ -3,6 +3,7 @@
   "roles": {
     "frontend": { "worktree": true },
     "backend": { "worktree": true },
+    "ux": { "worktree": false },
     "standards": { "worktree": false },
     "spec": { "worktree": false }
   }

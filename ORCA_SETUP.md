@@ -59,7 +59,7 @@ node bin/matt.mjs docs --workspace "$project" --owner backend --apply
 
 在解析出的 `agentDocs` 核对 `issue-tracker.md` 与 `domain.md`。首次建立约定时，在当前会话确认工单和领域文档位置后写入。新同事接入已有配置时，若约定缺失，先指出缺失文件、核对分支或路径；避免用新文件覆盖团队约定。用户点名原版 setup skill 时按 [AI_SETUP.md](AI_SETUP.md) 的显式调用步骤执行。
 
-可选的团队角色约束存放在同一个 `agentDocs` 下的 `roles/<角色>.md`，角色名取各 bot 的 `project.json` 中的 `role`。团队在该文档所属仓库维护并提交，只创建有约束的角色文件。安装或升级工作流后，从共同父目录用 `node .matt/runtime/docs.mjs --role frontend` 核对实际来源和正文。后续修改角色文档，成员拉取后即可用于新单。
+可选的团队角色约束存放在同一个 `agentDocs` 下的 `roles/<角色>.md`，角色名取各 bot 的 `project.json` 中的 `role`。团队在该文档所属仓库维护，是否提交由用户决定，只创建有约束的角色文件。安装或升级工作流后，从共同父目录用 `node .matt/runtime/docs.mjs --role frontend` 核对实际来源和正文。后续修改角色文档，成员拉取后即可用于新单。
 
 文档位置就绪后，首次安装且用户尚未表态时，主动问「要在前端仓 `<实际仓名>` 启用 Impeccable 设计能力吗？默认关闭。」同意时给下面的预览和应用命令都加上 `--impeccable on`，跳过时都加上 `--impeccable off`。升级时沿用已保存的选择，用户要求切换时才传入新值。用户选择 Midscene 验收时，在预览和应用命令中都加 `--e2e on --e2e-provider midscene`。
 
@@ -81,7 +81,7 @@ node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 node bin/matt-orca.mjs plan --workspace "$project" --json
 ```
 
-`plan` 只读。核对输出中 `config` 的 `projectId`、五个 bot 的名字和仓库映射。新项目采用默认值时可直接执行下方 `apply`。**自定义项目 ID 时，须在第一次 `matt-orca.mjs apply` 前确定。** 即使尚未创建 bot，首次 `apply` 也会把 `projectId` 保存到 `.matt/private/orca-install.json`，后续安装按这个 ID 校验项目身份。
+`plan` 只读。核对输出中 `config` 的 `projectId`、六个 bot 的名字和仓库映射。新项目采用默认值时可直接执行下方 `apply`。**自定义项目 ID 时，须在第一次 `matt-orca.mjs apply` 前确定。** 即使尚未创建 bot，首次 `apply` 也会把 `projectId` 保存到 `.matt/private/orca-install.json`，后续安装按这个 ID 校验项目身份。
 
 需要自定义时，将 `plan --json` 返回的 `config` 对象保存为消费父目录的 `.matt/orca.json`。文件已存在就编辑对应字段。以下示例展示其结构。
 
@@ -94,7 +94,8 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
     "frontend": "ticket-frontend",
     "backend": "ticket-backend",
     "quality": "ticket-quality",
-    "architect": "ticket-architect"
+    "architect": "ticket-architect",
+    "ux": "ticket-ux"
   },
   "repos": {
     "frontend": null,
@@ -138,7 +139,7 @@ node bin/matt-orca.mjs apply --workspace "$project"
 
 Backend 在开发阶段准备 `<specs>/<需求名>/delivery-sql/<文件名>.sql`。Matt 在主会话调用 `confirm_dev_sql`，优先使用 MCP 人工确认表单，Windows 客户端未提供表单时显示本机确认窗口。本人核对目标、内容及影响并明确同意后，Backend 用 `apply_dev_sql` 执行一次。拒绝或取消没有批准编号。脚本、位置或连接变化需要重新确认。回执保存在父目录私有目录内，中断可用同一编号查询结果。此确认约束工作流的 MCP 入口，本机文件和数据库账号由操作系统用户管理。
 
-Matt 保持真实的 `delivery.md` 与 `delivery-sql/` 同级，用相对链接记录脚本用途、SHA-256 和执行结果，随该需求 spec 一起提交。Quality 验证业务行为，各需求 SQL 供迭代结束时编制完整上线脚本参考，上线由运维平台执行。
+Matt 保持真实的 `delivery.md` 与 `delivery-sql/` 同级，用相对链接记录脚本用途、SHA-256 和执行结果，随该需求 spec 一起保留，是否提交由用户决定。Quality 验证业务行为，各需求 SQL 供迭代结束时编制完整上线脚本参考，上线由运维平台执行。
 
 ### 登记团队
 
@@ -166,7 +167,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 | 1 | 配置错误、文件冲突或 Orca 调用失败 |
 | 2 | `apply / doctor` 还有待创建、待登记、待同步、已暂停或共享约定缺失等事项 |
 
-`doctor.status` 为 `ready` 且二次预览的 `changes`、`conflicts`、`pending` 均为空时，可报告「五个 bot 已就绪」。有待处理项时说明具体角色和所需操作，完成后继续校验。在**发起安装的会话**汇报父目录、前后端仓库、`documents.agentDocs` 与 `documents.specs` 的实际路径、五个 bot 的名字和绑定状态，以及 `sessions` 中实际的 worktree 设置和模型来源。
+`doctor.status` 为 `ready` 且二次预览的 `changes`、`conflicts`、`pending` 均为空时，可报告「六个 bot 已就绪」。有待处理项时说明具体角色和所需操作，完成后继续校验。在**发起安装的会话**汇报父目录、前后端仓库、`documents.agentDocs` 与 `documents.specs` 的实际路径、六个 bot 的名字和绑定状态，以及 `sessions` 中实际的 worktree 设置和模型来源。
 
 从 `doctor --json` 的 `e2e` 和 `e2eProvider` 读取验收配置，单独汇报 E2E 状态。
 
@@ -178,15 +179,26 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 当前安装器同步角色说明、工作流和各角色需要的随包 Matt skills。外部连接器和事件自动化属于后续接入；已有 bot 的个人记忆、连接和默认模型由 Orca 维护。
 
-Matt 收到低风险单端小改时走轻量任务卡，完整功能单通过 `delegate-review` 发给架构师，收到草案后用同一入口请 Quality 设计用例。项目父目录 `.matt/private/review-requests/` 保存评审前的发送回执。各 bot 从自己 `skills/matt-orca/references/protocol.md` 的「评审前委派」读取发送、接单和交回规格的步骤。
+### 需求评审与本机 UX 预览
 
-需求包交 Matt 后可以在同一次规格评审只批准部分业务子任务。直接在前端或后端聊天提出本端修复时，该 bot 查询相同的任务记录，复用已有执行者及工作树，向原聊天回报。项目父目录的 `node .matt/runtime/tasks.mjs list` 可查看两个入口的记录。只有联调条件未满足的项仍可开发。工作树由 Orca 按仓库配置初始化；合回与清理根据试合并证据和用户授权执行。
+Matt 只协调。用 `delegate-review --to architect` 派架构师调查；架构师在当前规格修订记录是否需要 UX 及原因。Quality 通过 `--to quality` 设计同版用例。需要 UX 时，Matt 用 `--to ux` 派原型，正文限定实际 `documents.specs` 下的 `<需求ID>/ux/` 和要演示的场景。UX 返回可点击的 `index.html`、走查步骤与修订；使用相对本地资源和模拟数据，无需截图、后端服务、E2E 或 Impeccable。项目父目录 `.matt/private/review-requests/` 保留按角色、请求标识去重的发送回执。
+
+原型交回或改版后，Matt **直接在发起需求的本机 Orca 原会话**从自己的 bot home 执行：
+
+```text
+node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID>" --json
+```
+
+此处是需求目录 ID，不带派单修订后缀。入口由共享 `prototypeEntry(root, requirementId)` 校验，不接受自填 URL。预览只在本机运行：先核对 Matt 的 `self`、绑定 ID 和实际 home，通过 `agent-context` 核验本机命令参数，再由 Orca `tab create --worktree current --focus --environment local --json` 创建可见页面；取 `result.browserPageId`，用 `goto --page <ID> --url <本地 file: URL> --environment local --json` 导航。回执 URL 与入口一致，命令才退出 0 并返回 `status: opened`、`entry`、`url`、`request` 和 `browserPageId`。命令依据：Orca 源码 `df683a9f82b9` 的 `src/cli/browser/browser-tab.ts`、`browser-nav.ts` 与 `src/shared/browser/navigation/browser-url.ts`。若客户端不支持、入口无效、页面 ID 缺失或导航失败，退出 1，按具体错误在原会话核对；不调用系统浏览器、不启动对外服务、不上传，也不把失败或打开页面当审批。
+
+Matt 一起展示本版规格、用例和架构师的 UX 判定。**需要 UX 时，用户明确同意整版原型后才能开始任何实现**；局部同意、提出调整或未回复时留在评审，改版后重新展示。无需 UX 时沿用既有业务批准和分批派单；父目录 `node .matt/runtime/tasks.mjs list` 可查共同账本。评审无需 git commit，提交、合回及清理由用户单独授权。
 
 ## 4. 模型规则
 
 从消费父目录执行：
 
 ```powershell
+node .matt/runtime/sessions.mjs ux --host orca
 node .matt/runtime/sessions.mjs frontend --host orca
 node .matt/runtime/sessions.mjs frontend --host orca --model '@coding'
 node .matt/runtime/sessions.mjs spec --host orca --repo backend --model 'bot-default'
@@ -202,6 +214,7 @@ Orca 的 bot 消息接口没有模型覆盖参数，因此显式模型随任务�
 
 更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`，按第 3 节核对团队和 E2E 状态。已登记团队的配置文件升级可从普通终端进行，提出新 bot 卡片仍须主控会话。
 
+- 旧四角色配置只补 `architect` 和 `ux`，五角色配置只补 `ux`（默认名 `<projectId>-ux`）；保留现有自定义名字、仓库选择和绑定。普通终端可预览升级，Matt 提出缺失的创建卡片，UX 在自己的 home 登记后再验 `doctor`。
 - `.matt/private/orca-install.json` 保存 bot ID、实际 home、受管文件摘要和卡片状态；每个 bot home 的 `.matt-orca.json` 标识其项目与角色。
 - `SOUL.md` 只更新 `matt-orca` 标记段，段外内容与 `MEMORY.md` 保留。技能文件按上次安装摘要更新；本地修改冲突时整批文件同步停止。将项目偏好放在 SOUL 标记段之外；`plan --json` 的 `conflicts[].proposed` 给出新版内容，`scope: section` 表示仅替换标记段，`file` 表示完整文件。接受新版后重新预览。
 - 已停止管理的旧文件保留；清单不再把它们当作当前模板。安装器不会清理工作树、自动合并或删除 bot。
