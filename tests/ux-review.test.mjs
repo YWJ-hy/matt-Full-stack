@@ -67,6 +67,28 @@ test('既有免 UX 分批与轻量故障不需原型；完整需求不能漏填�
   assert.equal(existsSync(join(api, 'specs/query/ux')), false);
 });
 
+test('本地定稿可按场景派单，局部交互待确认时转入整版评审', () => {
+  const { api, approve, prepare } = workspace();
+  const id = '工单转派', spec = `specs/${id}`, key = `frontend/${id}/转派`;
+  const design = 'design/transfer-v4.md';
+  put(api, `${spec}/${design}`, 'S1 选择新负责人，保存后刷新仍显示新负责人。');
+  const basis = `S1 [交互稿 v4](${design})\n`;
+  put(api, `${spec}/shared.md`, basis + 'UX: none 用户指定按 v4 实施，S1 的操作和反馈均已定稿\n');
+  assert.equal(approve(key).ux, undefined);
+  assert.equal(existsSync(join(api, spec, 'ux')), false);
+
+  // 新增的 S2 有未决状态；进入评审后，原定稿和旧的免审理由都不能解锁它。
+  const next = `backend/${id}/清空`;
+  put(api, `${spec}/shared.md`, basis + 'S2 清空后按钮状态待确认\nUX: required v5\n');
+  assert.match(approve(next, 1), /尚未经用户确认/);
+  put(api, `${spec}/ux/index.html`, '<button>清空负责人</button>');
+  put(api, `${spec}/shared.md`, basis + 'UX: none 用户曾确认 v4\n');
+  assert.match(approve(next, 1), /不能按免审/);
+  put(api, `${spec}/shared.md`, basis + 'UX: required v5\n');
+  assert.equal(prepare(id).revision, 'v5');
+  assert.equal(get(api, `${spec}/${design}`), 'S1 选择新负责人，保存后刷新仍显示新负责人。');
+});
+
 test('原型入口和所有资源必须是实际规格内的文件', () => {
   const { api, prepare } = workspace();
   put(api, 'specs/demo/shared.md', 'UX: required r1');

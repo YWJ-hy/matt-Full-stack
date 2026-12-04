@@ -16,10 +16,16 @@ import { inspectImpeccable, impeccableVersion } from './impeccable.mjs';
 const statePath = '.matt/manifest.json';
 // Earlier manifests recorded seed paths only. Upgrade known stock copies, preserving project edits.
 const originalSpecSeeds = {
-  'templates/spec/backend.md': ['8f16d9a9e738be724ab9ebfe046bf9b534bb95a3c2000d2b9bd3b049b47bac64', '560baba294b889f1e292b3fe172c9f2f9e6e7effef00660370e4391f8de61527', '5395573706320889e6246b0f5ae44458c8b808f3a373b645b0b828e0236064f9'],
+  'templates/spec/api.md': ['22d2b0c413bdeb1bf43c889a33dc0d1e65f8445dab7a49e007b5c25f4b022281'],
+  'templates/spec/backend.md': [
+    'd9e40bba2f923c5c2abbf2512f61da87e7e2c45b5ddda2ff2ae9d222ad13e630',
+    '8f16d9a9e738be724ab9ebfe046bf9b534bb95a3c2000d2b9bd3b049b47bac64', '560baba294b889f1e292b3fe172c9f2f9e6e7effef00660370e4391f8de61527', '5395573706320889e6246b0f5ae44458c8b808f3a373b645b0b828e0236064f9'],
   'templates/spec/delivery.md': ['6de476c95c8531641524663fabb8fd99fe5f6363a3a7afe70eda1e483a5b4983', '32d46fdad25d5d25f08dc74a999268c6cc273a567874469c833bfc28390f106c', '704e557d3fb630ef01ae1fb217b4aa2d7d504e3797831a4a99e9f271c9f425c4'],
-  'templates/spec/frontend.md': ['8691fb3d5077cc2f1be536994767ebab539435436395d01eb8196473ee7f46c3', '6a6f9ba7e659cfe69410f3bdf25740dc5edb48098b9c6695853291931190cc47', '046a04bd2a7a8b8a74ea49c8c0c0d3ce8fc977e3e4d3087690c1d6a490d4bbcb'],
+  'templates/spec/frontend.md': [
+    'f0dd81ea711530c2355859ab4c2fc2d12442eb02cf2ac739355b7e3d27586f21',
+    '8691fb3d5077cc2f1be536994767ebab539435436395d01eb8196473ee7f46c3', '6a6f9ba7e659cfe69410f3bdf25740dc5edb48098b9c6695853291931190cc47', '046a04bd2a7a8b8a74ea49c8c0c0d3ce8fc977e3e4d3087690c1d6a490d4bbcb'],
   'templates/spec/shared.md': [
+    'bf494ec2c421bd3175e299254ba256a4a1c8898b0ab27abd924712871accdb16',
     '14d8009d6b1c2614a5cfe5e81e6a757c2dc9031e69ba6e4bfb685f450837bc27',
     'b3fa19e0a822d38057f2316576a5a89fcb69e3b572186e8e9c49fc352a739924',
     '8b5b4358d9f417034ba28b3b016de5d5bceb8f4110db67489dfec9d3f0924b22',

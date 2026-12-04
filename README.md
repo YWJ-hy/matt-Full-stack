@@ -32,7 +32,7 @@
 
 低风险单端小改由 Matt 或责任端用一张任务卡派发。Orca 的前后端 bot 各自在本 bot 内派独立只读 subagent 审查本仓固定版本，Matt 派单、直接接单和只审查请求都按目标仓路由。轻量单可由一位 reviewer 分别给出规范和需求结论。
 
-完整功能单交给 Matt。Orca 需求架构师核对现行代码与旧规则，在 `spec/<需求>/` 按可验收的业务结果准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。Matt 集中确认业务预期和任务范围。跨端任务由后端先写 `api.md`，前后端使用同版定义并行开发。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
+完整功能单交给 Matt，由 Matt 派架构师分析。需求包已有接口、表或交互设计时，按[已有设计的接收规则](templates/matt-full-stack/references/tasks.md#接收已有设计)沿用定稿，集中确认缺项和业务冲突。架构师核对现行代码与旧规则，在 `spec/<需求>/` 按可验收的业务结果准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。Matt 集中确认业务预期和任务范围。跨端任务由后端通过 `api.md` 交接契约和修订，前后端使用同版定义并行开发。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
 
 Matt 默认按一项需求处理。不同业务结果值得分批交付时才列子任务；只有一个结果但需要先验证技术风险时，在同一任务下列阶段。你可以只批准其中几项。也可以直接在前端或后端 bot 提问、排查、授权局部修复，进展回到发起的会话。两个入口共用派单记录，可在消费父目录运行 `node .matt/runtime/tasks.mjs list` 查看。
 
