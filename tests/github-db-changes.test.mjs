@@ -1,9 +1,47 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import test from 'node:test';
+import { run as runRegistry } from '../skills/github-db-changes/scripts/check.mjs';
+import { put, repo, temp } from './helpers.mjs';
 
 const script = fileURLToPath(new URL('../skills/github-db-changes/scripts/check.mjs', import.meta.url));
+
+test('repo switch controls reads and writes and binds them to the configured issue', () => {
+  const project = repo(temp('team-registry-'), 'api', false);
+  put(project, 'src/feature.txt', 'fixture');
+  const cwd = join(project, 'src');
+  const file = '.github/db-changes.json';
+  const issueUrl = 'https://github.com/acme/shared/issues/17';
+  const calls = [];
+  let state = 'open';
+  const gh = args => {
+    calls.push(args);
+    if (args[0] === 'issue') return issueUrl + '#issuecomment-99';
+    if (args.includes('--paginate')) return '[[]]';
+    return JSON.stringify({ state, html_url: issueUrl });
+  };
+  const scan = () => runRegistry('github', [cwd, 'scan', 'public.orders'], gh);
+  const post = () => runRegistry('github', [cwd, 'comment', 'claim.md'], gh);
+  assert.equal(scan().status, 'disabled');
+  put(project, file, { enabled: false, issueUrl });
+  assert.equal(post().status, 'disabled');
+  for (const invalid of ['{', { enabled: 'true', issueUrl }, { enabled: true }, { enabled: true, issueUrl: 'https://github.com/acme/shared' }]) {
+    put(project, file, invalid);
+    assert.throws(scan, /db-changes\.json/);
+  }
+  assert.deepEqual(calls, []);
+  put(project, file, { enabled: true, issueUrl });
+  assert.equal(scan().status, 'clear');
+  assert.equal(post().commentUrl, issueUrl + '#issuecomment-99');
+  assert.deepEqual(calls[0], ['api', '--hostname', 'github.com', 'repos/acme/shared/issues/17']);
+  assert.deepEqual(calls[1].slice(-3), ['--paginate', '--slurp', 'repos/acme/shared/issues/17/comments?per_page=100']);
+  assert.deepEqual(calls.at(-1), ['issue', 'comment', issueUrl, '--body-file', 'claim.md']);
+  state = 'closed';
+  assert.throws(post, /开放的登记 Issue/);
+  assert.equal(calls.at(-1)[0], 'api');
+});
 
 function comment(id, author, record) {
   return { id, user: { id: author, login: `dev${author}` }, html_url: `https://example.com/#issuecomment-${id}`,

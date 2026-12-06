@@ -137,7 +137,7 @@ node bin/matt-orca.mjs apply --workspace "$project"
 
 需要 Backend 执行开发 SQL 时，在私有配置填入 `developmentWriteConnectionString` 后运行上述安装步骤，并新开 Matt 和 Backend 聊天。旧配置可继续只读使用。写连接必须指向已确认的开发库，包含明确的账号、主机和库名，可指定端口和 `sslmode`。项目确认复用已有连接时可以填入同一 URL。保持真实密码只在本机私有配置内。
 
-Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。团队跨仓开发时，在各仓的开发约定里写入同一开发库的 GitHub 登记 Issue 完整 URL。Matt 和 Backend 的 bot home 随安装取得 `github-db-changes`，其他成员可以单独安装该 skill。
+Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。跨仓启用 GitHub 登记时，在绑定的后端仓根目录创建 `.github/db-changes.json`，填写 `{"enabled":true,"issueUrl":"https://github.com/OWNER/REPO/issues/42"}` 并替换实际地址。文件缺失或 `enabled: false` 时团队登记关闭。`doctor --json` 的 `database.githubRegistry` 显示生效路径与设置。Matt 和 Backend 的 bot home 随安装取得 `github-db-changes`，其他成员可以单独安装该 skill。
 
 Backend 将 SQL 存在 `<specs>/<需求名>/delivery-sql/<文件名>.sql`。Matt 用同一申报范围调用 `confirm_dev_sql`，向用户展示目标、脚本全文、摘要和影响。字段可写 `public.orders.status`，整表可写 `public.orders`。省略 `objects` 时按 `*` 与本机其他活动登记核对范围。登记、审批和回执都由本机文件处理。
 

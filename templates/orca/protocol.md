@@ -48,7 +48,7 @@ Matt 只协调：同一次评审展示同版规格、Quality 用例、UX 判定�
 
 ### 开发库 SQL
 
-团队为同一个共享开发库约定同一个 GitHub Issue。使用 Matt 的 Backend 和只安装 `github-db-changes` 的同事都在该 Issue 追加评论。团队登记暂时无法核实时，暂停这次写库，继续独立开发。bot 缺少 skill 时，请已接入的成员代为登记及复核。登记格式、顺序和双人示例见该 skill 的 `SKILL.md`。
+每次开始改库、发起审批、执行或结束登记前，按 `github-db-changes` 的 `config` 命令读取 `project.json` 中 `repos.backend.checkout` 对应仓库的 `.github/db-changes.json`。文件缺失或 `enabled: false` 时跳过下文所有 GitHub 步骤，按本机登记、人工确认与 MCP 执行流程办理。`enabled: true` 时，Matt、Backend 与独立成员都在配置的 `issueUrl` 上登记和复查。启用后的地址或队列无法核实时，暂停本次写库。登记格式和双人示例见该 skill 的 `SKILL.md`。
 
 Backend 在本机 `impact` 和 GitHub `summary` 中写明目标定义与业务理由。重复建同一张表时，先对照已交付的设计或迁移记录，由一个任务建表，其余任务复用或补差异。复查同一字段时，既看前序任务也看后面排队的任务。若长度、类型或约束要求不同，两位负责人在 Issue 说明最终定义和执行人，Matt 按议定版本发起确认。
 

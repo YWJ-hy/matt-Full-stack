@@ -3,6 +3,7 @@ import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { source, version } from '../release.mjs';
+import { readRegistryConfig } from '../../skills/github-db-changes/scripts/config.mjs';
 import { skillSources } from '../matt-skills.mjs';
 import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { documentLocations } from '../../templates/runtime/docs.mjs';
@@ -134,7 +135,7 @@ function desiredFiles(root, config, role, repos, documents) {
     'skills/matt-orca/project.json': encode({ version: 1, role, projectId: config.projectId, workspaceRoot: root, installer: join(source, 'bin/matt-orca.mjs'), bots: config.bots, repos, documents }),
   };
   if (['matt', 'backend'].includes(role)) {
-    for (const resource of ['SKILL.md', 'scripts/check.mjs', 'scripts/scopes.mjs']) {
+    for (const resource of ['SKILL.md', 'scripts/check.mjs', 'scripts/config.mjs', 'scripts/scopes.mjs']) {
       const path = `skills/github-db-changes/${resource}`;
       files[path] = read(source, path);
     }
@@ -228,6 +229,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
     if (bot.paused) pending.push({ kind: 'paused', role, detail: `${name} 在 Orca 中已暂停` });
   }
   const database = planDatabase(root, bots, state, client, changes, conflicts, pending);
+  database.githubRegistry = readRegistryConfig(repos.backend.checkout);
   return { root, config, database, state, documents, e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: savedFrontendDesign(workflow.frontendDesign), impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config) };
 }
 

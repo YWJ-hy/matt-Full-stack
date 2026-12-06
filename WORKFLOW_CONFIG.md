@@ -4,6 +4,7 @@
 
 | 我想查或修改什么 | 从哪里开始 |
 |---|---|
+| 开关团队 GitHub 改库登记、设置登记 Issue | [Orca 团队与数据库](#orca-团队与数据库) · 业务后端仓根目录 `.github/db-changes.json` |
 | 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
 | 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
 | 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
@@ -114,6 +115,8 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 | 同文件 `repos.frontend`、`repos.backend` | 默认为 `null`，按 `workspace.json` 的仓路径发现。本机若有多个 Orca 项目指向同一仓，用 `orca repo list --json` 核实后填 `id:<项目ID>`。 |
 | 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
 | 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。bot 的默认模型、个人记忆与连接由 Orca 管理。 |
+
+**团队 GitHub 改库登记。** 在绑定的后端仓根目录创建 `.github/db-changes.json`，填写 `{"enabled":true,"issueUrl":"https://github.com/OWNER/REPO/issues/42"}` 并替换为正式登记 Issue。文件缺失或 `enabled: false` 时关闭。配置随业务仓共享，下次读取生效，`doctor --json` 的 `database.githubRegistry` 显示生效路径与开关。
 
 **可选 PostgreSQL。** 首次 Orca `apply` 在父目录创建 `.matt/private/database.json`，`version` 为 `1`，以下三项初始都是空字符串。连接 URL 仅在本机填写。
 

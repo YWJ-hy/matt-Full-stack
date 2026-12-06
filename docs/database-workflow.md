@@ -4,9 +4,24 @@
 
 ## 1. 首次接入
 
-- **团队共用一个开发库**时，负责人在 GitHub 建立一个长期开放的 Issue，在描述里写明开发库别名，把完整链接记入各业务仓的开发约定。即使前后端或多个服务分属不同仓库，只要改的是同一个库，就在同一个 Issue 追加评论。
+- **团队共用一个开发库**时，负责人在 GitHub 建立一个长期开放的 Issue，在描述里写明开发库别名。共用该库的各业务仓把相同的完整 Issue 链接写入下面的团队配置。
 - **使用 Matt 和 Backend** 时，在前后端共同父目录的 `.matt/private/database.json` 配置 `developmentWriteConnectionString`，指向已确认的开发库。按安装指南同步 `matt_db_schema` 绑定并新开两个 bot 的会话。需要调查现有表结构时，配置只读 `connectionString`，用 `list_tables` 和 `describe_table` 查表。登记和审批可在数据库离线时完成。[PostgreSQL 配置与权限](../ORCA_SETUP.md#postgresql-查表和开发库变更)
 - **只使用 GitHub 登记的同事**可以单独安装 `github-db-changes`，通过已授权的 GitHub 连接器或已登录的 `gh` 读取和追加评论。轮到自己的任务后，沿用所在项目的审批和执行方式。[独立 skill 安装入口](../README.md) · [登记格式与示例](../skills/github-db-changes/SKILL.md)
+
+### 团队 GitHub 登记开关与 Issue 地址
+
+在**业务后端 Git 仓库根目录**创建 `.github/db-changes.json`，填入本开发库的正式 Issue 完整地址，并随业务仓提交。Orca 从绑定的后端仓读取，独立 skill 从本次指定的业务仓读取。下面用示例地址演示开启方式。
+
+```json
+{
+  "enabled": true,
+  "issueUrl": "https://github.com/OWNER/REPO/issues/42"
+}
+```
+
+把 `enabled` 改为 `false` 即可关闭团队登记，地址可以保留。文件缺失时也按关闭处理，Matt 继续走本机任务登记、用户确认和 MCP 执行。启用时地址必须指向具体的开放 Issue。已有项目升级时，把此前写在开发约定里的地址迁入 `issueUrl`，并设置 `enabled: true`。切换地址或关闭前先处理原 Issue 中的活动登记。
+
+成员同步文件后，下一次登记或复查会读取新值。独立 skill 可用 `node "<skill>/scripts/check.mjs" config "<业务后端仓路径>"` 离线查看生效文件和地址。Orca 的 `doctor --json` 在 `database.githubRegistry` 显示同一配置。[配置样例](../examples/backend/.github/db-changes.json)
 
 ## 2. 写 SQL 前，登记任务和改动范围
 

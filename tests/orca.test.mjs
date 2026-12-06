@@ -564,6 +564,12 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
   const check = doctor(f.options());
   assert.equal(check.status, 'ready');
   assert.ok(!JSON.stringify(check).includes('secret'));
+  const githubFile = '.github/db-changes.json';
+  assert.equal(check.database.githubRegistry.enabled, false);
+  put(f.backend, githubFile, { enabled: true, issueUrl: 'https://github.com/example/shared/issues/42' });
+  assert.deepEqual(doctor(f.options()).database.githubRegistry, {
+    enabled: true, issueUrl: 'https://github.com/example/shared/issues/42', path: join(f.backend, githubFile),
+  });
   assert.ok(!get(f.root, statePath).includes('secret'));
   assert.deepEqual(apply(f.options()).applied, []);
   toolsByBot.set(f.config.bots.matt, { name: 'matt_db_schema', detail: 'user-configured', remote: false });
