@@ -1,5 +1,9 @@
 # 验证记录 · matt-Full-stack
 
+## 每个改库任务一条 GitHub Issue
+
+同一 GitHub 账号在测试库别名 `workflow-e2e-20261206` 登记两个任务，对同一虚构字段分别提出 `varchar(64)` 和 `varchar(128)`。后单返回 `waiting` 并关联前单，先登记者复查时能看到排在后面的不同目标。前单以 `withdrawn` 关闭后，后单复查返回 `first`，随后也以 `withdrawn` 关闭。测试只操作 GitHub 登记。[任务一](https://github.com/YWJ-hy/matt-Full-stack/issues/4) · [任务二](https://github.com/YWJ-hy/matt-Full-stack/issues/5)
+
 ## 1.28.0 多任务开发库并发协调
 
 `npm test` 通过 68 项测试。真实 GitHub 测试用同一账号代表两个任务登记同一虚构字段。每次按每页一条重新读取，验证先登记者可执行、后登记者等待，释放后轮到第二个任务。测试 Issue 已关闭，保留了两次登记、两次释放和结果。[GitHub 测试记录](https://github.com/YWJ-hy/matt-Full-stack/issues/3)

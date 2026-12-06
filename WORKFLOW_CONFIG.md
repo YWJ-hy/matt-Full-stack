@@ -4,7 +4,7 @@
 
 | 我想查或修改什么 | 从哪里开始 |
 |---|---|
-| 开关团队 GitHub 改库登记、设置登记 Issue | [Orca 团队与数据库](#orca-团队与数据库) · 业务后端仓根目录 `.github/db-changes.json` |
+| 开关团队 GitHub 改库登记、设置登记仓库 | [Orca 团队与数据库](#orca-团队与数据库) · 业务后端仓根目录 `.github/db-changes.json` |
 | 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
 | 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
 | 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
@@ -116,7 +116,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 | 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
 | 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。bot 的默认模型、个人记忆与连接由 Orca 管理。 |
 
-**团队 GitHub 改库登记。** 在绑定的后端仓根目录创建 `.github/db-changes.json`，填写 `{"enabled":true,"issueUrl":"https://github.com/OWNER/REPO/issues/42"}` 并替换为正式登记 Issue。文件缺失或 `enabled: false` 时关闭。配置随业务仓共享，下次读取生效，`doctor --json` 的 `database.githubRegistry` 显示生效路径与开关。
+**团队 GitHub 改库登记。** 在绑定的后端仓根目录创建 `.github/db-changes.json`，填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}` 并替换为团队登记仓库地址。每个改库任务一条 `db-change` Issue。共用该库的成员使用同一 `database` 别名（默认 `development`）。旧 `issueUrl` 配置先清点旧登记再迁移。文件缺失或 `enabled: false` 时关闭。配置随业务仓共享，下次读取生效，`doctor --json` 的 `database.githubRegistry` 显示生效路径与开关。
 
 **可选 PostgreSQL。** 首次 Orca `apply` 在父目录创建 `.matt/private/database.json`，`version` 为 `1`，以下三项初始都是空字符串。连接 URL 仅在本机填写。
 
@@ -161,7 +161,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 | 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。`tasks.md` 讲拆单，`issues.md` 讲工单，`dispatch.md` 讲派发，`claims.md` 讲认领，`review.md` 讲审查，`worktrees.md` 讲合回，`acceptance.md` 讲验收，`ux.md` 讲需求级原型和整版确认，`frontend-design.md` 讲前端可选设计工具。 |
 | Orca 内置角色、协作协议及随包技能 | bot home 的 `SOUL.md` 中 `matt-orca` 标记段、`skills/matt-orca/{SKILL.md,role.md,references/protocol.md}`、`skills/<技能名>/` | `templates/orca/team.json` 定义角色和技能分配，`templates/orca/roles/` 定义职责，`templates/orca/protocol.md` 定义交接；随包技能来自 `vendor/mattpocock/`。团队长期附加规则写在 `<agentDocs>/roles/`。 |
 | 派单、返修、设计答复及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | 在父目录运行 `node .matt/runtime/tasks.mjs list`、`summary` 或 `history <需求ID>`。这些状态仅供本机各会话共用；团队通过 Git 共享规格和交付结论。 |
-| 个人多任务改库登记 | `.matt/private/db-changes/<任务ID>.json` | 同一父工作区跨会话共享，保留在本机。子包或特殊任务名使用文件名摘要。`list_dev_changes` 可按原任务名查看。跨工作区通过同一 GitHub Issue 核对登记顺序和结束记录。 |
+| 个人多任务改库登记 | `.matt/private/db-changes/<任务ID>.json` | 同一父工作区跨会话共享，保留在本机。子包或特殊任务名使用文件名摘要。`list_dev_changes` 可按原任务名查看。跨工作区在同一 GitHub 仓库按库别名跨任务 Issue 核对顺序和交付结果。 |
 | 委派记录、数据库确认、设计扫描证据 | `.matt/private/review-requests/`、`.matt/private/development-sql/`、`.matt/reports/design-*/` | 依次存储 Orca 评审前委派回执、开发 SQL 确认与执行回执、前端审查扫描证据。 |
 | 安装版本、升级冲突及本机绑定 | `.matt/manifest.json`、`.matt/private/orca-install.json` | 前者记录工具版本和受管文件摘要；后者记录本机 bot ID、实际 home、受管文件与卡片状态。通用 `update` 和 Orca `plan` 可预览差异。 |
 | 受管文件、忽略规则与锁 | `.matt/runtime/`、父层 `AGENTS.md` 和 `.gitignore` 的标记段；`.matt/install.lock`、`.matt/private/orca-install.lock`、`.matt/private/tasks.lock` | 工具包 `src/release.mjs` 定义安装清单，`templates/runtime/`、`templates/instructions.md`、`templates/ignores.txt` 提供对应内容。锁由运行时维护。父层忽略规则另覆盖运行依赖、`midscene_run/` 及生成的节点清单。 |

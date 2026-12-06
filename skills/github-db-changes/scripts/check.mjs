@@ -3,7 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
 import { readRegistryConfig, repositoryRoot } from './config.mjs';
+import { checkIssues, githubIssues, taskIssues } from './issues.mjs';
 import { checkEntity, checkObjects, sameChangeScope, tableScope } from './scopes.mjs';
+
+// Offline reader for exported DB-CHANGE/1 comments when moving off a shared issue.
 
 const validId = value => Number.isSafeInteger(value) && value > 0;
 const hasText = value => typeof value === 'string' && value.trim().length > 0;
@@ -69,29 +72,19 @@ function check(claims, command, args) {
   return { status: conflicts.length ? 'waiting' : 'first', claim: self, conflicts, queuedBehind, ...review };
 }
 
-const gh = args => execFileSync('gh', args, { encoding: 'utf8', windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
+const gh = (args, input) => execFileSync('gh', args, { input, encoding: 'utf8', windowsHide: true, maxBuffer: 32 * 1024 * 1024 });
 
 export function run(command, args, callGh = gh) {
-  if (command === 'config' || command === 'github') {
-    if ((command === 'config' && args.length > 1) || (command === 'github' && args.length < 2)) {
-      throw new Error('用法：config [业务仓路径] 或 github <业务仓路径> <scan|scan-create|status|comment> <参数...>');
+  if (['config', 'github', 'snapshot'].includes(command)) {
+    if (command === 'config' ? args.length > 1 : args.length < 2) {
+      throw new Error('用法：config [业务仓路径]、github <业务仓路径> <scan|scan-create|register|revise|status|finish> ... 或 snapshot <业务仓路径> <scan|scan-create|status> ...');
     }
     const config = readRegistryConfig(repositoryRoot(args[0]));
     if (command === 'config') return config;
     if (!config.enabled) return { status: 'disabled', ...config };
-    const endpoint = 'repos' + new URL(config.issueUrl).pathname;
-    const api = (...options) => JSON.parse(callGh(['api', '--hostname', 'github.com', ...options]));
-    const issue = api(endpoint);
-    if (issue.state !== 'open' || issue.pull_request || issue.html_url?.toLowerCase() !== config.issueUrl.toLowerCase()) {
-      throw new Error(`请核对已开放的登记 Issue：${config.issueUrl}`);
-    }
-    if (args[1] === 'comment') {
-      if (args.length !== 3) throw new Error('用法：github <业务仓路径> comment <评论文件>');
-      const commentUrl = callGh(['issue', 'comment', config.issueUrl, '--body-file', args[2]]).trim();
-      return { status: 'posted', issueUrl: config.issueUrl, commentUrl };
-    }
-    const pages = api('--paginate', '--slurp', endpoint + '/comments?per_page=100');
-    return { issueUrl: config.issueUrl, ...check(readClaims(pages), args[1], args.slice(2)) };
+    const result = command === 'github' ? githubIssues(config, args[1], args.slice(2), callGh) :
+      checkIssues(taskIssues(JSON.parse(readFileSync(0, 'utf8')), config), args[1], args.slice(2));
+    return { repositoryUrl: config.repositoryUrl, database: config.database, ...result };
   }
   return check(readClaims(JSON.parse(readFileSync(0, 'utf8'))), command, args);
 }
@@ -101,7 +94,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const [command, ...args] = process.argv.slice(2);
     const result = run(command, args);
     console.log(JSON.stringify(result, null, 2));
-    if (['overlap', 'waiting', 'released'].includes(result.status)) process.exitCode = 2;
+    if (['overlap', 'waiting', 'released', 'duplicate'].includes(result.status)) process.exitCode = 2;
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;

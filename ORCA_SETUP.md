@@ -137,13 +137,13 @@ node bin/matt-orca.mjs apply --workspace "$project"
 
 需要 Backend 执行开发 SQL 时，在私有配置填入 `developmentWriteConnectionString` 后运行上述安装步骤，并新开 Matt 和 Backend 聊天。旧配置可继续只读使用。写连接必须指向已确认的开发库，包含明确的账号、主机和库名，可指定端口和 `sslmode`。项目确认复用已有连接时可以填入同一 URL。保持真实密码只在本机私有配置内。
 
-Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。跨仓启用 GitHub 登记时，在绑定的后端仓根目录创建 `.github/db-changes.json`，填写 `{"enabled":true,"issueUrl":"https://github.com/OWNER/REPO/issues/42"}` 并替换实际地址。文件缺失或 `enabled: false` 时团队登记关闭。`doctor --json` 的 `database.githubRegistry` 显示生效路径与设置。Matt 和 Backend 的 bot home 随安装取得 `github-db-changes`，其他成员可以单独安装该 skill。
+Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。跨仓启用 GitHub 登记时，在绑定的后端仓根目录创建 `.github/db-changes.json`，填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}` 并替换实际仓库地址。共用开发库的项目使用同一仓库与 `database` 别名（默认 `development`）。文件缺失或 `enabled: false` 时团队登记关闭。`doctor --json` 的 `database.githubRegistry` 显示生效路径与设置。Matt 和 Backend 的 bot home 随安装取得 `github-db-changes`，其他成员可以单独安装该 skill。
 
 Backend 将 SQL 存在 `<specs>/<需求名>/delivery-sql/<文件名>.sql`。Matt 用同一申报范围调用 `confirm_dev_sql`，向用户展示目标、脚本全文、摘要和影响。字段可写 `public.orders.status`，整表可写 `public.orders`。省略 `objects` 时按 `*` 与本机其他活动登记核对范围。登记、审批和回执都由本机文件处理。
 
-团队启用 GitHub 登记时，Matt 在审批前、Backend 在执行前用 skill 检查同一条 Issue 评论是否轮到本任务。发现重叠时先联系前序任务负责人，确定复用、修改或等待。轮到本任务且用户批准后，Backend 用 `apply_dev_sql` 将已批准的 SQL 原文发往开发库，所需数据库权限由这份 SQL 决定。跨机器的协调依赖每位成员在同一 Issue 登记和复查。
+团队启用 GitHub 登记时，Matt 在审批前、Backend 在执行前用 skill 按本任务 Issue 编号检查同库的 `db-change` 任务是否重叠，建表时同时检查已关单的表级记录。发现重叠时先联系前序任务负责人，确定复用、修改或等待。轮到本任务且用户批准后，Backend 用 `apply_dev_sql` 将已批准的 SQL 原文发往开发库，所需数据库权限由这份 SQL 决定。原登记人核实交付后写回结果并关闭本任务 Issue。
 
-脚本、位置、目标连接或登记变化后重新确认。用原批准编号读取本机执行回执，`list_dev_changes` 查看登记状态。放弃、复用或人工核实中断结果后，通过 `finish_dev_change(task,id,result,evidence)` 结束本机登记，同时更新对应的团队评论。旧版已完成的回执仍可读取，尚未执行的旧批准按当前登记重新确认。升级后重启项目的 Matt 和 Backend 会话以加载新版工具和协议。
+脚本、位置、目标连接或登记变化后重新确认。用原批准编号读取本机执行回执，`list_dev_changes` 查看登记状态。放弃、复用或人工核实中断结果后，通过 `finish_dev_change(task,id,result,evidence)` 结束本机登记，同时核实并结束对应的团队任务 Issue。旧版已完成的回执仍可读取，尚未执行的旧批准按当前登记重新确认。升级后重启项目的 Matt 和 Backend 会话以加载新版工具和协议。
 
 Matt 保持真实的 `delivery.md` 与 `delivery-sql/` 同级，用相对链接记录脚本用途、SHA-256 和执行结果，随该需求 spec 一起保留，是否提交由用户决定。Quality 验证业务行为，各需求 SQL 供迭代结束时编制完整上线脚本参考，上线由运维平台执行。
 

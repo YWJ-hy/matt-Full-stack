@@ -559,16 +559,22 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
   // Exercise the role lifecycle offline, using a fixture in place of the dependency probe.
   put(f.root, runtime + '/server.mjs', '');
   put(f.root, runtime + '/node_modules/.matt-lock', digest(get(f.root, runtime + '/package-lock.json')));
-  installAll(f);
+  const databaseHomes = installAll(f);
   assert.deepEqual([...toolsByBot.keys()].sort(), [f.config.bots.backend, f.config.bots.matt]);
   const check = doctor(f.options());
   assert.equal(check.status, 'ready');
   assert.ok(!JSON.stringify(check).includes('secret'));
   const githubFile = '.github/db-changes.json';
   assert.equal(check.database.githubRegistry.enabled, false);
-  put(f.backend, githubFile, { enabled: true, issueUrl: 'https://github.com/example/shared/issues/42' });
+  put(f.backend, githubFile, { enabled: true, repositoryUrl: 'https://github.com/example/shared' });
+  for (const role of ['matt', 'backend']) {
+    const skill = join(databaseHomes[role], 'skills/github-db-changes');
+    assert.ok(existsSync(join(skill, 'references/connector.md')));
+    const installed = JSON.parse(run(f.root, process.execPath, [join(skill, 'scripts/check.mjs'), 'config', f.backend]));
+    assert.deepEqual(installed, doctor(f.options()).database.githubRegistry);
+  }
   assert.deepEqual(doctor(f.options()).database.githubRegistry, {
-    enabled: true, issueUrl: 'https://github.com/example/shared/issues/42', path: join(f.backend, githubFile),
+    enabled: true, repositoryUrl: 'https://github.com/example/shared', database: 'development', path: join(f.backend, githubFile),
   });
   assert.ok(!get(f.root, statePath).includes('secret'));
   assert.deepEqual(apply(f.options()).applied, []);

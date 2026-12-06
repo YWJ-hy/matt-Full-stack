@@ -135,7 +135,7 @@ function desiredFiles(root, config, role, repos, documents) {
     'skills/matt-orca/project.json': encode({ version: 1, role, projectId: config.projectId, workspaceRoot: root, installer: join(source, 'bin/matt-orca.mjs'), bots: config.bots, repos, documents }),
   };
   if (['matt', 'backend'].includes(role)) {
-    for (const resource of ['SKILL.md', 'scripts/check.mjs', 'scripts/config.mjs', 'scripts/scopes.mjs']) {
+    for (const resource of ['SKILL.md', 'references/connector.md', 'scripts/check.mjs', 'scripts/config.mjs', 'scripts/issues.mjs', 'scripts/scopes.mjs']) {
       const path = `skills/github-db-changes/${resource}`;
       files[path] = read(source, path);
     }

@@ -8,41 +8,161 @@ import { put, repo, temp } from './helpers.mjs';
 
 const script = fileURLToPath(new URL('../skills/github-db-changes/scripts/check.mjs', import.meta.url));
 
-test('repo switch controls reads and writes and binds them to the configured issue', () => {
-  const project = repo(temp('team-registry-'), 'api', false);
-  put(project, 'src/feature.txt', 'fixture');
-  const cwd = join(project, 'src');
-  const file = '.github/db-changes.json';
-  const issueUrl = 'https://github.com/acme/shared/issues/17';
-  const calls = [];
-  let state = 'open';
-  const gh = args => {
-    calls.push(args);
-    if (args[0] === 'issue') return issueUrl + '#issuecomment-99';
-    if (args.includes('--paginate')) return '[[]]';
-    return JSON.stringify({ state, html_url: issueUrl });
+const repositoryUrl = 'https://github.com/acme/shared';
+const configPath = '.github/db-changes.json';
+
+function registryFixture() {
+  const project = repo(temp('task-issues-'), 'api', false);
+  const fixture = { calls: [], issues: [], comments: [], labels: [], user: 1 };
+  put(project, configPath, { enabled: true, repositoryUrl });
+  const endpoint = 'repos/acme/shared';
+  const gh = (args, input) => {
+    assert.deepEqual(args.slice(0, 3), ['api', '--hostname', 'github.com']);
+    const [option, method, path] = args.slice(3);
+    fixture.calls.push({ args, input });
+    if (option === 'user') return JSON.stringify({ id: fixture.user });
+    if (option.startsWith(endpoint + '/issues/')) return JSON.stringify(fixture.issues.find(issue => option === `${endpoint}/issues/${issue.number}`));
+    if (option === '--paginate' && method === '--slurp') {
+      if (path === endpoint + '/issues?labels=db-change&state=all&sort=created&direction=asc&per_page=100') {
+        const rows = fixture.issues.filter(issue => issue.labels.some(item => item.name === 'db-change'));
+        if (rows.length && fixture.hideReads > 0) { fixture.hideReads--; return '[[]]'; }
+        return JSON.stringify(rows.length ? rows.map(issue => [issue]) : [[]]);
+      }
+      if (path === endpoint + '/labels?per_page=100') return JSON.stringify([fixture.labels]);
+      if (/\/issues\/\d+\/comments\?per_page=100$/.test(path)) return JSON.stringify([fixture.comments.filter(c => path === c.path + '?per_page=100')]);
+    }
+    if (option === '--method') {
+      const data = JSON.parse(input);
+      if (method === 'POST' && path === endpoint + '/labels') {
+        fixture.labels.push(data);
+        return JSON.stringify(data);
+      }
+      if (method === 'POST' && path === endpoint + '/issues') {
+        const number = 10 + fixture.issues.length;
+        const issue = { ...data, number, user: { id: fixture.user, login: `dev${fixture.user}` }, html_url: `${repositoryUrl}/issues/${number}`, state: 'open', labels: data.labels.map(name => ({ name })) };
+        fixture.issues.push(issue);
+        return JSON.stringify(issue);
+      }
+      if (method === 'PATCH' && path.startsWith(endpoint + '/issues/')) {
+        return JSON.stringify(Object.assign(fixture.issues.find(row => String(row.number) === path.split('/').at(-1)), data));
+      }
+      if (method === 'POST' && path.endsWith('/comments')) {
+        const comment = { ...data, user: { id: fixture.user }, path };
+        fixture.comments.push(comment);
+        return JSON.stringify(comment);
+      }
+    }
+    throw new Error(`unexpected gh call ${args.join(' ')}`);
   };
-  const scan = () => runRegistry('github', [cwd, 'scan', 'public.orders'], gh);
-  const post = () => runRegistry('github', [cwd, 'comment', 'claim.md'], gh);
-  assert.equal(scan().status, 'disabled');
-  put(project, file, { enabled: false, issueUrl });
-  assert.equal(post().status, 'disabled');
-  for (const invalid of ['{', { enabled: 'true', issueUrl }, { enabled: true }, { enabled: true, issueUrl: 'https://github.com/acme/shared' }]) {
-    put(project, file, invalid);
-    assert.throws(scan, /db-changes\.json/);
+  return Object.assign(fixture, {
+    project, run: (...args) => runRegistry('github', [project, ...args], gh),
+    record(name, data) { put(project, name, data); return join(project, name); },
+  });
+}
+
+test('off/missing and invalid or legacy enabled config never touch GitHub', () => {
+  const f = registryFixture();
+  const oldUrl = repositoryUrl + '/issues/17';
+  for (const config of [{ enabled: false }, { enabled: false, issueUrl: oldUrl }]) {
+    put(f.project, configPath, config);
+    for (const action of ['register', 'status', 'finish', 'scan']) assert.equal(f.run(action).status, 'disabled');
   }
-  assert.deepEqual(calls, []);
-  put(project, file, { enabled: true, issueUrl });
-  assert.equal(scan().status, 'clear');
-  assert.equal(post().commentUrl, issueUrl + '#issuecomment-99');
-  assert.deepEqual(calls[0], ['api', '--hostname', 'github.com', 'repos/acme/shared/issues/17']);
-  assert.deepEqual(calls[1].slice(-3), ['--paginate', '--slurp', 'repos/acme/shared/issues/17/comments?per_page=100']);
-  assert.deepEqual(calls.at(-1), ['issue', 'comment', issueUrl, '--body-file', 'claim.md']);
-  state = 'closed';
-  assert.throws(post, /开放的登记 Issue/);
-  assert.equal(calls.at(-1)[0], 'api');
+  const missing = repo(temp('no-registry-'), 'backend', false);
+  assert.equal(runRegistry('github', [missing, 'register', 'none.json'], () => assert.fail()).status, 'disabled');
+  for (const config of ['{', { enabled: true, issueUrl: oldUrl }, { enabled: true, repositoryUrl: oldUrl },
+    { enabled: true }, { enabled: true, repositoryUrl, database: '' }, { enabled: 'true' }]) {
+    put(f.project, configPath, config);
+    assert.throws(() => f.run('scan', 'public.orders'), /db-changes\.json/);
+  }
+  assert.equal(f.calls.length, 0);
 });
 
+test('independent task issues, same-field proposals, ownership, revision, retry and closure', () => {
+  const f = registryFixture();
+  const objects = ['public.orders.external_ref'];
+  const a = f.record('a.json', { task: 'ORD-1', objects, summary: 'varchar(32) → varchar(64)' });
+  const b = f.record('b.json', { task: 'PAY-2', objects, summary: 'varchar(32) → varchar(128)' });
+  assert.equal(f.run('scan', objects[0]).status, 'clear');
+  assert.equal(f.run('register', a).claim.number, 10);
+  f.user = 2;
+  const second = f.run('register', b);
+  assert.equal(second.status, 'waiting');
+  assert.deepEqual(second.conflicts.map(row => row.summary), ['varchar(32) → varchar(64)']);
+  assert.equal(f.run('register', b).claim.number, 11);
+  assert.equal(f.issues.length, 2);
+  assert.deepEqual(f.labels.map(l => l.name), ['db-change']);
+  assert.equal(f.comments.length, 1);
+  assert.match(f.comments[0].body, /#10/);
+  assert.equal(f.run('status', '10').queuedBehind[0].url, repositoryUrl + '/issues/11');
+  assert.throws(() => f.run('finish', '10', 'applied'), /dev1/);
+  assert.throws(() => f.run('revise', '10', a), /原登记人/);
+  f.user = 1;
+  const agreed = f.record('agreed.json', { task: 'ORD-1', objects, summary: '双方同意 varchar(128)' });
+  assert.equal(f.run('revise', '10', agreed).claim.number, 10);
+  assert.equal(f.run('status', '11').conflicts[0].summary, '双方同意 varchar(128)');
+  assert.equal(f.run('finish', '10', 'applied').status, 'closed');
+  assert.equal(f.run('finish', '10', 'applied').status, 'closed');
+  assert.throws(() => f.run('finish', '10', 'withdrawn'), /已结束/);
+  assert.equal(f.run('register', agreed).status, 'released');
+  const next = f.run('status', '11');
+  assert.equal(next.status, 'first');
+  assert.equal(next.history[0].result, 'applied');
+  f.user = 2;
+  assert.equal(f.run('finish', '11', 'reused').claim.result, 'reused');
+});
+
+test('aliased new tables, multi-table task, scoped history and distinct databases across pages', () => {
+  const f = registryFixture();
+  const entity = '每单地址快照';
+  const first = f.record('a.json', { task: 'A', objects: ['public.orders', 'public.order_addresses'], entities: ['订单', entity], summary: '每个订单一条地址' });
+  f.run('register', first);
+  const scan = () => f.run('scan-create', entity, 'public.shipping_destinations');
+  assert.equal(scan().conflicts[0].number, 10);
+  assert.equal(f.run('scan-create', '另一种叫法', 'public.shipping_destinations').reviewCandidates[0].number, 10);
+  put(f.project, configPath, { enabled: true, repositoryUrl, database: 'other-dev' });
+  assert.equal(scan().status, 'clear');
+  assert.equal(f.run('register', first).status, 'first');
+  assert.throws(() => f.run('status', '10'), /别名/);
+  put(f.project, configPath, { enabled: true, repositoryUrl });
+  f.run('finish', '10', 'applied');
+  assert.deepEqual(scan().reviewCandidates.map(row => row.number), [10]);
+  const b = f.record('b.json', { task: 'B', objects: ['public.shipping_destinations'], entity, summary: '另一表名' });
+  f.run('register', b);
+  f.run('finish', '12', 'withdrawn');
+  assert.deepEqual(scan().reviewCandidates.map(row => row.number), [10]);
+});
+
+test('REST snapshots ignore PRs and reject malformed, duplicate and manually closed issue records', () => {
+  const f = registryFixture();
+  const a = f.record('a.json', { task: 'A', objects: ['public.users'], summary: '测试' });
+  f.run('register', a);
+  const [issue] = f.issues;
+  const snapshot = pages => run(pages, 'snapshot', f.project, 'status', '10');
+  const pr = { pull_request: {}, labels: [{ name: 'db-change' }] };
+  assert.equal(JSON.parse(snapshot([[pr], [issue]]).stdout).status, 'first');
+  for (const pages of [[], [[issue], [issue]], [[{ ...issue, state: 'closed' }]], [[{ ...issue, body: '' }]], [[]]]) {
+    assert.equal(snapshot(pages).status, 1);
+  }
+  f.issues.push({ ...issue, number: 11, html_url: repositoryUrl + '/issues/11' });
+  assert.equal(f.run('status', '10').status, 'duplicate');
+  assert.equal(f.run('status', '11').status, 'duplicate');
+  f.run('finish', '11', 'withdrawn');
+  assert.equal(f.run('register', a).claim.number, 10);
+});
+
+test('a newly created issue missing from the list is read again without repeating the write', () => {
+  const f = registryFixture();
+  const record = f.record('a.json', { task: 'A', objects: ['public.users'], summary: '测试' });
+  f.hideReads = 2;
+  assert.equal(f.run('register', record).status, 'first');
+  assert.equal(f.issues.length, 1);
+  const g = registryFixture();
+  g.hideReads = 4;
+  assert.throws(() => g.run('register', record), /issues\/10/);
+  assert.equal(g.issues.length, 1);
+});
+
+// Original single-issue comment exports remain readable for migration.
 function comment(id, author, record) {
   return { id, user: { id: author, login: `dev${author}` }, html_url: `https://example.com/#issuecomment-${id}`,
     body: `DB-CHANGE/1\n${JSON.stringify(record)}` };
