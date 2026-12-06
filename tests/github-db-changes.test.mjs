@@ -52,6 +52,19 @@ test('same account with two tasks, column, table, schema and database scope', ()
   check([[claim(11, 1, 'public.orders')]], 'overlap', 'scan', 'public.orders.status');
 });
 
+test('both owners see the other proposed length before SQL approval', () => {
+  const objects = ['public.orders.external_ref'];
+  const a = comment(11, 1, { task: 'ORD', objects, summary: 'varchar(32) → varchar(64)' });
+  const b = comment(12, 2, { task: 'PAY', objects, summary: 'varchar(32) → varchar(128)' });
+  const pages = [[a], [b, claim(13, 3, 'public.orders.note')]];
+  const first = check(pages, 'first', 'status', '11');
+  assert.deepEqual(first.queuedBehind.map(row => [row.summary, row.url]), [['varchar(32) → varchar(128)', b.html_url]]);
+  const second = check(pages, 'waiting', 'status', '12');
+  assert.deepEqual(second.conflicts.map(row => [row.summary, row.url]), [['varchar(32) → varchar(64)', a.html_url]]);
+  pages.push([comment(14, 2, { release: 12, result: 'withdrawn' })]);
+  assert.deepEqual(check(pages, 'first', 'status', '11').queuedBehind, []);
+});
+
 test('unreadable ledger and missing own claim cannot produce a clear result', () => {
   const bad = claim(11, 1, 'public.orders');
   bad.body = 'DB-CHANGE/1\n{}';
@@ -59,4 +72,23 @@ test('unreadable ledger and missing own claim cannot produce a clear result', ()
     assert.equal(run(pages, 'scan', 'public.orders').status, 1);
   }
   assert.equal(run([[]], 'status', '11').status, 1);
+});
+
+test('different proposed table names for the same business entity share a queue', () => {
+  const entity = '订单收货地址快照';
+  const make = (id, table, meaning) => comment(id, id, { task: `T${id}`, summary: '每个订单一条地址', objects: [table], entity: meaning });
+  const a = make(11, 'public.order_addresses', entity);
+  const b = make(12, 'public.shipping_destinations', entity);
+  const old = make(3, 'public.delivery_details', undefined);
+  const other = make(5, 'public.customer_addresses', '客户地址簿');
+  const pages = [[old, other], [a]];
+  const scan = check(pages, 'overlap', 'scan-create', entity, 'public.shipping_destinations');
+  assert.deepEqual(scan.conflicts.map(row => row.url), [a.html_url]);
+  assert.deepEqual(scan.reviewCandidates.map(row => row.url), [old.html_url, other.html_url]);
+  pages.push([b]);
+  assert.equal(check(pages, 'first', 'status', '11').queuedBehind[0].url, b.html_url);
+  assert.equal(check(pages, 'waiting', 'status', '12').conflicts[0].url, a.html_url);
+  pages.push([comment(13, 11, { release: 11, result: 'applied' })]);
+  const next = check(pages, 'first', 'status', '12');
+  assert.ok(next.reviewCandidates.some(row => row.url === a.html_url && row.result === 'applied'));
 });

@@ -48,12 +48,16 @@ Matt 只协调：同一次评审展示同版规格、Quality 用例、UX 判定�
 
 ### 开发库 SQL
 
-团队已约定 GitHub 改库登记 Issue 时，Backend 在准备改动时用独立 skill `github-db-changes` 登记范围，把评论链接交给 Matt。Matt 发起 SQL 确认前和 Backend 实际执行前都复核登记。遇到重叠时列出责任任务和链接，等前序任务结束后根据其交付结果决定复用或调整脚本。团队登记暂时无法核实时暂停本次写库。由登记账号在执行结果核实后更新 GitHub 记录。bot 未安装 skill 时，请已接入的成员代为登记及复核。
+团队为同一个共享开发库约定同一个 GitHub Issue。使用 Matt 的 Backend 和只安装 `github-db-changes` 的同事都在该 Issue 追加评论。团队登记暂时无法核实时，暂停这次写库，继续独立开发。bot 缺少 skill 时，请已接入的成员代为登记及复核。登记格式、顺序和双人示例见该 skill 的 `SKILL.md`。
+
+Backend 在本机 `impact` 和 GitHub `summary` 中写明目标定义与业务理由。重复建同一张表时，先对照已交付的设计或迁移记录，由一个任务建表，其余任务复用或补差异。复查同一字段时，既看前序任务也看后面排队的任务。若长度、类型或约束要求不同，两位负责人在 Issue 说明最终定义和执行人，Matt 按议定版本发起确认。
+
+新建表时，Backend 先按业务用途查看 `list_dev_changes`、迁移或模型定义及团队 Issue 的历史登记。核对一行代表什么、业务键和数据生命周期，复用团队已有的业务实体名称。即使拟用的 SQL 表名不同，本机 `plan_dev_change`、GitHub 登记和 Matt 的 `confirm_dev_sql` 也传同一 `entity`，并在影响说明里写清每行含义。碰到别名或旧登记时，双方核实是否应共用一张表，记录定稿表名和责任任务。
 
 1. 需求分析时，架构师在任务包写清数据要求和历史数据预期。开发或已授权修复确需改库时，由 Matt 确定本单的任务包目录，按交付模板建立或复用 `delivery.md`。Backend 在它同级的 `delivery-sql/` 中编写 SQL。独立 worker 将草案交回 Backend，由 Backend 写入这一个共享位置。每次追加改动另建 SQL，保留已执行版本。
-2. Backend 在写脚本前调用 `plan_dev_change(requirement, objects, impact)` 登记本机范围，任务 ID 取相对 specs 的需求或子包路径。建表、删表和跨字段回填登记整张表，改名登记新旧对象，依赖外键时登记两端。具体字段用 `public.orders.status`，范围不确定用 `public.*` 或 `*`。有重叠时用 `list_dev_changes` 找责任任务。可以继续独立的开发工作。
-3. Matt 在主会话用同一范围和影响调用 `confirm_dev_sql(requirement, file, impact, objects)`。审批表展示目标开发库、脚本原文、摘要、申报范围和影响。拒绝或取消后，本机登记可供原任务续做。放弃或复用时，凭登记 ID 和依据调用 `finish_dev_change`。同一任务的后续脚本重新登记。
-4. Backend 私下接收批准编号，确认仍轮到本任务后执行 `apply_dev_sql(approvalId)`。工具核对本机登记、脚本和连接后，只向开发库发送获批 SQL 原文，包括获准的手工修复和验证写入。请求中断时用原编号读取本机回执。结果未知时保留本机和 GitHub 登记，由责任人核实后凭据调用 `finish_dev_change`，并在团队 Issue 更新结果。
+2. Backend 在写脚本前调用 `plan_dev_change(requirement, objects, impact)` 登记本机范围，任务 ID 取相对 specs 的需求或子包路径。建表、删表和跨字段回填登记整张表，改名登记新旧对象，依赖外键时登记两端。具体字段用 `public.orders.status`，范围不确定用 `public.*` 或 `*`。本机有重叠时用 `list_dev_changes` 找责任任务。启用团队登记时，再用 skill 预查、登记同一范围并重新读取 Issue。交给 Matt 的材料包含本单评论链接。若有排在前面的重叠登记，列出对方任务和链接，待其结束后核实交付结果，决定复用或准备剩余变更。
+3. Matt 在发起确认前复查团队登记，轮到本任务且仍需写库时，在主会话调用 `confirm_dev_sql(requirement, file, impact, objects)`。审批表展示目标开发库、脚本原文、摘要、申报范围和影响。拒绝或取消后，本机登记可供原任务续做。放弃或复用时，凭登记 ID 和依据调用 `finish_dev_change`。同一任务的后续脚本重新登记。
+4. Backend 私下接收批准编号，执行前再次读取团队登记，确认仍轮到本任务后调用 `apply_dev_sql(approvalId)`。工具核对本机登记、脚本和连接后，只向开发库发送获批 SQL 原文。由登记账号在 Issue 追加结束评论，执行成功填 `applied`，复用填 `reused`，放弃填 `withdrawn`。请求中断时用原编号读取本机回执。结果未知时保留本机和 GitHub 登记，由责任人核实后凭据调用 `finish_dev_change` 并更新团队记录。
 5. Matt 在实际的 `delivery.md` 用相对链接引用每份脚本，登记用途、脚本摘要、开发库执行结果和待处理项。SQL 文件与交付单保存在实际规格目录；是否提交由用户决定。Quality 按业务用例验证开发结果。各需求的 SQL 供迭代结束时统一编制完整上线脚本，最终脚本由运维平台执行。
 
 实现 worker 按角色的 `worktree` 配置运行。启用时由 Orca 从本任务的 startSha 创建并绑定，使用 `--setup inherit`。分别核对最终目标、仓库身份、HEAD 与初始化结果；详见父层 `references/worktrees.md`。独立任务各有自己的任务分支。共享 checkout 时同仓的写入任务串行执行。

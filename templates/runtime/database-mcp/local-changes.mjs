@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { encode, json, safePath, write } from '../workspace-files.mjs';
-import { checkObjects, overlaps } from './scopes.mjs';
+import { checkEntity, checkObjects, sameChangeScope } from './scopes.mjs';
 
 const directory = '.matt/private/db-changes';
 const active = new Set(['planned', 'executing', 'uncertain']);
@@ -28,6 +28,7 @@ export function listChanges(root) {
     if (record?.version !== 1 || file(record.task) !== `${directory}/${name}` || !record.id ||
         !['planned', 'executing', 'uncertain', 'withdrawn', 'reused', 'applied'].includes(record.state)) throw new Error(`请核实本机改库登记 ${name}`);
     checkObjects(record.objects);
+    checkEntity(record.entity, record.objects);
     return record;
   });
 }
@@ -56,20 +57,21 @@ function save(root, record) {
   return record;
 }
 
-export function registerChange(root, { task, target, objects, impact }) {
+export function registerChange(root, { task, target, objects, impact, entity }) {
   file(task);
   objects = checkObjects(objects);
+  entity = checkEntity(entity, objects);
   if (!impact?.trim() || !target) throw new Error('需要开发库目标和预计影响');
   return locked(root, () => {
     const records = listChanges(root).filter(record => active.has(record.state));
     const own = records.find(record => record.task === task);
     if (own) {
-      if (own.state === 'planned' && own.target === target && JSON.stringify(own.objects) === JSON.stringify(objects) && own.impact === impact) return own;
+      if (own.state === 'planned' && own.target === target && JSON.stringify(own.objects) === JSON.stringify(objects) && own.impact === impact && own.entity === entity) return own;
       throw new Error(`本任务已有${own.state}登记，变更前请核实并结束原登记 ${own.id}`);
     }
-    const conflict = records.find(record => record.target === target && record.objects.some(key => objects.some(object => overlaps(key, object))));
-    if (conflict) throw new Error(`本机范围重叠：${conflict.task}，${conflict.objects.join(', ')}，${conflict.impact}`);
-    return save(root, { version: 1, task, id: randomUUID(), target, objects, impact, state: 'planned', registeredAt: new Date().toISOString() });
+    const conflict = records.find(record => record.target === target && sameChangeScope(record, { objects, entity }));
+    if (conflict) throw new Error(`本机范围重叠：${conflict.task}，${conflict.objects.join(', ')}，${conflict.entity ?? ''} ${conflict.impact}`);
+    return save(root, { version: 1, task, id: randomUUID(), target, objects, entity, impact, state: 'planned', registeredAt: new Date().toISOString() });
   });
 }
 

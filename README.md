@@ -18,6 +18,8 @@
 
 **日常开发**：环境就绪后，在同一父目录新开需求会话，例如：`$matt-full-stack 让客服能在工单列表领取待处理工单，刷新后仍能看到处理人。`
 
+**数据库变更**从个人和团队登记开始，经 Matt 人工确认、Backend 通过 MCP 执行，到异常恢复和上线交接，详见[数据库变更流程](docs/database-workflow.md)。
+
 **单独安装 GitHub 改库登记 skill。** 同事可将 `skills/github-db-changes/` 整个目录复制到 `~/.codex/skills/`（自定义 `CODEX_HOME` 时用其 `skills/` 目录），在新会话使用。团队为每个共享开发库指定一个长期开放的 GitHub Issue，将链接写入各业务仓的开发约定。成员需要能用 GitHub 连接器或已登录的 `gh` 读取和发表评论。示例用法为「`$github-db-changes`，任务 ORD-118 要给 `public.orders.status` 增加 cancelled，帮我在团队登记 Issue 检查并登记」。使用 Matt 的团队升级后，Matt 和 Backend 会同时获得此 skill。个人多任务的改库登记存于共同父目录的 `.matt/private/db-changes/`，由 Git 忽略。[独立 skill](skills/github-db-changes/SKILL.md)
 
 **团队角色约束**。在 `.matt-docs.json` 的 `agentDocs` 目录下，按需创建 `roles/matt.md`、`roles/architect.md`、`roles/ux.md`、`roles/frontend.md`、`roles/backend.md` 或 `roles/quality.md`，随工程约定一起提交 Git。例如把「新增表单复用 FormField」写入默认位置 `docs/agents/roles/frontend.md`。同事拉取后，新任务会读取新约定，已有实现单及其审查沿用首次认领时的版本。在项目共同父目录运行 `node .matt/runtime/docs.mjs --role frontend` 可查看实际路径、修订和正文。

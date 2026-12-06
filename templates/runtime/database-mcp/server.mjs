@@ -77,6 +77,7 @@ const changeFields = {
   requirement: z.string().min(1).describe('相对 specs 的需求或需求/任务包 ID'),
   impact: z.string().trim().min(1),
   objects: z.array(z.string()).min(1).describe('完整改动范围，如 public.orders.status、public.orders、public.* 或 *'),
+  entity: z.string().trim().min(1).max(128).optional().describe('建表时填团队共用的业务实体名称，impact 写用途及一行代表什么'),
 };
 const textResult = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 if (initial.developmentWriteConnectionString && ['matt','backend'].includes(role)) {

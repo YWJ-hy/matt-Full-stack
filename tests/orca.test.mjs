@@ -15,7 +15,7 @@ import { buildPlan, configuration, configPath, markerPath, roles, statePath } fr
 import { createClient, executable } from '../src/orca/cli.mjs';
 import { digest } from '../src/orca/files.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
-import { applyDevelopmentSql, confirmDevelopmentSql } from '../templates/runtime/database-mcp/development.mjs';
+import { applyDevelopmentSql, confirmDevelopmentSql, planDevelopmentChange } from '../templates/runtime/database-mcp/development.mjs';
 import { confirmWithPerson } from '../templates/runtime/database-mcp/confirmation.mjs';
 
 test('整版批准后两入口竞争同一认领，未登记项与开发依赖受检，返修沿用原树', async () => {
@@ -580,6 +580,22 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
   assert.equal(toolsByBot.size, 0);
   put(f.root, path, '{"version":1,"connectionString":"secret"}');
   assert.throws(() => doctor(f.options()), error => !error.message.includes('secret') && error.message.includes('connectionString'));
+});
+
+test('本机建表按同库业务实体识别不同表名，审批复用原登记', async () => {
+  const f = fixture();
+  put(f.root, '.matt/private/database.json', { version: 1, developmentWriteConnectionString: 'postgres://fixture@localhost/dev' });
+  put(f.frontend, '.matt-docs.json', { version: 1, agentDocs: 'rules', specs: 'spec' });
+  const plan = { requirement: 'shipping', objects: ['public.shipping_destinations'], entity: '订单收货地址快照', impact: '每个订单一条地址' };
+  const registered = planDevelopmentChange(f.root, plan);
+  const other = { ...plan, requirement: 'checkout', objects: ['public.order_addresses'] };
+  assert.throws(() => planDevelopmentChange(f.root, other), /本机范围重叠：shipping/);
+  assert.ok(planDevelopmentChange(f.root, { ...other, entity: '客户地址簿', impact: '每个客户可保存多条地址' }).id);
+  put(f.frontend, 'spec/shipping/delivery.md', '# 交付');
+  put(f.frontend, 'spec/shipping/delivery-sql/01.sql', 'CREATE TABLE public.shipping_destinations(order_id bigint PRIMARY KEY)');
+  const approval = await confirmDevelopmentSql(f.root, { ...plan, file: '01.sql' }, review => review.entity === plan.entity);
+  assert.equal(approval.status, '已批准');
+  assert.equal(planDevelopmentChange(f.root, plan).id, registered.id);
 });
 
 test('开发库逐份审批绑定原始文件、项目位置和连接，重试及并发只执行一次', async () => {

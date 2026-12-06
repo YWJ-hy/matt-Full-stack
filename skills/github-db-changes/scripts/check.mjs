@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { checkObjects, overlaps } from './scopes.mjs';
+import { checkEntity, checkObjects, sameChangeScope, tableScope } from './scopes.mjs';
 
 const validId = value => Number.isSafeInteger(value) && value > 0;
 const hasText = value => typeof value === 'string' && value.trim().length > 0;
@@ -23,9 +23,10 @@ function readClaims(pages) {
         if (claim?.authorId === comment.user.id) claim.result ??= record.result;
       } else {
         if (!hasText(record.task) || !hasText(record.summary)) throw new Error('缺少任务或变更摘要');
+        const objects = checkObjects(record.objects);
         claims.set(comment.id, {
           id: comment.id, url: comment.html_url, author: comment.user.login, authorId: comment.user.id,
-          task: record.task, summary: record.summary, objects: checkObjects(record.objects),
+          task: record.task, summary: record.summary, objects, entity: checkEntity(record.entity, objects),
         });
       }
     } catch (error) {
@@ -38,20 +39,31 @@ function readClaims(pages) {
 function check(claims, command, args) {
   let self;
   let objects;
-  if (command === 'scan') {
+  let entity;
+  if (command === 'scan-create') {
+    objects = checkObjects(args.slice(1));
+    entity = checkEntity(args[0], objects);
+  } else if (command === 'scan') {
     objects = checkObjects(args);
   } else if (command === 'status' && args.length === 1) {
     self = claims.get(Number(args[0]));
     if (!self) throw new Error('未读到指定登记，请核对 Issue、评论 ID 和分页');
     if (self.result) return { status: 'released', claim: self };
     objects = self.objects;
+    entity = self.entity;
   } else {
-    throw new Error('用法：check.mjs scan <对象...> 或 check.mjs status <评论ID>');
+    throw new Error('用法：check.mjs scan <对象...>、scan-create <业务实体> <对象...> 或 status <评论ID>');
   }
-  const conflicts = [...claims.values()].filter(claim => !claim.result && (!self || claim.id < self.id)
-    && claim.objects.some(key => objects.some(other => overlaps(key, other))));
-  if (self) return { status: conflicts.length ? 'waiting' : 'first', claim: self, conflicts };
-  return { status: conflicts.length ? 'overlap' : 'clear', conflicts };
+  const others = [...claims.values()].filter(claim => claim.id !== self?.id);
+  const activeMatch = claim => !claim.result && sameChangeScope(claim, { objects, entity });
+  const matches = others.filter(activeMatch);
+  // Include completed and legacy table-level records for a human comparison of aliases and row meaning.
+  const review = entity ? { reviewCandidates: others.filter(claim => claim.result !== 'withdrawn' &&
+    tableScope(claim.objects) && !activeMatch(claim)) } : {};
+  if (!self) return { status: matches.length ? 'overlap' : 'clear', conflicts: matches, ...review };
+  const conflicts = matches.filter(claim => claim.id < self.id);
+  const queuedBehind = matches.filter(claim => claim.id > self.id);
+  return { status: conflicts.length ? 'waiting' : 'first', claim: self, conflicts, queuedBehind, ...review };
 }
 
 try {

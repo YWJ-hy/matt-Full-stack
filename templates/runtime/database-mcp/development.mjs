@@ -33,20 +33,21 @@ function snapshot(root, requirement, file) {
   return { sql, scope, connectionString };
 }
 
-export function planDevelopmentChange(root, { requirement, objects, impact }) {
+export function planDevelopmentChange(root, { requirement, objects, impact, entity }) {
   const url = databaseConfig(root).developmentWriteConnectionString;
   if (!url) throw new Error('本项目尚未启用开发库写连接');
   // Local tasks sharing a database coordinate even when their login roles differ.
   const endpoint = new URL(url);
   const target = `${endpoint.hostname}:${endpoint.port || '5432'}${endpoint.pathname}`;
-  return registerChange(root, { task: requirement, target, objects, impact });
+  return registerChange(root, { task: requirement, target, objects, impact, entity });
 }
 
-export async function confirmDevelopmentSql(root, { requirement, file, impact, objects = ['*'] }, confirm) {
+export async function confirmDevelopmentSql(root, { requirement, file, impact, objects = ['*'], entity }, confirm) {
   const { sql, scope, connectionString } = snapshot(root, requirement, file);
-  const plan = planDevelopmentChange(root, { requirement, objects, impact });
-  if (!await confirm({ ...scope, impact, sql, objects: plan.objects })) return { status: '未批准' };
-  const record = { version: 3, ...scope, impact, objects: plan.objects, registration: { task: plan.task, id: plan.id }, binding: sha256(connectionString) };
+  const plan = planDevelopmentChange(root, { requirement, objects, impact, entity });
+  const intent = { impact, objects: plan.objects, entity: plan.entity };
+  if (!await confirm({ ...scope, ...intent, sql })) return { status: '未批准' };
+  const record = { version: 3, ...scope, ...intent, registration: { task: plan.task, id: plan.id }, binding: sha256(connectionString) };
   Object.assign(record, { approvedAt: new Date().toISOString(), nonce: randomUUID() });
   const approvalId = sha256(JSON.stringify(record));
   write(root, receipts + '/' + approvalId + '.json', encode(record), null, 0o600);
