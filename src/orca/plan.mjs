@@ -133,6 +133,12 @@ function desiredFiles(root, config, role, repos, documents) {
     'skills/matt-orca/references/protocol.md': read(source, 'templates/orca/protocol.md'),
     'skills/matt-orca/project.json': encode({ version: 1, role, projectId: config.projectId, workspaceRoot: root, installer: join(source, 'bin/matt-orca.mjs'), bots: config.bots, repos, documents }),
   };
+  if (['matt', 'backend'].includes(role)) {
+    for (const resource of ['SKILL.md', 'scripts/check.mjs', 'scripts/scopes.mjs']) {
+      const path = `skills/github-db-changes/${resource}`;
+      files[path] = read(source, path);
+    }
+  }
   for (const skill of team.roles[role].skills) {
     const entry = Object.entries(skillSources).find(([path]) => path.endsWith(`/${skill}`));
     if (!entry) throw new Error(`没有随包 skill：${skill}`);

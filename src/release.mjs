@@ -7,7 +7,8 @@ export const version = JSON.parse(readFileSync(join(source, 'package.json'))).ve
 const runtimeFiles = names => Object.fromEntries(names.map(name => [`.matt/runtime/${name}`, `templates/runtime/${name}`]));
 export const managed = {
   ...runtimeFiles(['worktree-codegraph.mjs']),
-  ...runtimeFiles(['database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),
+  '.matt/runtime/database-mcp/scopes.mjs': 'skills/github-db-changes/scripts/scopes.mjs',
+  ...runtimeFiles(['database-mcp/local-changes.mjs', 'database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),
   ...runtimeFiles(['run.mjs', 'workflow.mjs', 'frontend-design.mjs', 'design.mjs', 'design-answer.mjs', 'ux-review.mjs', 'system-env.mjs', 'sessions.mjs', 'task-store.mjs', 'tasks.mjs', 'workspace-files.mjs', 'docs.mjs', 'adr.mjs']),
   '.matt/AI_SETUP.md': 'AI_SETUP.md',
   '.matt/ORCA_SETUP.md': 'ORCA_SETUP.md',

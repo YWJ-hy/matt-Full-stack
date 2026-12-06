@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -639,6 +640,20 @@ test('开发库逐份审批绑定原始文件、项目位置和连接，重试�
   assert.ok(!JSON.stringify(failed).includes('secret'));
   assert.deepEqual(await execute(second.approvalId), failed);
   assert.equal(runs, 1);
+});
+
+test('旧批准升级后须重审，已完成或执行中的历史回执继续可查', async () => {
+  const f = fixture();
+  const legacy = { requirement: 'old', approvedAt: '2026-01-01' };
+  const id = createHash('sha256').update(JSON.stringify(legacy)).digest('hex');
+  const file = `.matt/private/development-sql/${id}`;
+  put(f.root, file + '.json', legacy);
+  await assert.rejects(applyDevelopmentSql(f.root, id), /重新确认/);
+  put(f.root, file + '.claimed', '');
+  assert.match((await applyDevelopmentSql(f.root, id)).status, /待核对/);
+  const receipt = { status: '执行成功', requirement: 'old' };
+  put(f.root, file + '.execution.json', receipt);
+  assert.deepEqual(await applyDevelopmentSql(f.root, id), receipt);
 });
 
 test('人工表单只接受本人显式勾选，取消、拒绝及客户端异常均不批准', async () => {

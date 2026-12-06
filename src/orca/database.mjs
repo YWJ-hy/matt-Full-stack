@@ -20,7 +20,7 @@ export function planDatabase(root, bots, state, client, changes, conflicts, pend
   const result = { configPath: join(root, configPath), enabledRoles, developmentWrites, bindings: [], installDependencies: false };
   const entry = join(root, runtime, 'server.mjs');
   if (enabledRoles.length) {
-    for (const file of ['server.mjs', 'config.mjs', 'development.mjs', 'confirmation.mjs', 'package.json', 'package-lock.json']) {
+    for (const file of ['server.mjs', 'scopes.mjs', 'local-changes.mjs', 'config.mjs', 'development.mjs', 'confirmation.mjs', 'package.json', 'package-lock.json']) {
       if (!existsSync(safePath(root, runtime + '/' + file))) throw new Error('请先运行 matt update --apply 安装数据库 MCP 运行文件');
     }
     const hash = digest(read(root, runtime + '/package-lock.json'));

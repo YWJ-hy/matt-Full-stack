@@ -1,0 +1,66 @@
+import { readFileSync } from 'node:fs';
+
+import { checkObjects, overlaps } from './scopes.mjs';
+
+const validId = value => Number.isSafeInteger(value) && value > 0;
+const hasText = value => typeof value === 'string' && value.trim().length > 0;
+
+function readClaims(pages) {
+  if (!Array.isArray(pages) || !pages.length || !pages.every(Array.isArray)) {
+    throw new Error('需要 GitHub 评论分页数组（gh api --paginate --slurp）');
+  }
+  const claims = new Map();
+  for (const comment of pages.flat().sort((a, b) => a.id - b.id)) {
+    if (typeof comment.body !== 'string') throw new Error('缺少评论正文');
+    const [marker, ...lines] = comment.body.trim().split(/\r?\n/);
+    if (!marker.startsWith('DB-CHANGE/')) continue;
+    try {
+      if (marker !== 'DB-CHANGE/1' || !validId(comment.id) || !validId(comment.user?.id)) throw new Error('无法识别协议或作者');
+      const record = JSON.parse(lines.join('\n'));
+      if (Object.hasOwn(record, 'release')) {
+        if (!validId(record.release) || !['applied', 'reused', 'withdrawn'].includes(record.result)) throw new Error('结束记录无效');
+        const claim = claims.get(record.release);
+        if (claim?.authorId === comment.user.id) claim.result ??= record.result;
+      } else {
+        if (!hasText(record.task) || !hasText(record.summary)) throw new Error('缺少任务或变更摘要');
+        claims.set(comment.id, {
+          id: comment.id, url: comment.html_url, author: comment.user.login, authorId: comment.user.id,
+          task: record.task, summary: record.summary, objects: checkObjects(record.objects),
+        });
+      }
+    } catch (error) {
+      throw new Error(`请核实登记 ${comment.html_url ?? comment.id}：${error.message}`);
+    }
+  }
+  return claims;
+}
+
+function check(claims, command, args) {
+  let self;
+  let objects;
+  if (command === 'scan') {
+    objects = checkObjects(args);
+  } else if (command === 'status' && args.length === 1) {
+    self = claims.get(Number(args[0]));
+    if (!self) throw new Error('未读到指定登记，请核对 Issue、评论 ID 和分页');
+    if (self.result) return { status: 'released', claim: self };
+    objects = self.objects;
+  } else {
+    throw new Error('用法：check.mjs scan <对象...> 或 check.mjs status <评论ID>');
+  }
+  const conflicts = [...claims.values()].filter(claim => !claim.result && (!self || claim.id < self.id)
+    && claim.objects.some(key => objects.some(other => overlaps(key, other))));
+  if (self) return { status: conflicts.length ? 'waiting' : 'first', claim: self, conflicts };
+  return { status: conflicts.length ? 'overlap' : 'clear', conflicts };
+}
+
+try {
+  const claims = readClaims(JSON.parse(readFileSync(0, 'utf8')));
+  const [command, ...args] = process.argv.slice(2);
+  const result = check(claims, command, args);
+  console.log(JSON.stringify(result, null, 2));
+  if (['overlap', 'waiting', 'released'].includes(result.status)) process.exitCode = 2;
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}

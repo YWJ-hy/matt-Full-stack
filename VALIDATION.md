@@ -1,5 +1,13 @@
 # 验证记录 · matt-Full-stack
 
+## 1.28.0 多任务开发库并发协调
+
+`npm test` 通过 68 项测试。真实 GitHub 测试用同一账号代表两个任务登记同一虚构字段。每次按每页一条重新读取，验证先登记者可执行、后登记者等待，释放后轮到第二个任务。测试 Issue 已关闭，保留了两次登记、两次释放和结果。[GitHub 测试记录](https://github.com/YWJ-hy/matt-Full-stack/issues/3)
+
+在 macOS 上先启动 Matt 和 Backend 的独立 stdio MCP 进程，在数据库离线时完成本机登记、重叠提示、拒绝、批准和撤回。随后启动隔离 PostgreSQL 17.12，让只有测试表 INSERT 权限的账号执行获批脚本。数据库语句日志逐条匹配获批 SQL 原文。重复调用返回本机回执，执行报错的任务保留登记，人工核实并释放后其他任务可继续。
+
+复现时先执行 `npm ci --prefix templates/runtime/database-mcp --ignore-scripts`，再执行 `npm run test:database -- <PostgreSQL-bin目录>`，该目录需包含 `initdb` 和 `pg_ctl`。测试在临时目录创建独立集群，结束后停止并清理。真实 Orca 桌面人工点击由项目接入时验证。
+
 ## 1.24.1 架构决策写入与读回
 
 Windows 上 `npm test` 的 55 项测试通过。ADR 回归从只允许写 spec 的调查单开始，用模拟 Orca 消息将已确认的文件路径续派到原架构师聊天。在临时项目中运行安装后的 `adr.mjs`，实际写入团队自定义目录，再从 `shared.md` 的相对链接读回决定和理由。测试还覆盖了相同内容重试、已有不同内容、空草稿和越界路径。

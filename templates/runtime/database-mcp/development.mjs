@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { documentLocations } from '../docs.mjs';
 import { encode, json, read, safePath, write } from '../workspace-files.mjs';
 import { databaseConfig, developmentTarget } from './config.mjs';
+import { checkExecutionStopped, listChanges, registerChange, transitionChange } from './local-changes.mjs';
 
 const receipts = '.matt/private/development-sql';
 const sha256 = data => createHash('sha256').update(data).digest('hex');
@@ -32,10 +33,21 @@ function snapshot(root, requirement, file) {
   return { sql, scope, connectionString };
 }
 
-export async function confirmDevelopmentSql(root, { requirement, file, impact }, confirm) {
+export function planDevelopmentChange(root, { requirement, objects, impact }) {
+  const url = databaseConfig(root).developmentWriteConnectionString;
+  if (!url) throw new Error('本项目尚未启用开发库写连接');
+  // Local tasks sharing a database coordinate even when their login roles differ.
+  const endpoint = new URL(url);
+  const target = `${endpoint.hostname}:${endpoint.port || '5432'}${endpoint.pathname}`;
+  return registerChange(root, { task: requirement, target, objects, impact });
+}
+
+export async function confirmDevelopmentSql(root, { requirement, file, impact, objects = ['*'] }, confirm) {
   const { sql, scope, connectionString } = snapshot(root, requirement, file);
-  if (!await confirm({ ...scope, impact, sql })) return { status: '未批准' };
-  const record = { ...scope, impact, binding: sha256(connectionString), approvedAt: new Date().toISOString(), nonce: randomUUID() };
+  const plan = planDevelopmentChange(root, { requirement, objects, impact });
+  if (!await confirm({ ...scope, impact, sql, objects: plan.objects })) return { status: '未批准' };
+  const record = { version: 3, ...scope, impact, objects: plan.objects, registration: { task: plan.task, id: plan.id }, binding: sha256(connectionString) };
+  Object.assign(record, { approvedAt: new Date().toISOString(), nonce: randomUUID() });
   const approvalId = sha256(JSON.stringify(record));
   write(root, receipts + '/' + approvalId + '.json', encode(record), null, 0o600);
   return { status: '已批准', approvalId, ...scope };
@@ -48,11 +60,19 @@ export async function applyDevelopmentSql(root, approvalId, execute) {
   if (!grant.approvedAt || sha256(JSON.stringify(grant)) !== approvalId) throw new Error('缺少本次脚本的有效人工批准');
   const receipt = base + '.execution.json';
   const prior = json(root, receipt, null);
-  if (prior) return prior;
+  if (prior) {
+    const record = grant.registration && listChanges(root).find(item => item.id === grant.registration.id);
+    if (record?.state === 'executing' && record.execution?.approvalId === approvalId) {
+      const action = prior.status === '执行成功' ? 'success' : 'unknown';
+      transitionChange(root, grant.registration, action, null, { approvalId });
+    }
+    return prior;
+  }
   const claim = base + '.claimed';
   const pending = { requirement: grant.requirement, relativePath: grant.relativePath, sha256: grant.sha256,
     target: grant.target, approvedAt: grant.approvedAt, status: '执行中或结果待核对' };
   if (read(root, claim) !== null) return pending;
+  if (grant.version !== 3 || !grant.registration) throw new Error('旧批准需要按当前登记重新确认');
   const { scope, sql, connectionString } = snapshot(root, grant.requirement, grant.file);
   if (grant.path !== scope.path || grant.sha256 !== scope.sha256 || grant.binding !== sha256(connectionString)) {
     throw new Error('脚本内容、位置或开发库连接已变化，需要重新确认');
@@ -64,15 +84,37 @@ export async function applyDevelopmentSql(root, approvalId, execute) {
     if (error.code === 'EEXIST') return json(root, receipt, pending);
     throw error;
   }
+  try { transitionChange(root, grant.registration, 'execute', null, { approvalId }); }
+  catch (error) { unlinkSync(safePath(root, claim)); throw error; }
   const result = { ...pending };
+  let action = 'unknown';
   try {
     await execute(connectionString, sql);
     result.status = '执行成功';
+    action = 'success';
   } catch (error) {
     result.status = '执行未确认成功，请核对数据库后再申请';
     if (/^[A-Z0-9]{5}$/.test(error.code)) result.sqlState = error.code;
   }
   result.finishedAt = new Date().toISOString();
   write(root, receipt, encode(result), null, 0o600);
+  transitionChange(root, grant.registration, action, null, { approvalId });
   return result;
+}
+
+export async function finishDevelopmentChange(root, { task, id, result, evidence }) {
+  if (!['withdrawn','reused','applied'].includes(result) || !evidence?.trim()) throw new Error('需要核实结果和证据');
+  const record = listChanges(root).find(item => item.task === task && item.id === id);
+  if (!record) throw new Error('本机登记已更换，请重新核实');
+  checkExecutionStopped(record);
+  if (record.execution?.approvalId && ['uncertain','executing'].includes(record.state)) {
+    const base = receipts + '/' + record.execution.approvalId;
+    const prior = json(root, base + '.execution.json', null);
+    if (!prior || prior.status.startsWith('执行未确认')) {
+      const receipt = { ...prior, requirement: task, status: result === 'applied' ? '执行成功' : '人工已核实并结束登记',
+        resolution: result, evidence, verifiedAt: new Date().toISOString() };
+      write(root, base + '.execution.json', encode(receipt), undefined, 0o600);
+    }
+  }
+  return transitionChange(root, { task, id }, result, evidence);
 }

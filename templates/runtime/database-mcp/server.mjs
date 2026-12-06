@@ -3,7 +3,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { connectionFor, databaseConfig } from './config.mjs';
-import { confirmDevelopmentSql, applyDevelopmentSql } from './development.mjs';
+import { confirmDevelopmentSql, applyDevelopmentSql, planDevelopmentChange, finishDevelopmentChange } from './development.mjs';
+import { listChanges } from './local-changes.mjs';
 import { confirmWithPerson } from './confirmation.mjs';
 
 const [root, role] = process.argv.slice(2);
@@ -72,10 +73,25 @@ tool('describe_table', '读取指定表的列、类型、默认值、可空性�
 });
 
 const initial = databaseConfig(root);
+const changeFields = {
+  requirement: z.string().min(1).describe('相对 specs 的需求或需求/任务包 ID'),
+  impact: z.string().trim().min(1),
+  objects: z.array(z.string()).min(1).describe('完整改动范围，如 public.orders.status、public.orders、public.* 或 *'),
+};
+const textResult = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+if (initial.developmentWriteConnectionString && ['matt','backend'].includes(role)) {
+  server.registerTool('plan_dev_change', { description: '在本机共享工作区登记任务改库意图，先检查与其他任务的重叠。', inputSchema: changeFields },
+    async args => textResult(planDevelopmentChange(root, args)));
+  server.registerTool('list_dev_changes', { description: '查看本机任务的开发库范围、状态和登记编号。', annotations: { readOnlyHint: true } },
+    async () => textResult(listChanges(root).map(({ execution, ...record }) => record)));
+  server.registerTool('finish_dev_change', { description: '确认复用、撤回或人工核实中断结果后结束指定版本的本机登记。',
+    inputSchema: { task: z.string(), id: z.string(), result: z.enum(['withdrawn','reused','applied']), evidence: z.string().trim().min(1) } },
+    async args => textResult(await finishDevelopmentChange(root, args)));
+}
 if (initial.developmentWriteConnectionString && role === 'matt') {
   server.registerTool('confirm_dev_sql', {
     description: '向人展示本需求的完整 SQL、目标开发库和影响，取得本次执行的批准编号。',
-    inputSchema: { requirement: z.string().min(1).describe('相对 specs 的需求或需求/任务包目录'), file: z.string().min(1), impact: z.string().trim().min(1) },
+    inputSchema: { ...changeFields, objects: changeFields.objects.optional(), file: z.string().min(1) },
   }, async (args, { signal }) => {
     const result = await confirmDevelopmentSql(root, args, review => confirmWithPerson(server.server, review, signal));
     return { content: [{ type: 'text', text: JSON.stringify(result) }] };

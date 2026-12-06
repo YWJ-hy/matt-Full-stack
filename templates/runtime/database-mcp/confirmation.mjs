@@ -41,7 +41,8 @@ exit 2
 export async function confirmWithPerson(server, review, signal) {
   const { target, path, sha256, impact, sql } = review;
   const message = ['允许 Backend 在以下开发库执行一次此 SQL 吗？', target, path,
-    'SHA-256 ' + sha256, '预计影响：' + impact, '', sql].join('\n');
+    'SHA-256 ' + sha256, '预计影响：' + impact,
+    '登记范围：' + (review.objects ?? []).join(', '), '', sql].join('\n');
   if (server.getClientCapabilities()?.elicitation?.form) {
     const answer = await server.elicitInput({ mode: 'form', message, requestedSchema: {
       type: 'object', properties: { approve: { type: 'boolean', title: '我批准这一次开发库执行', default: false } }, required: ['approve'],
