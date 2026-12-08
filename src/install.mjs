@@ -18,6 +18,7 @@ const statePath = '.matt/manifest.json';
 const originalSpecSeeds = {
   'templates/spec/api.md': ['22d2b0c413bdeb1bf43c889a33dc0d1e65f8445dab7a49e007b5c25f4b022281'],
   'templates/spec/backend.md': [
+    'e557a3f18618b04a6db9b0e8a7b0288e8f730000d2378a246d3401c80d97388e',
     'd9e40bba2f923c5c2abbf2512f61da87e7e2c45b5ddda2ff2ae9d222ad13e630',
     '8f16d9a9e738be724ab9ebfe046bf9b534bb95a3c2000d2b9bd3b049b47bac64', '560baba294b889f1e292b3fe172c9f2f9e6e7effef00660370e4391f8de61527', '5395573706320889e6246b0f5ae44458c8b808f3a373b645b0b828e0236064f9'],
   'templates/spec/delivery.md': ['6de476c95c8531641524663fabb8fd99fe5f6363a3a7afe70eda1e483a5b4983', '32d46fdad25d5d25f08dc74a999268c6cc273a567874469c833bfc28390f106c', '704e557d3fb630ef01ae1fb217b4aa2d7d504e3797831a4a99e9f271c9f425c4'],
@@ -25,6 +26,7 @@ const originalSpecSeeds = {
     'f0dd81ea711530c2355859ab4c2fc2d12442eb02cf2ac739355b7e3d27586f21',
     '8691fb3d5077cc2f1be536994767ebab539435436395d01eb8196473ee7f46c3', '6a6f9ba7e659cfe69410f3bdf25740dc5edb48098b9c6695853291931190cc47', '046a04bd2a7a8b8a74ea49c8c0c0d3ce8fc977e3e4d3087690c1d6a490d4bbcb'],
   'templates/spec/shared.md': [
+    '781ade4d84194c485bcc86e9575dd045a12541b2d7df0589e978978d2c98c763',
     'bf494ec2c421bd3175e299254ba256a4a1c8898b0ab27abd924712871accdb16',
     '14d8009d6b1c2614a5cfe5e81e6a757c2dc9031e69ba6e4bfb685f450837bc27',
     'b3fa19e0a822d38057f2316576a5a89fcb69e3b572186e8e9c49fc352a739924',
@@ -36,7 +38,7 @@ const originalSpecSeeds = {
     '2c2df95d6dacaa8c0232209c47a02a31a9a959503fdcdef7d86a19398f556ae4',
   ],
   'templates/spec/task.md': ['bcd9f75941efbf67af1b53c7b96ee5ae99af2d86c5a4c2010919fc822925b67a', '41f92ecf5d6372a8ea2006f2f0dc22b55f26395874518a744c687831fd494785', 'c022ebdc9836b88c7503d9a0ae462b89e632bfbce2ce9ddab0e7ec155e15a440'],
-  'templates/spec/acceptance.md': ['e9df33d747e9682bd2868133a2314ae94de055d6d9dc5a259c865ba5211fa705', '0c1d0b2e6c7519012cb1a587571c9175238b4d8abc984a731cb659c64c55e3e0'],
+  'templates/spec/acceptance.md': ['e9df33d747e9682bd2868133a2314ae94de055d6d9dc5a259c865ba5211fa705', '0c1d0b2e6c7519012cb1a587571c9175238b4d8abc984a731cb659c64c55e3e0', '64ef428ac8732be81382dcc3615edafc544a60f98ed5392a9fe83b52480a5f93'],
 };
 const encode = value => JSON.stringify(value, null, 2) + '\n';
 const digest = text => text === null ? null : createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');

@@ -71,6 +71,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 | 文件 | 记录什么 |
 |---|---|
 | 需求根的 `shared.md`、`tasks.md` | `shared.md` 记录共用规则、场景和批准范围；多任务或分阶段时，`tasks.md` 列包入口、依赖和获批批次。 |
+| 需求根的 `data-model.md`、`design/`（按需） | 架构师在 `shared.md` 登记数据影响和采用的版本。提供的 ER 图可从 `design/` 直接引用，需要补建实体关系时写 `data-model.md`，供 Backend 实现及 Quality 设计用例。 |
 | 包内 `task.md`、`frontend.md`、`backend.md` | 轻量单用一张 `task.md` 记录原行为、目标和验收预期。完整单从 `task.md` 链接到每个接单端的实施说明。 |
 | 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护接口契约，Quality 在评审前维护业务用例，交付时在 `delivery.md` 记录实际版本、结果和证据位置。 |
 | `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |

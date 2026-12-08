@@ -38,6 +38,8 @@ test('团队首次选择后端，新同事克隆后按相对路径复用文档�
   const actual = JSON.parse(run(ui, process.execPath, [join(colleague, '.matt/runtime/docs.mjs')]));
   assert.equal(actual.agentDocs, fresh.agentDocs);
   assert.equal(actual.specs, fresh.specs);
+  assert.equal(get(actual.fallbackTemplates, 'data-model.md'), get(source, 'templates/spec/data-model.md'));
+  assert.ok(!existsSync(actual.specs));
   cli(colleague, ['update', '--host', 'orca', '--apply']);
   const roleDoc = JSON.parse(run(ui, process.execPath, [join(colleague, '.matt/runtime/docs.mjs'), '--role', 'frontend']));
   assert.equal(roleDoc.path, join(fresh.agentDocs, 'roles', 'frontend.md'));
@@ -419,7 +421,7 @@ test('Orca 团队中的旧 enabled:true 仍运行 Midscene，配置错误不触�
 
 test('分端规格模板可在仅开发模式使用；升级保留旧规格以及项目自己的模板和评审稿', () => {
   const work = temp('split-spec-'); repo(work, 'ui', true); repo(work, 'api', false);
-  const names = ['shared.md', 'frontend.md', 'backend.md', 'delivery.md', 'tasks.md', 'task.md', 'api.md', 'acceptance.md'];
+  const names = ['shared.md', 'frontend.md', 'backend.md', 'data-model.md', 'delivery.md', 'tasks.md', 'task.md', 'api.md', 'acceptance.md'];
   cli(work, ['init', '--apply', '--e2e', 'off']);
   for (const name of names) assert.equal(get(work, `spec/_templates/${name}`), get(source, `templates/spec/${name}`));
   assert.deepEqual(readdirSync(join(work, 'spec')), ['_templates']);
@@ -429,7 +431,7 @@ test('分端规格模板可在仅开发模式使用；升级保留旧规格以�
   manifest.seeded = manifest.seeded.filter(path => !path.startsWith('spec/_templates/')).concat('spec/full-stack.md');
   put(work, '.matt/manifest.json', manifest);
   for (const name of names) unlinkSync(join(work, 'spec/_templates', name));
-  const owned = ['spec/full-stack.md', 'spec/old-ticket.md', 'spec/_templates/frontend.md', 'spec/ticket/shared.md', 'spec/ticket/frontend.md'];
+  const owned = ['spec/full-stack.md', 'spec/old-ticket.md', 'spec/_templates/frontend.md', 'spec/ticket/shared.md', 'spec/ticket/frontend.md', 'spec/ticket/design/er-v2.md'];
   for (const path of owned) put(work, path, `project: ${path}`);
   cli(work, ['update']);
   assert.ok(!existsSync(join(work, 'spec/_templates/shared.md')));
@@ -437,6 +439,7 @@ test('分端规格模板可在仅开发模式使用；升级保留旧规格以�
   for (const path of owned) assert.equal(get(work, path), `project: ${path}`);
   for (const name of names.filter(name => name !== 'frontend.md')) assert.equal(get(work, `spec/_templates/${name}`), get(source, `templates/spec/${name}`));
   assert.ok(!existsSync(join(work, 'spec/ticket/backend.md')));
+  assert.ok(!existsSync(join(work, 'spec/ticket/data-model.md')));
   assert.match(cli(work, ['update']), /changes=0/);
 });
 

@@ -27,7 +27,9 @@
 
 ## 2. 写 SQL 前，登记任务和改动范围
 
-需求分析时，架构师在任务包写清数据用途、约束和历史数据预期。Backend 对照模型、已有迁移和交付记录，确定需要改动的对象。以 `PAY-42` 为例，这个任务要给订单增加支付完成时间。
+需求分析时，架构师在 `shared.md` 记录数据影响、适用场景和依据修订。简单变更在任务包的 `backend.md` 写明，已有 ER 图按本地定稿引用，需补建关系时在需求根写 `data-model.md`。Backend 核实现状，Quality 据此设计业务用例。详见[数据影响与图](../templates/matt-full-stack/references/tasks.md#数据影响与图)。
+
+业务批准后或收到已授权的修复单时，Backend 对照本单范围、已有迁移和交付记录，确定需要改动的对象。以 `PAY-42` 为例，这个任务要给订单增加支付完成时间。
 
 1. **本机登记。** Backend 调用 `plan_dev_change`，传入 `requirement`（`PAY-42`）、`objects`（`["public.orders.paid_at"]`）和 `impact`（字段定义、用途及历史订单如何处理）。同一父工作区的会话和 worktree 共用 `.matt/private/db-changes/`。提示重叠时，用 `list_dev_changes` 查看责任任务。这些文件由 Git 忽略。
 2. **团队登记。** 启用 GitHub 后，Backend 或独立成员预查同库开放的任务 Issue。建表时还要读取同库历史表级登记。可以对 skill 说「帮 PAY-42 检查并登记 `public.orders.paid_at`，用来保存支付完成时间」。用原账号创建或找回本单，保存 **Issue 编号和链接**。GitHub 只写任务、对象、业务实体、变更摘要和结果，SQL 原文、连接串、批准编号和业务数据保留在本机。
