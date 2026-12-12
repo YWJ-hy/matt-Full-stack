@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -359,9 +359,9 @@ test('接单方可在 worker 启动前登记实际工作树，取消后按授权
   assert.equal(call('removed', '--at', String(pending.version), '--actor', 'matt', '--evidence', 'git worktree removed').cleanup.state, 'removed');
 });
 
-function installAll(f) {
+function installAll(f, activeRoles = roles) {
   const homes = {};
-  for (const role of roles) {
+  for (const role of activeRoles) {
     homes[role] = f.accept(role);
     apply(f.options(role, homes[role]));
   }
@@ -374,7 +374,7 @@ test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用
   put(f.root, configPath, f.config);
   const homes = installAll(f);
   const project = JSON.parse(get(homes.matt, 'skills/matt-orca/project.json'));
-  assert.match(run(homes.matt, process.execPath, [project.installer, 'delegate-review', '--help']), /--to architect\|quality\|ux/);
+  assert.match(run(homes.matt, process.execPath, [project.installer, 'delegate-review', '--help']), /--to architect\|quality/);
   assert.match(get(homes.matt, 'skills/matt-orca/role.md'), /delegate-review/);
   const bodyFile = join(homes.matt, 'request.txt');
   put(homes.matt, 'request.txt', '请调查客服领取工单的现有规则并交回规格。');
@@ -396,11 +396,57 @@ test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用
   assert.equal(sent[1][3], 'bot:bot-quality');
   delegateReview({ ...options, request: 'claim/v2', chat: 'architect-chat' });
   assert.equal(sent[2][5], 'architect-chat');
-  const ux = delegateReview({ ...options, role: 'ux' });
-  assert.deepEqual(delegateReview({ ...options, role: 'ux' }), ux);
-  assert.equal(sent.length, 4);
-  assert.equal(sent[3][3], 'bot:bot-ux');
+  assert.throws(() => delegateReview({ ...options, role: 'ux' }), /design/);
+  assert.equal(sent.length, 3);
   assert.ok(!existsSync(join(f.root, '.matt/private/tasks.json')));
+});
+
+test('用户先选方案才委派设计；UX 暂停转前端，恢复只影响新单', () => {
+  const f = fixture(), homes = installAll(f), profile = temp('design-choice-');
+  put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'docs/agents', specs: 'specs' });
+  put(f.backend, 'docs/agents/issue-tracker.md', '# Issues');
+  put(f.backend, 'docs/agents/domain.md', '# Domain');
+  apply(f.options());
+  const bodyFile = join(homes.matt, 'design.txt');
+  put(homes.matt, 'design.txt', '仅设计获准范围的关键交互，不改产品代码。');
+  const list = f.client.run, sent = [];
+  f.client.run = args => {
+    if (args[0] !== 'orchestration') return list(args);
+    sent.push(args);
+    return { messageId: `msg-${sent.length}` };
+  };
+  const options = f.options('matt', homes.matt);
+  const ux = f.bots.find(bot => bot.id === 'bot-ux');
+  const create = (requirement, choice) => {
+    put(f.backend, `specs/${requirement}/shared.md`, `UX: choice frontend/${requirement}/T1\n`);
+    const chat = randomUUID();
+    const entry = join(f.root, '.matt/runtime/ux-review.mjs');
+    const question = JSON.parse(run(f.root, process.execPath, [entry, 'choose', requirement, '--return-to', `codex:${chat}`]));
+    const mail = { ...options, role: 'design', requirement, subject: requirement, bodyFile };
+    assert.throws(() => delegateReview(mail), /尚未选择/);
+    if (!choice) return mail;
+    put(profile, `sessions/2026/01/01/rollout-test-${chat}.jsonl`, [
+      { type: 'session_meta', payload: { id: chat } },
+      { type: 'event_msg', payload: { type: 'user_message', message: `${question.id} ${choice}` } }
+    ].map(event => JSON.stringify(event)).join('\n'));
+    execFileSync(process.execPath, [entry, 'record-choice', requirement, '--id', question.id, '--via', 'codex'], { cwd: f.root, env: { ...process.env, CODEX_HOME: profile } });
+    return mail;
+  };
+  assert.throws(() => delegateReview(create('direct', '直接做，成品再看')), /尚未选择/);
+  const old = create('old', '先看关键交互方案，再开工');
+  const first = delegateReview(old);
+  assert.equal(first.target, 'bot:tickets-ux');
+  ux.paused = true;
+  assert.equal(doctor(options).status, 'ready');
+  assert.deepEqual(delegateReview(old), first);
+  const fallback = create('fallback', '先看关键交互方案，再开工');
+  const second = delegateReview(fallback);
+  assert.equal(second.target, 'bot:tickets-frontend');
+  ux.paused = false;
+  assert.deepEqual(delegateReview(fallback), second);
+  assert.equal(delegateReview(create('next', '先看关键交互方案，再开工')).target, 'bot:tickets-ux');
+  assert.deepEqual(sent.map(args => args[3]), ['bot:bot-ux', 'bot:bot-frontend', 'bot:bot-ux']);
+  assert.ok(sent.every(args => args[9].includes('仅方案')));
 });
 
 test('UX 预览只从 Matt 原会话定向当前工作区，以实际本地入口导航回执为准', async () => {
@@ -797,7 +843,6 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   const f = fixture();
   const legacy = structuredClone(f.config);
   delete legacy.bots.architect;
-  delete legacy.bots.ux;
   put(f.root, configPath, legacy);
   const before = readdirSync(join(f.root, '.matt'));
   const preview = buildPlan(f.options());
@@ -839,20 +884,22 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   assert.equal(doctor(f.options()).status, 'pending');
 });
 
-test('五角色旧配置只补 ux，保留自定义 bot 与仓库选择，不静默解决重名', () => {
+test('没有配置 UX Bot 仍能安装和就绪，显式配置 UX 仍检查重名', () => {
   const f = fixture();
   const legacy = structuredClone(f.config);
   delete legacy.bots.ux;
   legacy.bots.architect = 'custom-architect';
-  legacy.repos.backend = 'id:custom-repo';
   put(f.root, configPath, legacy);
   const next = configuration(f.root);
-  assert.equal(next.change.action, 'update');
-  assert.deepEqual(next.config, { ...legacy, bots: { ...legacy.bots, ux: 'tickets-ux' } });
+  assert.equal(next.change, null);
+  assert.deepEqual(next.config, legacy);
   assert.deepEqual(JSON.parse(get(f.root, configPath)), legacy);
-  put(f.root, configPath, next.config);
-  assert.equal(configuration(f.root).change, null);
-  legacy.bots.frontend = 'tickets-ux';
+  f.config.bots.architect = legacy.bots.architect;
+  installAll(f, roles.filter(role => role !== 'ux'));
+  assert.equal(doctor(f.options()).status, 'ready');
+  assert.equal(f.calls.filter(args => args[1] === 'create').length, 4);
+  assert.ok(!doctor(f.options()).bots.some(bot => bot.role === 'ux'));
+  legacy.bots.ux = legacy.bots.frontend;
   put(f.root, configPath, legacy);
   assert.throws(() => configuration(f.root), /不同名字/);
 });

@@ -6,7 +6,7 @@
       "skills": ["diagnosing-bugs"]
     },
     "frontend": {
-      "purpose": "负责前端实现、测试与返修，在本 bot 内派独立 subagent 审查前端改动。",
+      "purpose": "负责前端实现、测试与返修，按明确的设计委派可只出交互方案；在本 bot 内派独立 subagent 审查前端改动。",
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "backend": {
@@ -14,11 +14,11 @@
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "architect": {
-      "purpose": "分析项目需求，调查前后端和旧系统，决定是否需要 UX 及原因，设计任务包与依赖，向 Matt 提交业务决定和变更影响。",
+      "purpose": "分析项目需求，调查前后端和旧系统，标出待决业务与交互选择的范围，设计任务包与依赖，向 Matt 提交业务决定和变更影响。",
       "skills": ["grilling", "domain-modeling"]
     },
     "ux": {
-      "purpose": "按架构师判定制作可点击的需求评审原型，回报入口与改版记录；不实现产品，不批准需求。",
+      "purpose": "用户选择先看方案后，按委派范围制作可点击原型并回报入口与改版记录；不实现产品，不批准需求。",
       "skills": []
     },
     "quality": {

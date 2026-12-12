@@ -18,6 +18,7 @@ export const statePath = '.matt/private/orca-install.json';
 export const markerPath = '.matt-orca.json';
 export const team = json(source, 'templates/orca/team.json');
 export const roles = Object.keys(team.roles);
+const requiredRoles = roles.filter(role => role !== 'ux');
 export const botRoot = () => join(homedir(), '.orca', 'bots');
 export const samePath = (a, b) => process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b);
 
@@ -29,7 +30,7 @@ function object(value, name, keys) {
 function defaults(root) {
   const prefix = basename(root).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 16).replace(/-$/, '') || 'project';
   const projectId = `${prefix}-${digest(root).slice(0, 6)}`;
-  return { version: 1, projectId, bots: Object.fromEntries(roles.map(role => [role, `${projectId}-${role}`])), repos: { frontend: null, backend: null } };
+  return { version: 1, projectId, bots: Object.fromEntries(requiredRoles.map(role => [role, `${projectId}-${role}`])), repos: { frontend: null, backend: null } };
 }
 
 export function configuration(root) {
@@ -39,10 +40,11 @@ export function configuration(root) {
   if (config.version !== 1 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(config.projectId) || config.projectId.length > 24) throw new Error('orca.json 需要 version 1 和至多 24 字符的 projectId（小写字母、数字、连字符）');
   object(config.bots, 'bots', roles);
   // Seed only newly introduced roles, never rename existing bindings.
-  const missing = ['architect', 'ux'].filter(role => !Object.hasOwn(config.bots, role));
+  const missing = ['architect'].filter(role => !Object.hasOwn(config.bots, role));
   for (const role of missing) config.bots[role] = `${config.projectId}-${role}`;
-  for (const role of roles) if (typeof config.bots[role] !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(config.bots[role]) || config.bots[role].length > 40) throw new Error(`bots.${role} 需要至多 40 字符的小写名字`);
-  if (new Set(Object.values(config.bots)).size !== roles.length) throw new Error('各角色的 bot 必须使用不同名字');
+  for (const role of [...requiredRoles, ...(Object.hasOwn(config.bots, 'ux') ? ['ux'] : [])]) if (typeof config.bots[role] !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(config.bots[role]) || config.bots[role].length > 40) throw new Error(`bots.${role} 需要至多 40 字符的小写名字`);
+  const names = Object.values(config.bots);
+  if (new Set(names).size !== names.length) throw new Error('各角色的 bot 必须使用不同名字');
   object(config.repos, 'repos', ['frontend', 'backend']);
   for (const role of ['frontend', 'backend']) if (config.repos[role] !== null && (typeof config.repos[role] !== 'string' || !/^id:.+/.test(config.repos[role]))) throw new Error(`repos.${role} 需要 Orca id: 标识或 null（按路径发现）`);
   const change = old === null || missing.length > 0
@@ -186,6 +188,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   let callerRole = null;
   for (const role of roles) {
     const name = config.bots[role];
+    if (!name) continue;
     const matches = listing.bots.filter(bot => bot.name.toLowerCase() === name.toLowerCase());
     if (matches.length > 1) throw new Error(`本机有多个同名 bot：${name}`);
     const bot = matches[0];
@@ -226,7 +229,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
     }
     bots.push({ role, name, id: bot.id, agent: bot.agent, home, status: bot.paused ? 'paused' : 'bound', files: hashes });
     if (!saved || digest(encode(saved.files)) !== digest(encode(hashes))) pending.push({ kind: 'registration', role, detail: `${name} 需要 apply 登记当前文件版本` });
-    if (bot.paused) pending.push({ kind: 'paused', role, detail: `${name} 在 Orca 中已暂停` });
+    if (bot.paused && role !== 'ux') pending.push({ kind: 'paused', role, detail: `${name} 在 Orca 中已暂停` });
   }
   const database = planDatabase(root, bots, state, client, changes, conflicts, pending);
   database.githubRegistry = readRegistryConfig(repos.backend.checkout);

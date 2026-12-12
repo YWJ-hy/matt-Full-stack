@@ -21,10 +21,70 @@ function workspace() {
     { type: 'session_meta', payload: { id: chat } }, ...messages.map(message => ({ type: 'event_msg', payload: { type: 'user_message', message } }))
   ].map(o => JSON.stringify(o)).join('\n'));
   const origin = `codex:${chat}`;
-  return { root, api, cli, reply, prepare: (id, code) => cli('ux-review', ['prepare', id, '--return-to', origin], code),
+  return { root, api, cli, reply, origin, prepare: (id, code) => cli('ux-review', ['prepare', id, '--return-to', origin], code),
     confirm: (id, ask, code) => cli('ux-review', ['confirm', id, '--id', ask.id, '--via', 'codex'], code),
     approve: (key, code, extra = []) => cli('tasks', ['approve', key, '--return-to', origin, '--basis', '批准业务场景', ...extra], code) };
 }
+
+test('复杂页面可以按用户选择直接做；待决业务任务和规格改版不能靠旧选择放行', () => {
+  const { api, origin, cli, approve, reply } = workspace();
+  const id = 'batch', key = `frontend/${id}/T1`, blocked = `frontend/${id}/T2`, independent = `backend/${id}/T3`;
+  put(api, `specs/${id}/shared.md`, `# 批量审批\nUX: choice ${key}\nBlocked-Task: ${blocked}\n`);
+  put(api, `specs/${id}/api.md`, 'v1 批量提交可部分成功');
+  assert.match(approve(key, 1), /选择/);
+  assert.equal(approve(independent).status, 'approved');
+  assert.match(approve(blocked, 1), /未决业务/);
+  const question = cli('ux-review', ['choose', id, '--return-to', origin]);
+  assert.deepEqual(question.tasks, [key]);
+  assert.deepEqual(question.options, ['直接做，成品再看', '先看关键交互方案，再开工']);
+  const record = ['record-choice', id, '--id', question.id, '--via', 'codex'];
+  assert.match(cli('ux-review', record, 1), /待用户确认/);
+  reply(`${question.id} 直接做，成品再看`);
+  assert.equal(cli('ux-review', record).mode, 'direct');
+  assert.equal(approve(key).ux.mode, 'direct');
+  assert.equal(existsSync(join(api, `specs/${id}/ux`)), false);
+  assert.equal(cli('ux-review', ['choose', id, '--return-to', origin]).id, question.id);
+  put(api, `specs/${id}/api.md`, 'v2 接口地址改为 /batch，仍支持部分成功');
+  assert.equal(cli('ux-review', ['choose', id, '--return-to', origin]).id, question.id);
+  put(api, `specs/${id}/T1/frontend.md`, 'v2 批量提交业务改为必须全部成功');
+  assert.match(cli('tasks', ['claim', key, '--at', '1', '--actor', 'matt'], 1), /选择/);
+});
+
+test('选择先看方案，只阻塞列出的任务；同版方案确认后才能开工，文件改动使确认过期', () => {
+  const { api, origin, cli, approve, confirm, reply } = workspace();
+  const id = 'withdraw', key = `frontend/${id}/T1`, independent = `backend/${id}/T2`;
+  put(api, `specs/${id}/shared.md`, `# 撤回申请\nUX: choice ${key}\n`);
+  put(api, `specs/${id}/ux/index.html`, '<button>撤回</button>');
+  const prepare = code => cli('ux-review', ['prepare', id, '--return-to', origin, '--revision', 'ux-v1'], code);
+  assert.match(prepare(1), /尚未选择/);
+  const choice = cli('ux-review', ['choose', id, '--return-to', origin]);
+  reply(`${choice.id} 先看关键交互方案，再开工`);
+  assert.equal(cli('ux-review', ['record-choice', id, '--id', choice.id, '--via', 'codex']).mode, 'review');
+  assert.equal(approve(independent).status, 'approved');
+  assert.match(approve(key, 1), /尚未经用户确认/);
+  const preview = prepare();
+  assert.deepEqual(preview.tasks, [key]);
+  reply(`${preview.id} 确认本版关键交互`);
+  confirm(id, preview);
+  assert.equal(approve(key).ux.approvalId, preview.id);
+  put(api, `specs/${id}/ux/index.html`, '<button>立即撤回</button>');
+  assert.match(cli('tasks', ['claim', key, '--at', '1', '--actor', 'matt'], 1), /原型文件已变化/);
+});
+
+test('登记原会话里已经明确的选择，不要求用户再回复一次', () => {
+  const { api, origin, cli, approve, reply } = workspace();
+  const id = 'list', key = `frontend/${id}/T1`, quote = '按现有风格直接做，成品再看';
+  put(api, `specs/${id}/shared.md`, `UX: choice ${key}\n`);
+  reply(quote);
+  const choice = cli('ux-review', ['choose', id, '--return-to', origin]);
+  const record = ['record-choice', id, '--id', choice.id, '--via', 'codex', '--event', 'L2'];
+  assert.match(cli('ux-review', [...record, '--quote', '先给我看方案'], 1), /待用户确认/);
+  assert.equal(cli('ux-review', [...record, '--quote', quote]).receipt.answer, quote);
+  assert.equal(approve(key).ux.mode, 'direct');
+  put(api, `specs/${id}/shared.md`, `UX: choice ${key}\n扩大业务范围\n`);
+  const revised = cli('ux-review', ['choose', id, '--return-to', origin]);
+  assert.match(cli('ux-review', ['record-choice', id, '--id', revised.id, '--via', 'codex', '--event', 'L2', '--quote', quote], 1), /本版/);
+});
 
 test('整版原型是跨端开工门槛，局部反馈和旧修订不能解锁；不需要 Git、后端或 Impeccable', () => {
   const { root, api, cli, prepare, confirm, approve, reply } = workspace();

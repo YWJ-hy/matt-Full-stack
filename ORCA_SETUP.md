@@ -81,7 +81,7 @@ node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 node bin/matt-orca.mjs plan --workspace "$project" --json
 ```
 
-`plan` 只读。核对输出中 `config` 的 `projectId`、六个 bot 的名字和仓库映射。新项目采用默认值时可直接执行下方 `apply`。**自定义项目 ID 时，须在第一次 `matt-orca.mjs apply` 前确定。** 即使尚未创建 bot，首次 `apply` 也会把 `projectId` 保存到 `.matt/private/orca-install.json`，后续安装按这个 ID 校验项目身份。
+`plan` 只读。核对输出中 `config` 的 `projectId`、配置的 bot 名字和仓库映射。新项目采用默认值时可直接执行下方 `apply`。**自定义项目 ID 时，须在第一次 `matt-orca.mjs apply` 前确定。** 即使尚未创建 bot，首次 `apply` 也会把 `projectId` 保存到 `.matt/private/orca-install.json`，后续安装按这个 ID 校验项目身份。
 
 需要自定义时，将 `plan --json` 返回的 `config` 对象保存为消费父目录的 `.matt/orca.json`。文件已存在就编辑对应字段。以下示例展示其结构。
 
@@ -94,8 +94,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
     "frontend": "ticket-frontend",
     "backend": "ticket-backend",
     "quality": "ticket-quality",
-    "architect": "ticket-architect",
-    "ux": "ticket-ux"
+    "architect": "ticket-architect"
   },
   "repos": {
     "frontend": null,
@@ -104,7 +103,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 }
 ```
 
-自动名称带项目路径的短摘要，以区分同名目录。`projectId` 最长 24 字符，bot 名字最长 40 字符且彼此不同，两者都用小写字母或数字，可用单个连字符分隔。`repos` 的 `null` 表示按 `.matt/workspace.json` 的实际仓库路径发现。多个 Orca 项目指向同一目录时，填从本机 `orca repo list --environment local --json` 核实的 `id:<项目ID>`。编辑配置后重新运行上面的 `plan --json`，确认输出中的实际 ID、名字和仓库均符合预期。
+默认不配置专用 UX Bot。需要时在 `bots` 中增加 `"ux": "ticket-ux"`，按下节登记；已有配置和绑定会保留。自动名称带项目路径的短摘要，以区分同名目录。`projectId` 最长 24 字符，bot 名字最长 40 字符且彼此不同，两者都用小写字母或数字，可用单个连字符分隔。`repos` 的 `null` 表示按 `.matt/workspace.json` 的实际仓库路径发现。多个 Orca 项目指向同一目录时，填从本机 `orca repo list --environment local --json` 核实的 `id:<项目ID>`。编辑配置后重新运行上面的 `plan --json`，确认输出中的实际 ID、名字和仓库均符合预期。
 
 ```powershell
 node bin/matt-orca.mjs apply --workspace "$project"
@@ -173,7 +172,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 | 1 | 配置错误、文件冲突或 Orca 调用失败 |
 | 2 | `apply / doctor` 还有待创建、待登记、待同步、已暂停或共享约定缺失等事项 |
 
-`doctor.status` 为 `ready` 且二次预览的 `changes`、`conflicts`、`pending` 均为空时，可报告「六个 bot 已就绪」。有待处理项时说明具体角色和所需操作，完成后继续校验。在**发起安装的会话**汇报父目录、前后端仓库、`documents.agentDocs` 与 `documents.specs` 的实际路径、六个 bot 的名字和绑定状态，以及 `sessions` 中实际的 worktree 设置和模型来源。
+`doctor.status` 为 `ready` 且二次预览的 `changes`、`conflicts`、`pending` 均为空时，可报告「团队已就绪」。未配置 UX Bot 或已绑定的 UX Bot 暂停不算待处理。其余待处理项说明具体角色和所需操作，完成后继续校验。在**发起安装的会话**汇报父目录、前后端仓库、`documents.agentDocs` 与 `documents.specs` 的实际路径、实际 bot 名字和绑定状态，以及 `sessions` 中实际的 worktree 设置和模型来源。
 
 从 `doctor --json` 的 `e2e` 和 `e2eProvider` 读取验收配置，单独汇报 E2E 状态。
 
@@ -187,7 +186,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 ### 需求评审与本机 UX 预览
 
-Matt 只协调。用 `delegate-review --to architect` 派架构师调查；架构师在当前规格修订记录是否需要 UX 及原因。Quality 通过 `--to quality` 设计同版用例。需要 UX 时，Matt 用 `--to ux` 派原型，正文限定实际 `documents.specs` 下的 `<需求ID>/ux/` 和要演示的场景。UX 返回可点击的 `index.html`、走查步骤与修订；使用相对本地资源和模拟数据，无需截图、后端服务、E2E 或 Impeccable。项目父目录 `.matt/private/review-requests/` 保留按角色、请求标识去重的发送回执。
+Matt 只协调。用 `delegate-review --to architect` 派架构师调查，Quality 通过 `--to quality` 设计同版用例。遇到新页面或未定稿交互，Matt 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
 
 原型交回或改版后，Matt **直接在发起需求的本机 Orca 原会话**从自己的 bot home 执行：
 
@@ -197,7 +196,7 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 
 此处是需求目录 ID，不带派单修订后缀。入口由共享 `prototypeEntry(root, requirementId)` 校验，不接受自填 URL。预览只在本机运行：先核对 Matt 的 `self`、绑定 ID 和实际 home，通过 `agent-context` 核验本机命令参数，再由 Orca `tab create --worktree current --focus --environment local --json` 创建可见页面；取 `result.browserPageId`，用 `goto --page <ID> --url <本地 file: URL> --environment local --json` 导航。回执 URL 与入口一致，命令才退出 0 并返回 `status: opened`、`entry`、`url`、`request` 和 `browserPageId`。命令依据：Orca 源码 `df683a9f82b9` 的 `src/cli/browser/browser-tab.ts`、`browser-nav.ts` 与 `src/shared/browser/navigation/browser-url.ts`。若客户端不支持、入口无效、页面 ID 缺失或导航失败，退出 1，按具体错误在原会话核对；不调用系统浏览器、不启动对外服务、不上传，也不把失败或打开页面当审批。
 
-Matt 一起展示本版规格、用例和架构师的 UX 判定。**需要 UX 时，用户明确同意整版原型后才能开始任何实现**；局部同意、提出调整或未回复时留在评审，改版后重新展示。无需 UX 时沿用既有业务批准和分批派单；父目录 `node .matt/runtime/tasks.mjs list` 可查共同账本。评审无需 git commit，提交、合回及清理由用户单独授权。
+用户确认本版关键交互后才派受影响的实现任务；其余独立且获批的任务可继续。选直接做时，不派设计、不安排中途演示。父目录 `node .matt/runtime/tasks.mjs list` 可查共同账本。评审无需提交，提交、合回及清理由用户单独授权。
 
 ## 4. 模型规则
 
@@ -220,7 +219,7 @@ Orca 的 bot 消息接口没有模型覆盖参数，因此显式模型随任务�
 
 更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`，按第 3 节核对团队和 E2E 状态。已登记团队的配置文件升级可从普通终端进行，提出新 bot 卡片仍须主控会话。
 
-- 旧四角色配置只补 `architect` 和 `ux`，五角色配置只补 `ux`（默认名 `<projectId>-ux`）；保留现有自定义名字、仓库选择和绑定。普通终端可预览升级，Matt 提出缺失的创建卡片，UX 在自己的 home 登记后再验 `doctor`。
+- 旧四角色配置只补 `architect`；已有 UX Bot 的配置和绑定保留，原有待审单不会因升级而自动放行。
 - `.matt/private/orca-install.json` 保存 bot ID、实际 home、受管文件摘要和卡片状态；每个 bot home 的 `.matt-orca.json` 标识其项目与角色。
 - `SOUL.md` 只更新 `matt-orca` 标记段，段外内容与 `MEMORY.md` 保留。技能文件按上次安装摘要更新；本地修改冲突时整批文件同步停止。将项目偏好放在 SOUL 标记段之外；`plan --json` 的 `conflicts[].proposed` 给出新版内容，`scope: section` 表示仅替换标记段，`file` 表示完整文件。接受新版后重新预览。
 - 已停止管理的旧文件保留；清单不再把它们当作当前模板。安装器不会清理工作树、自动合并或删除 bot。

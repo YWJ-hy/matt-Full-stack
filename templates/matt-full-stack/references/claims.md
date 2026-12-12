@@ -22,4 +22,4 @@
 
 旧工作区可运行 `migrate` 立即拆分历史，也可等下次登记任务时自动迁移。备份或恢复时一起保留索引和 `task-history/`。写入使用短时互斥锁和原子替换。若持续提示锁占用，核实 `.matt/private/tasks.lock` 中的本机 PID 和进程；只在确认写入进程已经退出后解除残留锁。读取原记录再恢复，避免重发或重建工作树。
 
-需要 UX 的需求，其所有开发任务键都使用同一需求目录 ID。`approve`、`claim`、`sent`、`accept` 和 `start` 检查[整版 UX 批准](ux.md)，逐页反馈或 `design-answer` 不能解锁开发。
+完整需求的任务键使用同一需求目录 ID。`approve`、`claim`、`sent`、`accept` 和 `start` 核对[本任务适用的交互选择和方案回执](ux.md)，核对规格中的待决业务任务。逐页反馈或 `design-answer` 不替代开工选择或方案确认。

@@ -6,7 +6,7 @@ Matt 按父层分流选定完整功能流程后，将核实的需求正文、影
 
 收到草案后，Matt 从 `shared.md` 打开本版采用的数据设计，核对修订和覆盖的场景。给 Quality 的正文附需求 ID、本地草案及适用模型的路径、修订、场景 ID 和用例可写范围。Quality 从同版规则独立设计用例，交回场景对应的用例 ID、路径、修订和未决预期。Matt 将影响业务的选择连同用例交用户确认。上述委派分别使用 `--to architect` 和 `--to quality`。
 
-架构师在每版 spec 写明 UX 需要与否及理由。需要时由 Matt 另用 `--to ux` 发送同版场景、已采用的本地设计、待确认的交互和唯一可写的 `<documents.specs>/<需求ID>/ux/`；无需 UX 时保留判定，不制造空原型。
+架构师在本版 spec 标出交互选择的范围和未决业务任务。Matt 按父层 `references/ux.md` 在开工确认里给选项，不分析页面；用户选择先看方案之后才发设计单。
 
 从 Matt bot home 读取 `skills/matt-orca/project.json`，将 `installer` 和 `workspaceRoot` 的实际绝对路径代入命令。
 
@@ -20,9 +20,11 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to architect 
 - 重查同一委派使用相同请求标识和正文。补充或修订使用新的请求标识，并传 `--chat <原聊天ID>`。从目标 bot 的回信或 `orca bot chats --bot <目标 bot 名>` 核对该 ID。
 - 目标不可用时报告派发受阻。发送中断或缺少消息 ID 时保留原请求和正文，按 Orca 回执指引或目标聊天核对送达情况。已送达的委派在原聊天续接。确认未送达并解决阻塞后，再用新的请求标识发送。
 
-### UX 预览与整版批准
+### 交互方案委派与预览
 
-先按父层 `references/ux.md` 登记 `ux-review.mjs prepare`；成功预览后再收取本人整版答复并运行 `confirm`，用同一修订交接开发。UX 返回本版 `ux/index.html`、走查步骤、覆盖场景和未决项。入口和配套资源只在实际规格目录，使用合成数据，不需要截图、后端或启动开发服务器。Matt 在**用户原来的 Matt 会话**从自己的 bot home 运行（不是新聊天、UX worker 或操作系统的浏览器）：
+用户选先看方案后，用 `delegate-review --to design --requirement <需求ID>`（另传 `--workspace`、`--subject`、`--body-file`）。正文列出选择回执对应的任务、同版规格、采用的设计、待展示场景及唯一可写的 `<documents.specs>/<需求ID>/ux/`。安装器优先发给可用的 UX Bot，否则发给前端 Bot，标题标为「UX 设计（仅方案）」。同一需求使用同一负责人，原聊天续改；暂停、恢复和送达不明不触发自动重派。
+
+负责人返回方案后，按父层 `references/ux.md` 运行 `prepare`。Matt 在**用户原来的 Matt 会话**从自己的 bot home 运行（不是新聊天、UX worker 或操作系统的浏览器）：
 
 ```text
 node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID>" --json
@@ -30,7 +32,7 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 `--request` 是需求目录的 ID，不是派单去重标识 `<需求ID>/v1`。入口由共享 `prototypeEntry` 解析，不接受任意路径或 URL。只有 `opened`、`browserPageId` 和本地入口导航回执一致才可报告已打开。失败时在原会话说明错误、实际入口（如已解析）及需核对的客户端或绑定，保留本版待审；不自动重试、启用系统浏览器或发布外链。
 
-Matt 只协调：同一次评审展示同版规格、Quality 用例、UX 判定与所需可点击原型。用户不同意或只同意一部分，由原责任 bot 改版，再预览和确认整版。对架构师判定需要 UX 的需求，只有用户明确同意**整版原型当前修订**才能开始任何产品实现，包括单端、拆包和下游接口；打开页面、bot 回执、E2E 或 Impeccable 检查都不算批准。评审不以 E2E、Impeccable 或 git commit 为前提。
+预览成功后在原会话收取本版方案答复并运行 `confirm`。用户要求修改时由原负责人在原聊天续改；未确认时只阻塞受影响任务。打开页面、bot 回执或测试都不算批准。
 
 ### 确认后的 ADR 续派
 
@@ -38,7 +40,7 @@ Matt 只协调：同一次评审展示同版规格、Quality 用例、UX 判定�
 
 ## 实现派单与回执
 
-业务批准后（需 UX 时还须整版原型获批），Matt 派单与前后端直接接单共用父层 `references/claims.md`。发送前取得 claim，正文携带任务键、claimId、批准范围与回报会话。有 worker 时由收件方先 accept，再建树并启动 worker，收到真实启动回执后 start。直收者自己执行时使用同一协议。跨端证据交 Matt，原会话负责把结果送达用户。相同任务的阶段和返修按原执行会话定向续接，已有运行先核对回执。
+业务批准及本任务适用的交互手续齐备后，Matt 派单与前后端直接接单共用父层 `references/claims.md`。发送前取得 claim，正文携带任务键、claimId、批准范围与回报会话。有 worker 时由收件方先 accept，再建树并启动 worker，收到真实启动回执后 start。直收者自己执行时使用同一协议。跨端证据交 Matt，原会话负责把结果送达用户。相同任务的阶段和返修按原执行会话定向续接，已有运行先核对回执。
 
 轻量单传已授权任务卡、预期和基线。完整单每次只交接一张任务，写明项目与需求 ID、批准的 spec 修订或故障预期、场景 ID、责任仓库、实际 checkout 与起始 SHA、可编辑范围、测试边界、模型解析结果、返回地址。完整单从任务入口选取收件端的实施说明，随单附共用规则、用例和适用的接口修订。本端派审沿用同一组输入。交接时使用 `project.json` 的 `documents.specs` 下对应文件的绝对路径和获批修订，用 `documents.agentDocs` 下的工单与领域规则。完整指南在父目录 `.agents/skills/matt-full-stack/references/`。
 

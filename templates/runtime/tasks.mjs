@@ -272,9 +272,10 @@ function transition(tasks, command, key, options, receipt) {
     task.status = decision.resumeStatus;
     delete task.designDecision;
   } else if (command === 'approve') {
-    const ux = dispatchUx(root, key, task?.ux, true);
+    const ux = dispatchUx(root, key, task?.ux, true, options['return-to']);
     task = approve(tasks, task, key, options);
     if (ux) task.ux = ux;
+    else delete task.ux;
   } else if (command === 'verify' || command === 'merged') {
     recordOutcome(tasks, task, command, options);
   } else if (command === 'follow') {

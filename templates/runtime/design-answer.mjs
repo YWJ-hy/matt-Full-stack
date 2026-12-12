@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { systemEnv } from './system-env.mjs';
 
-function selected(decision, text) {
-  return decision.options.find(option => text?.trim() === `${decision.id} ${option}`);
+function selected(decision, text, event) {
+  if (!decision.event) return decision.options.find(option => text?.trim() === `${decision.id} ${option}`);
+  if (decision.event === event) return decision.priorOptions.find(option => text?.trim() === option);
 }
 
 // Read only the bound rollout. Persist only the matching user event reference.
@@ -26,7 +27,7 @@ function codexAnswer(decision) {
         for (let i = lines.length - 1; i > 0; i--) {
           const event = JSON.parse(lines[i]);
           if (event.type !== 'event_msg' || event.payload?.type !== 'user_message') continue;
-          const answer = selected(decision, event.payload.message);
+          const answer = selected(decision, event.payload.message, `L${i + 1}`);
           if (answer) return { answer, source: `${decision.origin}/${entry.name}#L${i + 1}` };
         }
       }
@@ -46,7 +47,7 @@ function orcaAnswer(decision) {
   if (!Array.isArray(rows)) return;
   for (const row of [...rows].reverse()) {
     if (row.role !== 'user') continue;
-    const answer = selected(decision, row.text ?? row.content);
+    const answer = selected(decision, row.text ?? row.content, row.id ?? row.timestamp);
     if (answer) return { answer, source: `${decision.origin}/${row.id ?? row.timestamp ?? decision.id}` };
   }
 }
@@ -75,4 +76,9 @@ export function verifyAnswer(decision, via) {
   try { receipt = channel(decision); } catch { /* An unavailable or unreadable host leaves the question pending. */ }
   if (!receipt) throw new Error('待用户确认：尚无与当前问题匹配的用户答复，或宿主回执不可读');
   return receipt;
+}
+
+export function verifyPriorAnswer(decision, via, event, priorOptions) {
+  if (!event?.trim() || !['codex', 'orca'].includes(via)) throw new Error('已有选择需要原会话中的用户消息编号及 --via codex|orca');
+  return verifyAnswer({ ...decision, event, priorOptions }, via);
 }
