@@ -16,7 +16,9 @@
 
 **读进度。** `summary [<键>]` 显示实现进度、负责派审的接单会话 `reviewRequester`、阻塞依赖、组合验收与合回结果。审查是否完成以同版报告为据。旧单缺验收或合回回执显示 `unrecorded`。`tasks.md` 只维护计划和依赖。查单个任务的回执用 `list <键>`。按时间查整个需求的派单、进展和交接用 `history <需求 ID>`，如 `history reschedule`。
 
-**登记收尾。** 验收前从 `summary <键>` 固定 `candidate` 并随单传给 Quality，同时核对实际候选 SHA、目标和部署版本。本单派发会话收到同版回执后执行 `verify <键> --at <版本> --actor <派发会话> --candidate <受验时的标识> --result passed|failed|unverified|not-run --evidence "<交付单或任务卡的结果引用、实际候选版本对>"`。跨端任务在各端 `--integration` 列出需一起验收的其他端，按端登记同一份组合证据。E2E 关闭填 `not-run`，环境缺失填 `unverified`。依赖换版后保留旧版证据，重新核验。试合并目标或部署变化也须按实际 SHA 重新核验。实际按授权合回后执行 `merged <键> --at <版本> --actor <派发会话> --evidence "<合入回执与实际 SHA>"`。这两项登记都只记录已发生的动作。
+**登记收尾。** 验收前先按[工作树指南](worktrees.md)核对并抓取适用的上游，再从 `summary <键>` 固定 `candidate`，连同 `targets` 和实际候选 SHA、部署版本传给 Quality。本单派发会话收到同版回执后执行 `verify <键> --at <版本> --actor <派发会话> --candidate <受验时的标识> --result passed|failed|unverified|not-run --evidence "<交付单或任务卡的结果引用、实际候选版本对>"`。跨端任务在各端 `--integration` 列出需一起验收的其他端，按端登记同一份组合证据。E2E 关闭填 `not-run`，环境缺失填 `unverified`。实际按授权合回后执行 `merged <键> --at <版本> --actor <派发会话> --evidence "<合入回执与实际 SHA>"`。这两项登记都只记录已发生的动作。
+
+`summary` 和 `verify` 默认沿用上次记录的合并目标，首次使用各端映射仓库的当前分支。实际目标不同时，两条命令都传相同的 `--target-branch backend=<分支名>` 或 `--target-branch frontend=<分支名>`（可分别指定两端）。`candidate` 绑定本地目标和已抓取的上游提交；命令不会自动 `fetch`。任一端目标或上游提交变化时，旧回执保留，当前验收显示 `stale`，须按新版本复验。升级前未绑定目标的通过记录也显示 `stale`。实际候选或部署版本变化时仍须按实际 SHA 复验，不以 `candidate` 代替版本核对。
 
 旧工作区可运行 `migrate` 立即拆分历史，也可等下次登记任务时自动迁移。备份或恢复时一起保留索引和 `task-history/`。写入使用短时互斥锁和原子替换。若持续提示锁占用，核实 `.matt/private/tasks.lock` 中的本机 PID 和进程；只在确认写入进程已经退出后解除残留锁。读取原记录再恢复，避免重发或重建工作树。
 

@@ -1,6 +1,7 @@
-import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { closeSync, mkdirSync, openSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { dirname } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { encode, json, safePath } from './workspace-files.mjs';
@@ -8,14 +9,15 @@ import { detailedTask, loadLedger, migrateLedger, timeline, updateTask } from '.
 import { dispatchUx } from './ux-review.mjs';
 import { verifyAnswer } from './design-answer.mjs';
 import { roleConstraints } from './docs.mjs';
+import { systemEnv } from './system-env.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const commands = {
-  list: [], summary: [], history: [], migrate: [], approve: ['basis', 'return-to', 'needs', 'integration', 'at'],
+  list: [], summary: ['target-branch'], history: [], migrate: [], approve: ['basis', 'return-to', 'needs', 'integration', 'at'],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
   progress: ['at', 'actor', 'evidence', 'tree'], deliver: ['at', 'actor', 'evidence'],
-  verify: ['at', 'actor', 'candidate', 'result', 'evidence'], merged: ['at', 'actor', 'evidence'],
+  verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch'], merged: ['at', 'actor', 'evidence'],
   cancel: ['at', 'evidence'], hold: ['at', 'evidence'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
   'design-hold': ['at', 'revision', 'question', 'option', 'recommendation', 'impact'],
   'design-answer': ['at', 'id', 'revision', 'via'],
@@ -53,15 +55,65 @@ function inspect(tasks, task) {
     developmentBlockedBy: blockers(tasks, task.needs, task.inputs), integrationBlockedBy: blockers(tasks, task.integration) };
 }
 
-function summary(tasks, task) {
+function readTarget(role, branch) {
+  const repo = json(root, '.matt/workspace.json', {})[role]?.repo;
+  if (typeof repo !== 'string' || !repo || /[\\/]/.test(repo) || repo === '.' || repo === '..') return null;
+  try {
+    const checkout = realpathSync(resolve(root, repo));
+    const git = (...args) => execFileSync('git', ['--no-optional-locks', ...args], {
+      cwd: checkout, env: systemEnv(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    }).trimEnd();
+    if (dirname(checkout) !== realpathSync(root) || realpathSync(git('rev-parse', '--show-toplevel')) !== checkout) return null;
+    const ref = branch ? `refs/heads/${branch}` : git('symbolic-ref', '--quiet', 'HEAD');
+    if (!ref.startsWith('refs/heads/')) return null;
+    const match = git('for-each-ref', '--format=%(refname)%09%(objectname)%09%(upstream)', '--', ref)
+      .split('\n').map(line => line.split('\t')).find(([name]) => name === ref);
+    if (!match) return null;
+    const [, sha, upstreamRef] = match;
+    const upstream = upstreamRef || null;
+    let upstreamSha = null;
+    if (upstream) {
+      try { upstreamSha = git('rev-parse', '--verify', '--end-of-options', `${upstream}^{commit}`); }
+      catch { return { branch: ref.slice('refs/heads/'.length), sha, upstream, upstreamSha: null }; }
+    }
+    return { branch: ref.slice('refs/heads/'.length), sha, upstream, upstreamSha };
+  } catch { return null; }
+}
+
+function targetReader(flags = []) {
+  const selected = new Map();
+  for (const value of flags) {
+    const match = /^(frontend|backend)=(.+)$/u.exec(value);
+    if (!match || selected.has(match[1])) throw new Error('目标分支使用 --target-branch frontend=<分支> 或 backend=<分支>，每端一次');
+    selected.set(match[1], required(match[2], '目标分支'));
+  }
+  const cache = new Map();
+  return task => {
+    const roles = [...new Set([task.key, ...task.integration].map(key => key.split('/')[0]))].sort();
+    if ([...selected.keys()].some(role => !roles.includes(role))) throw new Error('目标分支必须属于本次验收的组合');
+    return Object.fromEntries(roles.map(role => {
+      const branch = selected.get(role) ?? task.verification?.targets?.[role]?.branch;
+      const key = JSON.stringify([role, branch]);
+      if (!cache.has(key)) cache.set(key, readTarget(role, branch));
+      return [role, cache.get(key) ?? (branch ? { branch, sha: null } : null)];
+    }));
+  };
+}
+
+function summary(tasks, task, targetsFor) {
   const { developmentBlockedBy, integrationBlockedBy } = inspect(tasks, task);
   const pair = task.integration.map(key => [key, tasks.find(other => other.key === key)?.deliveryVersion ?? null]);
-  const candidate = task.status === 'delivered' ? createHash('sha256')
-    .update(JSON.stringify([task.key, task.deliveryVersion, pair, developmentBlockedBy, integrationBlockedBy])).digest('hex') : null;
+  const inputs = [task.key, task.deliveryVersion, pair, developmentBlockedBy, integrationBlockedBy];
+  const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  const targets = task.status === 'delivered' ? targetsFor(task) : null;
+  const candidate = targets ? hash([...inputs, targets]) : null;
   let acceptance = task.verification?.result ?? 'unrecorded';
-  if (task.verification && task.verification.candidate !== candidate) acceptance = 'stale';
+  if (task.verification) {
+    const legacyNonPass = !task.verification.targets && acceptance !== 'passed';
+    if (task.verification.candidate !== (legacyNonPass && targets ? hash(inputs) : candidate)) acceptance = 'stale';
+  }
   return {
-    key: task.key, implementation: task.status, reviewRequester: task.owner ?? null, candidate,
+    key: task.key, implementation: task.status, reviewRequester: task.owner ?? null, candidate, targets,
     deliveryEvidence: candidate ? task.deliveryEvidence ?? task.history?.findLast(event => event.command === 'deliver')?.evidence ?? null : null,
     developmentBlockedBy, integrationBlockedBy, acceptance, acceptanceEvidence: task.verification?.evidence ?? null,
     merge: task.mergeEvidence ? 'merged' : 'unrecorded', mergeEvidence: task.mergeEvidence ?? null,
@@ -77,11 +129,14 @@ function recordOutcome(tasks, task, command, options) {
   }
   const result = options.result;
   if (!['passed', 'failed', 'unverified', 'not-run'].includes(result)) throw new Error('验收结果使用 passed、failed、unverified 或 not-run');
-  const { candidate, developmentBlockedBy, integrationBlockedBy } = summary(tasks, task);
+  const { candidate, targets, developmentBlockedBy, integrationBlockedBy } = summary(tasks, task, targetReader(options['target-branch']));
   if (options.candidate !== candidate) throw new Error('请按实际受验版本核对组合，保留原回执并在换版后复验');
   if (result === 'passed' && (developmentBlockedBy.length || integrationBlockedBy.length)) throw new Error('依赖未就绪，无法登记组合验收通过');
   if (result === 'passed' && json(root, '.matt/workflow.json').e2e?.enabled !== true) throw new Error('E2E 已关闭，请记录实际验收结果');
-  task.verification = { result, evidence, candidate };
+  if (result === 'passed' && Object.values(targets).some(target => !target?.sha || (target.upstream && !target.upstreamSha))) {
+    throw new Error('无法核实合并目标或其上游提交，请核对目标分支后复验');
+  }
+  task.verification = { result, evidence, candidate, targets };
 }
 
 function checkCycle(tasks, key, needs, visited = new Set()) {
@@ -254,14 +309,18 @@ function transition(tasks, command, key, options, receipt) {
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const flags = commands[command].map(name => [name, { type: 'string', multiple: ['needs', 'integration', 'option'].includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: 'string', multiple: ['needs', 'integration', 'option', 'target-branch'].includes(name) }]);
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   if (command === 'history') return timeline(loadLedger(), required(positionals[0], '需求 ID，例如 ticket-claim'));
   if (command === 'list' || command === 'summary') {
     const db = loadLedger();
     const selected = db.tasks.filter(task => !positionals.length || task.key === positionals[0]);
-    if (command === 'summary') return selected.map(task => summary(db.tasks, task));
+    if (command === 'summary') {
+      if (values['target-branch']?.length && !positionals.length) throw new Error('指定合并目标时请提供任务键');
+      const targetsFor = targetReader(values['target-branch']);
+      return selected.map(task => summary(db.tasks, task, targetsFor));
+    }
     return selected.map(task => inspect(db.tasks, positionals.length ? detailedTask(db, task) : task));
   }
   if (command === 'migrate' && positionals.length) throw new Error('migrate 迁移整个工作区，无需任务键');

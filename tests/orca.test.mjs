@@ -76,7 +76,7 @@ test('整版批准后两入口竞争同一认领，未登记项与开发依赖�
 });
 
 test('单端文案直收和跨端权限单分别记录派审人、受验组合与合回回执', () => {
-  const { root } = fixture();
+  const { root, frontend: uiRepo, backend: apiRepo } = fixture();
   const entry = join(root, '.matt/runtime/tasks.mjs');
   const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
   const summary = key => call('summary', key)[0];
@@ -103,6 +103,8 @@ test('单端文案直收和跨端权限单分别记录派审人、受验组合�
   step('merged', reviewed, '--actor', 'ui-chat', '--evidence', 'task.md#landed-sha');
   assert.equal(summary(local.key).merge, 'merged');
 
+  snapshot(uiRepo);
+  snapshot(apiRepo);
   put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
   const ui = 'frontend/delegate-reschedule', api = 'backend/delegate-reschedule';
   const batch = ['--basis', 'approved: supervisor only; denied writes nothing', '--return-to', 'matt-chat'];
@@ -125,6 +127,72 @@ test('单端文案直收和跨端权限单分别记录派审人、受验组合�
   assert.match(denied('verify', signed, ...verifyArgs(candidate)), /换版后复验/);
   step('verify', signed, '--actor', 'matt-chat', '--candidate', summary(ui).candidate, '--result', 'failed', '--evidence', 'delivery.md#pair-2');
   assert.equal(summary(ui).acceptance, 'failed');
+});
+
+test('合并目标前移后，原验收回执保留，但当前组合必须复验', () => {
+  const { root, backend } = fixture();
+  snapshot(backend);
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  const key = 'backend/payment';
+  const call = (...args) => JSON.parse(run(root, process.execPath, ['.matt/runtime/tasks.mjs', ...args]));
+  const step = (cmd, task, ...flags) => call(cmd, key, '--at', String(task.version), '--actor', 'matt', ...flags);
+  const summary = () => call('summary', key)[0];
+  const approved = call('approve', key, '--basis', 'v1 approved', '--return-to', 'matt');
+  const claim = step('claim', approved);
+  const working = step('start', claim, '--claim-id', claim.claimId);
+  const delivered = step('deliver', working, '--evidence', 'delivery.md#backend');
+  const original = summary().candidate;
+  const signed = step('verify', delivered, '--candidate', original, '--result', 'passed', '--evidence', 'delivery.md#quality-1');
+  assert.equal(summary().acceptance, 'passed');
+
+  put(backend, 'teammate.txt', 'new target content');
+  snapshot(backend);
+  const current = summary();
+  assert.equal(current.acceptance, 'stale');
+  assert.notEqual(current.candidate, original);
+  assert.equal(current.acceptanceEvidence, 'delivery.md#quality-1');
+  assert.match(run(root, process.execPath, ['.matt/runtime/tasks.mjs', 'verify', key, '--at', String(signed.version), '--actor', 'matt',
+    '--candidate', original, '--result', 'passed', '--evidence', 'late receipt'], 1), /换版后复验/);
+  step('verify', signed, '--candidate', current.candidate, '--result', 'passed', '--evidence', 'delivery.md#quality-2');
+  assert.equal(summary().acceptance, 'passed');
+});
+
+test('跨端验收按选定目标跟踪已抓取的上游提交，不受无关 checkout 分支影响', () => {
+  const { root, frontend, backend } = fixture();
+  snapshot(frontend);
+  snapshot(backend);
+  const git = (...args) => run(backend, 'git', args).trim();
+  const base = git('rev-parse', 'HEAD');
+  git('branch', 'release', base);
+  git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*');
+  git('update-ref', 'refs/remotes/origin/release', base);
+  git('branch', '--set-upstream-to=origin/release', 'release');
+
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  const call = (...args) => JSON.parse(run(root, process.execPath, ['.matt/runtime/tasks.mjs', ...args]));
+  const step = (cmd, task, ...flags) => call(cmd, task.key, '--at', String(task.version), '--actor', 'matt', ...flags);
+  const api = 'backend/payment', ui = 'frontend/payment';
+  const deliver = (key, ...flags) => {
+    const approved = call('approve', key, '--basis', 'v1 approved', '--return-to', 'matt', ...flags);
+    const claimed = step('claim', approved);
+    const working = step('start', claimed, '--claim-id', claimed.claimId);
+    return step('deliver', working, '--evidence', 'delivery.md#implementation');
+  };
+  deliver(api);
+  const delivered = deliver(ui, '--integration', api);
+  const target = ['--target-branch', 'backend=release'];
+  const [initial] = call('summary', ui, ...target);
+  assert.deepEqual(initial.targets.backend, { branch: 'release', sha: base, upstream: 'refs/remotes/origin/release', upstreamSha: base });
+  step('verify', delivered, ...target, '--candidate', initial.candidate, '--result', 'passed', '--evidence', 'delivery.md#quality');
+  put(backend, 'other-branch.txt', 'new content');
+  snapshot(backend);
+
+  assert.equal(call('summary', ui)[0].acceptance, 'passed');
+  git('update-ref', 'refs/remotes/origin/release', git('rev-parse', 'HEAD'));
+  const [current] = call('summary', ui);
+  assert.equal(current.targets.backend.sha, base);
+  assert.notEqual(current.targets.backend.upstreamSha, base);
+  assert.equal(current.acceptance, 'stale');
 });
 
 test('索引按需求定位前后端和子任务，只读取当前需求的已提交历史', () => {
