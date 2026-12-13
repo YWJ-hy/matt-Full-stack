@@ -6,19 +6,23 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { encode, json, safePath } from './workspace-files.mjs';
 import { detailedTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
+import { advance, deliveryReport } from './task-flow.mjs';
 import { dispatchUx } from './ux-review.mjs';
 import { verifyAnswer } from './design-answer.mjs';
 import { roleConstraints } from './docs.mjs';
 import { systemEnv } from './system-env.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
+const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
 const commands = {
-  list: [], summary: ['target-branch'], history: [], migrate: [], approve: ['basis', 'return-to', 'needs', 'integration', 'at'],
+  list: [], summary: ['target-branch'], history: [], migrate: [], approve: approvalFlags,
+  dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence'],
+  complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', 'dual', 'host', 'model', 'models'], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
-  progress: ['at', 'actor', 'evidence', 'tree'], deliver: ['at', 'actor', 'evidence'],
-  verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch'], merged: ['at', 'actor', 'evidence'],
-  cancel: ['at', 'evidence'], hold: ['at', 'evidence'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
+  progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent'], deliver: ['at', 'actor', 'evidence'],
+  verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch', 'agent'], merged: ['at', 'actor', 'evidence'],
+  cancel: ['at', 'evidence'], hold: ['at', 'evidence', 'reason'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
   'design-hold': ['at', 'revision', 'question', 'option', 'recommendation', 'impact'],
   'design-answer': ['at', 'id', 'revision', 'via'],
   use: ['at', 'actor'], release: ['at', 'actor'],
@@ -113,7 +117,7 @@ function summary(tasks, task, targetsFor) {
     if (task.verification.candidate !== (legacyNonPass && targets ? hash(inputs) : candidate)) acceptance = 'stale';
   }
   return {
-    key: task.key, implementation: task.status, reviewRequester: task.owner ?? null, candidate, targets,
+    key: task.key, ...(task.tier && { tier: task.tier }), implementation: task.status, reviewRequester: task.owner ?? null, candidate, targets,
     deliveryEvidence: candidate ? task.deliveryEvidence ?? task.history?.findLast(event => event.command === 'deliver')?.evidence ?? null : null,
     developmentBlockedBy, integrationBlockedBy, acceptance, acceptanceEvidence: task.verification?.evidence ?? null,
     merge: task.mergeEvidence ? 'merged' : 'unrecorded', mergeEvidence: task.mergeEvidence ?? null,
@@ -155,6 +159,12 @@ function approve(tasks, task, key, options) {
   const origin = required(options['return-to'], '原会话');
   const needs = (options.needs ?? []).map(taskKey);
   const integration = (options.integration ?? []).map(taskKey);
+  const tier = options.tier ?? task?.tier;
+  const tiers = ['fast', 'standard', 'full'];
+  if (tier !== undefined && !tiers.includes(tier)) throw new Error('--tier 使用 fast、standard 或 full');
+  if (task?.tier && tiers.indexOf(tier) < tiers.indexOf(task.tier)) throw new Error('已有任务不能降档');
+  if (tier === 'standard' && key.split('/').length !== 2) throw new Error('普通单使用 责任端/需求ID，不分包');
+  if (tier === 'fast' && [...needs, ...integration].some(dep => dep.split('/')[0] !== key.split('/')[0])) throw new Error('跨端任务至少使用 standard 档');
   checkCycle(tasks, key, needs);
   if (!task) {
     task = { key, version: 0, returns: [], history: [] };
@@ -162,6 +172,7 @@ function approve(tasks, task, key, options) {
   }
   if (!task.returns.includes(origin)) task.returns.push(origin);
   Object.assign(task, { basis, needs, integration, status: 'approved' });
+  if (tier) task.tier = tier;
   delete task.inputs;
   delete task.verification;
   delete task.mergeEvidence;
@@ -255,7 +266,10 @@ function transition(tasks, command, key, options, receipt) {
   if (task?.status === 'canceled' && !['follow', 'receipt', 'release', 'cleanup', 'retain', 'removed'].includes(command)) throw new Error('任务已取消');
   if (task?.cleanup && !['follow', 'receipt', 'removed', 'retain'].includes(command)) throw new Error('工作树正在清理或已移除，请先核对现场');
   if (task?.designDecision && !['design-answer', 'design-hold', 'cancel', 'follow', 'release', 'receipt'].includes(command)) throw new Error('待用户确认设计问题');
-  if (['claim', 'sent', 'accept', 'start'].includes(command)) dispatchUx(root, key, task.ux, false);
+  if (['claim', 'sent', 'accept', 'start'].includes(command)) dispatchUx(root, key, task.ux, false, undefined, task.tier);
+  if (options.stage !== undefined && !['implementation', 'test', 'review'].includes(options.stage)) throw new Error('--stage 使用 implementation、test 或 review');
+  if (options.reason !== undefined && !['rework', 'blocked'].includes(options.reason)) throw new Error('--reason 使用 rework 或 blocked');
+  for (const agent of options.agent ?? []) required(agent, '实际 Agent 标识');
   if (command === 'design-hold') {
     if (!key.startsWith('frontend/') || (!task.designDecision && !['approved','claimed','sent','accepted','working'].includes(task.status))) throw new Error('需要正在开发或待派的前端任务');
     const choices = [...new Set((options.option ?? []).map(value => required(value, '可选择的答复')))];
@@ -272,7 +286,7 @@ function transition(tasks, command, key, options, receipt) {
     task.status = decision.resumeStatus;
     delete task.designDecision;
   } else if (command === 'approve') {
-    const ux = dispatchUx(root, key, task?.ux, true, options['return-to']);
+    const ux = dispatchUx(root, key, task?.ux, true, options['return-to'], options.tier ?? task?.tier);
     task = approve(tasks, task, key, options);
     if (ux) task.ux = ux;
     else delete task.ux;
@@ -310,10 +324,16 @@ function transition(tasks, command, key, options, receipt) {
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const flags = commands[command].map(name => [name, { type: 'string', multiple: ['needs', 'integration', 'option', 'target-branch'].includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: name === 'dual' ? 'boolean' : 'string', multiple: ['needs', 'integration', 'option', 'target-branch', 'agent', 'reviewer'].includes(name) }]);
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   if (command === 'history') return timeline(loadLedger(), required(positionals[0], '需求 ID，例如 ticket-claim'));
+  if (command === 'finalize') {
+    const db = loadLedger();
+    const requirement = required(positionals[0], '需求 ID，例如 ticket-claim');
+    const targetsFor = targetReader();
+    return deliveryReport(db.tasks, requirement, timeline(db, requirement), task => summary(db.tasks, task, targetsFor));
+  }
   if (command === 'list' || command === 'summary') {
     const db = loadLedger();
     const selected = db.tasks.filter(task => !positionals.length || task.key === positionals[0]);
@@ -345,7 +365,12 @@ function main() {
     writeFileSync(fd, String(process.pid));
     const db = migrateLedger(loadLedger());
     if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };
-    const changed = updateTask(db, key, tasks => transition(tasks, command, key, values, receipt));
+    const changed = updateTask(db, key, tasks => advance(command, values, tasks.find(task => task.key === key),
+      (action, options) => transition(tasks, action, key, options, receipt)));
+    if (['dispatch', 'begin', 'complete'].includes(command)) {
+      const { history, designDecisions, ...current } = inspect(db.tasks, changed);
+      return current;
+    }
     return inspect(db.tasks, changed);
   } finally {
     closeSync(fd);

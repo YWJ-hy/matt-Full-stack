@@ -1,6 +1,10 @@
 # 业务用例与端到端验收
 
-从消费父目录运行 `node .matt/runtime/run.mjs plan` 读取 `enabled` 和 `provider`。轻量单直接使用任务卡的具名预期，执行时把观察结果写回卡内。使用 Midscene 时关联相应用例 YAML。Orca 完整功能单由 Quality 在评审前设计业务验收用例，其他宿主由父层验收会话负责。关闭 E2E 时仍设计用例并做本端测试与审查；开启时再按所选执行工具验证真实版本。
+从消费父目录运行 `node .matt/runtime/run.mjs plan` 读取 `enabled` 和 `provider`。关闭 E2E 时各端仍测试、独立审查，派发者汇总并记 `not-run`，不再派 Quality 收尾。开启时按所选工具验证真实组合，Midscene 关联用例 YAML。
+
+- 轻量单：接单方按卡内具名预期执行并写回，不另派 Quality。
+- 普通单：Matt 复用卡内具名用例，只有需要补充专业用例时才请 Quality 协助。启用 E2E 后由 Quality 执行，结果写卡内交付记录或交付单。
+- 完整单：Quality 按下节在评审前设计独立用例，启用 E2E 后再执行。其他宿主由父层验收会话承担 Quality 职责。
 
 ## 开发前定用例
 
@@ -23,6 +27,6 @@
 - **orca**：按当前环境的 `orca-cli` skill 选择 CLI，加载 `skills get orca-cli --reference references/browser.md`。在本次任务的 Orca 工作区用 `tab create --url <测试入口> --json` 打开专用页，固定返回的 `browserPageId`。用 `snapshot --interactive` 找控件，用 `click`、`fill` 执行操作；按用例用 `wait`、普通 `snapshot` 或 `reload` 后重新读取文本核对预期。页面操作都带 `--page <browserPageId>`。保留必要的脱敏观察值或截图，清理测试数据并关闭本次创建的页。仅使用已授权的测试会话。
 - **midscene**：按父目录 `.matt/AI_SETUP.md` 的 Midscene 步骤准备环境。从父目录运行 `node .matt/runtime/run.mjs test e2e/cases/<文件>.yaml`；读取本次生成的 receipt 和原生报告，逐个核对具名 case 和断言。
 
-旧交接模板中的 YAML 栏可填写 Orca 用例文件及用例 ID。在本单 `delivery.md`（单独验收沿用其交付位置）登记 spec/用例修订、执行工具、实际版本对。逐个列出“用例 ID | 预期 | 实际观察 | 通过 / 失败 / 未验证 | 私有证据位置”；原始证据放父目录 `.matt/reports/<本次运行>/`，仅共享脱敏摘要。记录数据清理结果。已在真实环境观察到违反预期的标为失败；工具、服务或账号不可用、仅验证了 mock、或缺少读回证据时，相关用例标为未验证并说明原因。使用其他工具辅助排查时单列观察，保留原工具的结果。
+旧交接模板中的 YAML 栏可填写 Orca 用例文件及用例 ID。在任务卡或 `delivery.md`（单独验收沿用其交付位置）登记 spec/用例修订、执行工具、实际版本对。逐个列出“用例 ID | 预期 | 实际观察 | 通过 / 失败 / 未验证 | 私有证据位置”；原始证据放父目录 `.matt/reports/<本次运行>/`，仅共享脱敏摘要。记录数据清理结果。已在真实环境观察到违反预期的标为失败；工具、服务或账号不可用、仅验证了 mock、或缺少读回证据时，相关用例标为未验证并说明原因。使用其他工具辅助排查时单列观察，保留原工具的结果。
 
 有获批交互方案时，Quality 按对应修订核对跨任务、跨页和跨角色的用例，包含改动涉及的触发和取消分支；原型走查不等于真实组合已通过。

@@ -2,6 +2,8 @@
 
 ## 评审前委派
 
+普通单由 Matt 直接整理 `task.md`。仅需补专业意见时按下方命令委派对应角色，限定卡内可写范围或只读取证，复用同一张卡。完整单执行以下两次委派。
+
 Matt 按父层分流选定完整功能流程后，将核实的需求正文、影响预期的讨论、项目父目录、规格可写目录和要交回的产物写入委派正文。需求包带设计时，把收件人可读的附件或正文、用户对用途和版本的原话一并交给架构师。要求架构师随草案交回符合条件的 ADR 提议，即使本轮只授权写 spec。
 
 收到草案后，Matt 从 `shared.md` 打开本版采用的数据设计，核对修订和覆盖的场景。给 Quality 的正文附需求 ID、本地草案及适用模型的路径、修订、场景 ID 和用例可写范围。Quality 从同版规则独立设计用例，交回场景对应的用例 ID、路径、修订和未决预期。Matt 将影响业务的选择连同用例交用户确认。上述委派分别使用 `--to architect` 和 `--to quality`。
@@ -40,11 +42,11 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 ## 实现派单与回执
 
-业务批准及本任务适用的交互手续齐备后，Matt 派单与前后端直接接单共用父层 `references/claims.md`。发送前取得 claim，正文携带任务键、claimId、批准范围与回报会话。有 worker 时由收件方先 accept，再建树并启动 worker，收到真实启动回执后 start。直收者自己执行时使用同一协议。跨端证据交 Matt，原会话负责把结果送达用户。相同任务的阶段和返修按原执行会话定向续接，已有运行先核对回执。
+业务批准及本任务适用的交互手续齐备后，Matt 派单与前后端直收共用父层 `references/claims.md`。优先用 `dispatch` 取得 claim，正文携带任务键、claimId、批准范围与回报会话。核实消息送达后登记 `sent`。有 worker 时由接单方用 `begin` 先接单，再依据实际回执登记工作树与启动。交付用 `complete`，主控用 `finalize` 汇总。直收亲自执行、分步操作与中断恢复按同一指南办理。返修定向续接原会话，已有运行先核对回执。
 
-轻量单传已授权任务卡、预期和基线。完整单每次只交接一张任务，写明项目与需求 ID、批准的 spec 修订或故障预期、场景 ID、责任仓库、实际 checkout 与起始 SHA、可编辑范围、测试边界、模型解析结果、返回地址。完整单从任务入口选取收件端的实施说明，随单附共用规则、用例和适用的接口修订。本端派审沿用同一组输入。交接时使用 `project.json` 的 `documents.specs` 下对应文件的绝对路径和获批修订，用 `documents.agentDocs` 下的工单与领域规则。完整指南在父目录 `.agents/skills/matt-full-stack/references/`。
+交接附档位、修订、场景、仓库、checkout、起始 SHA、授权与测试边界、模型解析结果和返回地址。轻量或普通单传已授权 `task.md`，普通单注明本端职责和适用契约。完整单从任务入口选取收件端的实施说明，附共用规则、用例和适用的接口修订。派审沿用同一组输入。使用 `project.json` 的 `documents.specs` 下对应文件的绝对路径和获批修订，用 `documents.agentDocs` 下的工单与领域规则。完整指南在父目录 `.agents/skills/matt-full-stack/references/`。
 
-需要结果回到派发者时，按当前 `orca-cli` 指南向目标 `bot:<name>` 使用 `--type question`。首次派发用 `--chat new`，续接用 `--chat <原聊天ID>`。正文通过 `--body-file` 传入，子 bot 按消息 ID `reply`。完整所有权交接才用 `handoff`。普通消息送达不表示开工或完成。登记返回的消息 ID；运行时 ID 和进度写入父目录的私有任务记录，最终证据写入轻量任务卡或完整任务包的 `delivery.md`。
+需要结果回到派发者时，按当前 `orca-cli` 指南向目标 `bot:<name>` 使用 `--type question`。首次派发用 `--chat new`，续接用 `--chat <原聊天ID>`。正文通过 `--body-file` 传入，子 bot 按消息 ID `reply`。完整所有权交接才用 `handoff`。普通消息送达不表示开工或完成。登记返回的消息 ID；运行时 ID 和进度写入父目录的私有任务记录，最终证据写入任务卡或 `delivery.md`。
 
 主控管理需求范围和跨端契约，各 bot 管理自己启动的 worker。加载 Orca 当前的 `orchestration` 指南后启动受监督任务，保留 Run/Task/Dispatch 标识。根据回执的 `next` 行动；等待时结束本轮，让 Orca 唤醒。发生失败或结果不明时按回执恢复，保留原请求，避免重复派单。
 
@@ -68,7 +70,7 @@ Backend 在本机 `impact` 和 GitHub `summary` 中写明目标定义与业务�
 
 实现 worker 按角色的 `worktree` 配置运行。启用时由 Orca 从本任务的 startSha 创建并绑定，使用 `--setup inherit`。分别核对最终目标、仓库身份、HEAD 与初始化结果；详见父层 `references/worktrees.md`。独立任务各有自己的任务分支。共享 checkout 时同仓的写入任务串行执行。
 
-前后端 bot 在本端派独立 reviewer。实现交付、只审查、返修或试合并时按父层 `references/review.md` 选择审查输入、解析本端两轴配置并交回同版报告。跨端任务各端分别派审。Quality 按获批用例核验实际版本组合。
+前后端 bot 在本端派独立 reviewer。实现交付、只审查、返修或试合并时按父层 `references/review.md` 选择审查输入、解析本端两轴配置并交回同版报告。跨端任务各端分别派审。按 `references/acceptance.md` 分工，E2E 关闭时派发者直接汇总。
 
 ## 完成条件
 

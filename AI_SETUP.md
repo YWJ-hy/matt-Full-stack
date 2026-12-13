@@ -2,7 +2,7 @@
 
 查配置项、文件位置和 Git 归属，见[工作流配置与文件位置](WORKFLOW_CONFIG.md)。
 
-首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `orca` 或 `midscene`；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前设计业务用例，轻量单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。是否在开工前看交互方案由用户选择，见 `.agents/skills/matt-full-stack/references/ux.md`。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
+首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `orca` 或 `midscene`；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前独立设计业务用例，轻量和普通单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。是否在开工前看交互方案由用户选择，见 `.agents/skills/matt-full-stack/references/ux.md`。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
 
 **体验项目：** 创建脚本只生成 `frontend/` 和 `backend/` 两个 Git 子仓，不安装工具或复制父目录文件。创建后从共同父目录按本手册第 1 节初始化；选择 Orca 时改用 [ORCA_SETUP.md](ORCA_SETUP.md)。需要客服工单场景时，再从工具包的 `examples/` 目录显式复制需求和验收资产。
 
@@ -149,6 +149,8 @@ Orca 派单追加 `--host orca`。指定 `standards` 或 `spec` 时还需传 `--
 
 ### 选择父会话工作流
 
+Matt 按 `.agents/skills/matt-full-stack/references/tasks.md` 判断档位，不要求用户选择。单仓低风险用 `fast`；普通的兼容跨端调整用 `standard`，从 `standard.md` 模板生成一张 `task.md`，变化的接口另附 `api.md`。业务未定、权限、改库、并发等高风险用 `full`。`node .matt/runtime/sessions.mjs review --tier standard` 给出独立审查计划；缺省档位或追加 `--dual` 用双审。Orca 加 `--host orca --repo <责任端>`。
+
 在共同父目录调用 `$matt-full-stack`，说明需要什么交付物即可。例如：
 
 - 「只调研工单并发领取方案，不改产品代码。」父会话交付调研结论，不派实现单。若宿主缺少 `research` 且工具包无本地参考，说明缺失并停止。
@@ -161,7 +163,7 @@ Orca 派单追加 `--host orca`。指定 `standards` 或 `spec` 时还需传 `--
 
 ### 执行验收（仅 E2E）
 
-先运行 `node .matt/runtime/run.mjs plan`。由验收方按父层 `references/acceptance.md` 执行事先确定的用例。Orca 使用原生浏览器，以下命令仅用于 Midscene。验收时核实 `.matt/workspace.json` 的业务测试地址与版本，启动授权的测试服务；`doctor` 检查这两个地址和 Chromium，`nodes` 生成编写 YAML 用的节点清单。单文件运行 `node .matt/runtime/run.mjs test e2e/cases/<场景>.yaml`，全量运行 `node .matt/runtime/run.mjs test`。以退出码、原生 summary/HTML、具体 case 与预期对应关系为证据。`.matt/reports/<运行ID>/receipt.json` 记录本地 checkout SHA 和 dirty 状态；**不是**已部署版本证明。核对服务构建标识或启动记录、真实账号/后端与合成数据；新功能记录在 `spec/<需求名>/delivery.md`，只验收或修复沿用已有依据。任何缺项标为未验证/阻塞。工具返回零不自动签收。注意数据清理、测试幂等和不同角色隔离。
+先运行 `node .matt/runtime/run.mjs plan`。由验收方按父层 `references/acceptance.md` 执行事先确定的用例。Orca 使用原生浏览器，以下命令仅用于 Midscene。验收时核实 `.matt/workspace.json` 的业务测试地址与版本，启动授权的测试服务；`doctor` 检查这两个地址和 Chromium，`nodes` 生成编写 YAML 用的节点清单。单文件运行 `node .matt/runtime/run.mjs test e2e/cases/<场景>.yaml`，全量运行 `node .matt/runtime/run.mjs test`。以退出码、原生 summary/HTML、具体 case 与预期对应关系为证据。`.matt/reports/<运行ID>/receipt.json` 记录本地 checkout SHA 和 dirty 状态；**不是**已部署版本证明。核对服务构建标识或启动记录、真实账号/后端与合成数据；新功能记录在任务卡或 `delivery.md`，只验收或修复沿用已有依据。任何缺项标为未验证/阻塞。工具返回零不自动签收。注意数据清理、测试幂等和不同角色隔离。
 
 ## 5. 升级、切换模式与冲突
 

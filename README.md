@@ -34,13 +34,23 @@
 目标父目录是：xxx
 ```
 
-低风险单端小改由 Matt 或责任端用一张任务卡派发。Orca 的前后端 bot 各自在本 bot 内派独立只读 subagent 审查本仓固定版本，Matt 派单、直接接单和只审查请求都按目标仓路由。轻量单可由一位 reviewer 分别给出规范和需求结论。
+**按风险派单**。你只需描述目标，Matt 按[分流规则](templates/matt-full-stack/references/tasks.md)说明选择理由。跨端不自动走完整流程。
+
+| 档位 | 例子 | 开工与审查 |
+|---|---|---|
+| 轻量 `fast` | 指定按钮文案 | 责任端凭已授权任务卡实施，每仓一位独立 reviewer |
+| 普通 `standard` | 复用现有字段和权限，增加可选筛选条件 | Matt 用[一张卡](templates/spec/standard.md)确认分端职责和用例，接口有变化再附契约，每仓一位独立 reviewer |
+| 完整 `full` | 权限、迁移、关键状态流转、并发或业务规则未定 | 架构师调查拆包、Quality 前置设计用例，每仓两位独立 reviewer |
+
+单审仍分别报告规范和需求结论。两轴模型或工作树不兼容、用户要求双审时分开派。风险上升就暂停受影响的任务，补齐批准和验证。E2E 关闭时由派发者汇总，不额外派 Quality 收尾；开启时轻量单由接单方执行，普通和完整单由 Quality 执行。
 
 完整功能单交给 Matt，由 Matt 派架构师分析。需求包已有接口、表或交互设计时，按[已有设计的接收规则](templates/matt-full-stack/references/tasks.md#接收已有设计)沿用定稿，集中确认缺项和业务冲突。架构师核对现行代码与旧规则，在 `spec/<需求>/` 按可验收的业务结果准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。Matt 集中确认业务预期和任务范围。跨端任务由后端通过 `api.md` 交接契约和修订，前后端使用同版定义并行开发。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
 
 Matt 默认按一项需求处理。不同业务结果值得分批交付时才列子任务；只有一个结果但需要先验证技术风险时，在同一任务下列阶段。你可以只批准其中几项。也可以直接在前端或后端 bot 提问、排查、授权局部修复，进展回到发起的会话。两个入口共用派单记录，可在消费父目录运行 `node .matt/runtime/tasks.mjs list` 查看。
 
 要回顾某个需求，在同一目录运行 `node .matt/runtime/tasks.mjs history <需求 ID>`。例如 `history ticket-claim` 会按时间列出该需求前后端在各次会话登记的事件。升级后的首次任务写入会自动把旧记录按需求拆分，也可运行 `node .matt/runtime/tasks.mjs migrate` 提前迁移。
+
+日常登记可用 [dispatch、begin、complete](templates/matt-full-stack/references/claims.md#日常派单)。在消费父目录运行 `node .matt/runtime/tasks.mjs finalize ticket-claim` 只读汇总交付、验收、合回与已记录的阶段耗时、Agent 数和返修次数。不会自动合并或清理。
 
 **可选工作树隔离**。按[会话配置](AI_SETUP.md#跨工具会话配置)启用后，每个独立任务在每个责任仓各用一个任务分支，阶段和返修续用原树。存在代码依赖时，从已核实包含交付的提交开工。各端审查试合并候选，Quality 按配置验收实际版本组合。你可以一起或分别授权合回和清理。
 
@@ -65,6 +75,6 @@ Matt 默认按一项需求处理。不同业务结果值得分批交付时才列
 | [会话配置](AI_SETUP.md#跨工具会话配置) | 按角色配置模型和 worktree，从父目录执行 `node .matt/runtime/sessions.mjs` 输出跨工具派单设置 |
 | [验证记录](VALIDATION.md) | 自动化演练、实际浏览器结果与未验证范围 |
 
-开发：Node 22.12+。`npm test` 验证安装与升级；`npm run test:selftest` 在临时体验工作区验证隔离链路和接错后端的失败路径；`npm run test:browser` 回归业务验收运行器。两项浏览器测试均使用 `.work/`，首次安装依赖与 Chromium 需要网络。
+开发：Node 22.12+。`npm test` 验证安装与升级，成功用例自动清理自己新建的 `.work/` 目录，失败保留现场；设置 `MATT_KEEP_WORK=1` 可全部保留。`npm run test:selftest` 验证隔离链路和接错后端的失败路径；`npm run test:browser` 回归业务验收运行器。两项浏览器测试仍保留 `.work/` 证据，首次安装依赖与 Chromium 需要网络。
 
 初始化只在消费父目录注册 `matt-full-stack`。父会话可调用宿主提供的其他 mattpocock skill，例如 `research`、`prototype`、`pr`。插件入口不可用时，只有[随包收录的 8 个 skill](src/matt-skills.mjs) 可从 `vendor/mattpocock/` 读取；其他需宿主提供。[随包参考的上游修订](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823)

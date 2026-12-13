@@ -1,5 +1,11 @@
 # 验证记录 · matt-Full-stack
 
+## 1.30.0 日常工作流减负
+
+在 macOS、Node 22.14.0 上运行 `npm test`，89 项通过。临时双仓覆盖普通单任务卡、无关包和回执不使新 UX 选择过期、相关规则变化仍阻塞、按档位和模型配置生成独立审查计划，以及派单失败不留半条记录、工作树与实际启动回执、只读汇总和目标前移后的验收失效。模拟 Orca 客户端验证快速检查只查询 `bot list` 和 `repo list`，拒绝错误身份、仓库映射和已暂停的调用方。
+
+另用 1.29.0 创建临时工作区，记录用户交互选择并批准任务，升级到 1.30.0 后原选择 ID 仍有效，原任务可认领，二次升级预览 `changes=0`。未连接真实 Orca 团队、执行浏览器业务验收或实测模型耗时与 Token 消耗。
+
 ## 每个改库任务一条 GitHub Issue
 
 同一 GitHub 账号在测试库别名 `workflow-e2e-20261206` 登记两个任务，对同一虚构字段分别提出 `varchar(64)` 和 `varchar(128)`。后单返回 `waiting` 并关联前单，先登记者复查时能看到排在后面的不同目标。前单以 `withdrawn` 关闭后，后单复查返回 `first`，随后也以 `withdrawn` 关闭。测试只操作 GitHub 登记。[任务一](https://github.com/YWJ-hy/matt-Full-stack/issues/4) · [任务二](https://github.com/YWJ-hy/matt-Full-stack/issues/5)

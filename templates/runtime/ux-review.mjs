@@ -48,14 +48,33 @@ function fileDigests(base, prefix = '') {
 
 function prototypeDigest(dir) { return sha(JSON.stringify(fileDigests(dirname(entryIn(dir))))); }
 
-function specDigest(dir) {
+function businessText(text) {
+  return text?.replace(/^## (?:用户评审|交付记录)[ \t]*\r?$(?:\n(?!#{1,2} )[^\n]*)*/gm, '').trimEnd() ?? null;
+}
+
+function packageId(name) {
+  const number = /^(?:task|t)0*(\d+)(?:[-_].*)?$/i.exec(name)?.[1];
+  return number ? `T${number}` : name;
+}
+
+function specDigest({ dir, tasks }, scoped = true) {
   const names = ['shared.md', 'frontend.md', 'backend.md', 'task.md', 'data-model.md', 'acceptance.md'];
+  const packages = tasks.map(key => key.split('/')[2]).filter(Boolean).map(packageId);
+  const numbered = packages.length === tasks.length && packages.every(id => /^T\d+$/.test(id));
   function packageFiles(prefix = '') {
     const folder = prefix ? join(dir, prefix) : dir;
     const design = safePath(folder, 'design', { directory: true });
-    const values = names.map(name => read(folder, name));
+    const values = names.map(name => {
+      const text = read(folder, name);
+      return scoped && ['shared.md', 'task.md'].includes(name) ? businessText(text) : text;
+    });
     const assets = existsSync(design) ? fileDigests(design) : [];
-    const children = readdirSync(folder, { withFileTypes: true }).filter(item => item.isDirectory() && !item.name.startsWith('.') && !['ux', 'design', 'delivery-sql'].includes(item.name));
+    const children = readdirSync(folder, { withFileTypes: true }).filter(item => {
+      if (!item.isDirectory() || item.name.startsWith('.') || ['ux', 'design', 'delivery-sql'].includes(item.name)) return false;
+      if (!scoped || prefix || !numbered) return true;
+      const id = packageId(item.name);
+      return !/^T\d+$/.test(id) || packages.includes(id);
+    });
     return [...(values.some(value => value !== null) || assets.length ? [[prefix, values, assets]] : []), ...children.map(item => item.name).sort().flatMap(name => packageFiles(prefix ? `${prefix}/${name}` : name))];
   }
   return sha(JSON.stringify(packageFiles()));
@@ -63,34 +82,42 @@ function specDigest(dir) {
 
 function scopedKeys(id, text) {
   const tasks = text.split(/[ \t]+/u);
-  if (!tasks.every(key => /^(frontend|backend)\/[^/]+\/[^\s/]+$/u.test(key) && key.split('/')[1] === id)) {
-    throw new Error('任务范围使用 frontend/<需求ID>/<任务> 或 backend/<需求ID>/<任务>，每项必须属于本需求，不能含空格');
+  if (!tasks.every(key => /^(frontend|backend)\/[^/\s]+(?:\/[^\s/]+)?$/u.test(key) && key.split('/')[1] === id)) {
+    throw new Error('任务范围使用 frontend/<需求ID> 或 backend/<需求ID>，分包追加 /<任务>，每项必须属于本需求，不能含空格');
   }
   return [...new Set(tasks)];
 }
 
-function requirement(root, id) {
+function requirement(root, id, tier) {
   const { dir, record, choiceRecord } = location(root, id);
   const previous = json(root, record, null);
   const choice = json(root, choiceRecord, null);
   const shared = existsSync(dir) ? read(dir, 'shared.md') : null;
+  const card = shared === null && existsSync(dir) ? read(dir, 'task.md') : null;
+  if (tier === 'standard' && (!card || !/^UX:/m.test(card))) throw new Error('普通单需要在需求根 task.md 写明 UX 选择或免审理由；已有 shared.md 请按完整单办理');
   const hasPrototype = existsSync(join(dir, 'ux'));
-  if (shared === null && !hasPrototype && !previous && !choice) return null; // Lightweight cards and repairs.
-  const sharedLines = (shared ?? '').split(/\r?\n/);
+  if (shared === null && !/^(?:UX|Blocked-Task):/m.test(card) && !hasPrototype && !previous && !choice) return null;
+  const sharedLines = (shared ?? card ?? '').split(/\r?\n/);
   const blocked = sharedLines.filter(line => line.startsWith('Blocked-Task:')).flatMap(line => scopedKeys(id, line.slice('Blocked-Task:'.length).trim()));
   const lines = sharedLines.filter(line => line.startsWith('UX:'));
   const scope = lines.length === 1 && /^UX: choice[ \t]+(\S.*)$/u.exec(lines[0])?.[1];
-  if (scope) return { dir, record, previous, shared, choiceRecord, choice, tasks: scopedKeys(id, scope.trim()), blocked };
+  const tasks = scope ? scopedKeys(id, scope.trim()) : [];
+  if (shared === null && [...blocked, ...tasks].some(key => key.split('/').length !== 2)) throw new Error('普通单不分包，UX 和业务阻塞均使用 责任端/需求ID');
+  if (scope) return { dir, record, previous, shared, choiceRecord, choice, tasks, blocked };
   if (lines.length === 1 && /^UX: none[ \t]+\S.*$/u.test(lines[0]) && !previous && !hasPrototype && !choice) return { blocked };
   const revision = lines.length === 1 && /^UX: required ([^\s]+)$/u.exec(lines[0])?.[1];
-  if (!revision) throw new Error('请架构师在需求根 shared.md 登记 UX: choice <任务键> 或 UX: none <理由>；已有 UX 原型或送审记录不能按免审派发');
+  if (!revision || shared === null) throw new Error('请架构师在需求根 shared.md 或普通单 task.md 登记 UX: choice <任务键> 或 UX: none <理由>；已有 UX 原型或送审记录不能按免审派发');
   return { dir, record, previous, shared, revision, blocked };
 }
 
 const mark = (revision, digest) => `UX-Approved: ${revision} ${digest} [整版原型](ux/index.html)`;
 
+function matchesSpec(data) {
+  return JSON.stringify(data.choice.tasks) === JSON.stringify(data.tasks) && data.choice.spec === specDigest(data, data.choice.scoped === true);
+}
+
 function currentChoice(data) {
-  return data?.tasks && data.choice?.receipt && Object.hasOwn(choices, data.choice.mode) && data.choice.spec === specDigest(data.dir) ? data.choice : null;
+  return data?.tasks && data.choice?.receipt && Object.hasOwn(choices, data.choice.mode) && matchesSpec(data) ? data.choice : null;
 }
 
 export function requireReviewChoice(root, id) {
@@ -100,11 +127,11 @@ export function requireReviewChoice(root, id) {
 }
 
 // Called for both implementation roles. A per-task approval cannot waive this check.
-export function dispatchUx(root, key, bound, approving, origin) {
+export function dispatchUx(root, key, bound, approving, origin, tier) {
   const id = key.split('/')[1];
   // Historical ledger IDs are opaque. Non-directory IDs must never become paths.
-  if (!validDirectoryId(id) && !bound) return null;
-  const data = requirement(root, id);
+  if (!validDirectoryId(id) && !bound && tier !== 'standard') return null;
+  const data = requirement(root, id, tier);
   if (data?.blocked.includes(key)) throw new Error('此任务存在未决业务规则，请架构师核对并更新规格后再批准');
   if (data?.tasks) {
     if (!data.tasks.includes(key)) {
@@ -137,28 +164,27 @@ export function dispatchUx(root, key, bound, approving, origin) {
 
 function choose(root, id, data, command, values) {
   if (!data?.tasks) throw new Error('请先在本版规格登记 UX: choice 及任务范围');
-  const { dir, choiceRecord, choice } = data;
-  const spec = specDigest(dir);
+  const { choiceRecord, choice } = data;
   if (command === 'choose') {
     const origin = values['return-to'];
     if (!origin?.trim()) throw new Error('需要 --return-to 原用户会话');
-    if (choice?.spec === spec) {
+    if (choice && matchesSpec(data)) {
       if (choice.origin !== origin) throw new Error('当前规格已有选择记录，请回原用户会话续接');
       return choice;
     }
     const usedSources = [...(choice?.usedSources ?? []), ...(choice?.receipt ? [choice.receipt.source] : [])];
-    const decision = { id: randomUUID(), requirement: id, origin, spec, tasks: data.tasks, options: Object.values(choices), usedSources,
+    const decision = { id: randomUUID(), requirement: id, origin, spec: specDigest(data), scoped: true, tasks: data.tasks, options: Object.values(choices), usedSources,
       question: `需求 ${id} 的这些任务要什么时候看交互？`, recommendation: '由用户选择；没有专业建议时不推荐', impact: data.tasks.join('、') };
     write(root, choiceRecord, encode(decision), choice ? encode(choice) : null, 0o600);
     return decision;
   }
-  if (!choice || choice.spec !== spec || choice.id !== values.id) throw new Error('规格或范围已变化，请核对当前选择 ID');
+  if (!choice || !matchesSpec(data) || choice.id !== values.id) throw new Error('规格或范围已变化，请核对当前选择 ID');
   if (choice.receipt) return choice;
   const { event, quote } = values;
   if ((event || quote) && !(event && priorChoices.has(quote))) throw new Error('已有选择需提供 --event 和可明确匹配的 --quote；否则使用本次选择问题请用户作答');
   const receipt = event ? verifyPriorAnswer(choice, values.via, event, [quote]) : verifyAnswer(choice, values.via);
   if (choice.usedSources.includes(receipt.source)) throw new Error('原选择已用于旧规格，请用户确认本版');
-  if (specDigest(dir) !== spec) throw new Error('规格或范围已变化，不能沿用答复');
+  if (!matchesSpec(data)) throw new Error('规格或范围已变化，不能沿用答复');
   const recorded = { ...choice, mode: priorChoices.get(receipt.answer), receipt };
   write(root, choiceRecord, encode(recorded), encode(choice), 0o600);
   return recorded;
@@ -193,7 +219,7 @@ function main(root, argv) {
   if (!previous || previous.id !== values.id || previous.choiceId !== choice?.id || previous.revision !== revision || previous.digest !== digest) throw new Error('请核对本次 UX 送审 ID、修订及文件');
   const receipt = previous.receipt ?? verifyAnswer(previous, values.via);
   // A desktop dialog may remain open while the spec, files or question change.
-  if (prototypeDigest(dir) !== digest || read(dir, 'shared.md') !== shared || read(root, record) !== encode(previous)) throw new Error('送审内容已变化，不能沿用答复');
+  if (prototypeDigest(dir) !== digest || (!choice && read(dir, 'shared.md') !== shared) || read(root, record) !== encode(previous)) throw new Error('送审内容已变化，不能沿用答复');
   const approved = { ...previous, receipt };
   if (choice && requireReviewChoice(root, id).id !== choice.id) throw new Error('开工选择已变化，不能沿用答复');
   // Only a matching pair is dispatchable; re-running confirm repairs an interrupted write.

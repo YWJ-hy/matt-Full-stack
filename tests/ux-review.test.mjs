@@ -50,6 +50,47 @@ test('复杂页面可以按用户选择直接做；待决业务任务和规格�
   assert.match(cli('tasks', ['claim', key, '--at', '1', '--actor', 'matt'], 1), /选择/);
 });
 
+test('选择只绑定本批任务和公共规则，补评审、交付记录或改其他包不重问', () => {
+  const { api, origin, cli, reply, approve } = workspace();
+  const id = 'filters', key = `frontend/${id}/T01`, base = `specs/${id}`;
+  const shared = `UX: choice ${key}\n## 业务规则\n按处理人筛选\n`;
+  put(api, `${base}/shared.md`, shared);
+  put(api, `${base}/task1-list/frontend.md`, '按姓名筛选');
+  put(api, `${base}/T02/backend.md`, '导出');
+  const choice = cli('ux-review', ['choose', id, '--return-to', origin]);
+  reply(`${choice.id} 直接做，成品再看`);
+  cli('ux-review', ['record-choice', id, '--id', choice.id, '--via', 'codex']);
+  put(api, `${base}/shared.md`, `${shared}\n## 用户评审\n批准 T01，v1\n`);
+  put(api, `${base}/T02/backend.md`, '导出规则更新');
+  put(api, `${base}/task2-export/design/chart.svg`, 'new');
+  put(api, `${base}/delivery.md`, '交付进展');
+  assert.equal(approve(key).ux.choiceId, choice.id);
+  const claim = ['claim', key, '--at', '1', '--actor', 'matt'];
+  put(api, `${base}/shared.md`, `${shared}\n## 用户评审\n批准 T01\n## 范围外\n停用人员`);
+  assert.match(cli('tasks', claim, 1), /选择/);
+  put(api, `${base}/shared.md`, shared);
+  put(api, `${base}/task1-list/frontend.md`, '按部门筛选');
+  assert.match(cli('tasks', claim, 1), /选择/);
+});
+
+test('普通单从根任务卡核验交互和阻塞，交付记录不影响开工选择', () => {
+  const { api, origin, cli, reply, approve } = workspace();
+  const id = 'card', key = `frontend/${id}`, path = `specs/${id}/task.md`;
+  const card = `UX: choice ${key}\nBlocked-Task: backend/${id}\n## 业务规则\n显示姓名`;
+  put(api, path, `UX: choice ${key}/T1`);
+  assert.match(approve(key, 1, ['--tier', 'standard']), /不分包/);
+  put(api, path, card);
+  assert.match(approve(key, 1), /选择/);
+  assert.match(approve(`backend/${id}`, 1), /未决业务/);
+  const choice = cli('ux-review', ['choose', id, '--return-to', origin]);
+  reply(`${choice.id} 直接做，成品再看`);
+  cli('ux-review', ['record-choice', id, '--id', choice.id, '--via', 'codex']);
+  put(api, path, `${card}\n## 交付记录\n已准备接口`);
+  assert.equal(approve(key).ux.choiceId, choice.id);
+  put(api, path, card.replace('姓名', '昵称'));
+  assert.match(cli('tasks', ['claim', key, '--at', '1', '--actor', 'matt'], 1), /选择/);
+});
+
 test('选择先看方案，只阻塞列出的任务；同版方案确认后才能开工，文件改动使确认过期', () => {
   const { api, origin, cli, approve, confirm, reply } = workspace();
   const id = 'withdraw', key = `frontend/${id}/T1`, independent = `backend/${id}/T2`;

@@ -1,11 +1,24 @@
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { afterEach } from 'node:test';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { source } from '../src/release.mjs';
 
+const fixtures = [];
+if (process.argv[1]?.endsWith('.test.mjs')) afterEach(context => {
+  const paths = fixtures.splice(0);
+  if (!context.passed || process.env.MATT_KEEP_WORK === '1') {
+    if (paths.length) context.diagnostic(`保留测试目录：${paths.join('、')}`);
+    return;
+  }
+  for (const path of paths) rmSync(path, { recursive: true, force: true, maxRetries: 3 });
+});
+
 export function temp(prefix) {
   mkdirSync(join(source, '.work'), { recursive: true });
-  return mkdtempSync(join(source, '.work', prefix));
+  const path = mkdtempSync(join(source, '.work', prefix));
+  fixtures.push(path);
+  return path;
 }
 export function put(dir, name, value) {
   mkdirSync(dirname(join(dir, name)), { recursive: true });

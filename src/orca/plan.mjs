@@ -97,10 +97,10 @@ export function mattSession({ root, client, homes = botRoot(), cwd = process.cwd
   return { config, bindings, local };
 }
 
-function projectRepos(root, config, listed) {
+export function projectRepos(root, config, listed, selected = ['frontend', 'backend']) {
   const workspace = json(root, '.matt/workspace.json');
   const result = {};
-  for (const role of ['frontend', 'backend']) {
+  for (const role of selected) {
     const name = workspace[role]?.repo;
     if (typeof name !== 'string' || !name || /[\\/]/.test(name) || ['.', '..'].includes(name)) throw new Error(`请核对 workspace.json 的 ${role}.repo`);
     const checkout = realpathSync(join(root, name));
@@ -114,7 +114,7 @@ function projectRepos(root, config, listed) {
     if (repo && (typeof repo.id !== 'string' || typeof repo.path !== 'string' || !samePath(repo.path, checkout) || (repo.kind && repo.kind !== 'git'))) throw new Error(`${role} 的 Orca 项目与实际仓库不符`);
     result[role] = { checkout, selector: repo ? `id:${repo.id}` : null };
   }
-  if (samePath(result.frontend.checkout, result.backend.checkout)) throw new Error('前后端必须是两个独立仓库');
+  if (result.frontend && result.backend && samePath(result.frontend.checkout, result.backend.checkout)) throw new Error('前后端必须是两个独立仓库');
   return result;
 }
 
@@ -150,21 +150,27 @@ function desiredFiles(root, config, role, repos, documents) {
   return files;
 }
 
+export function workspaceSettings(root, role) {
+  const layout = documentLocations(root, json(root, '.matt/workspace.json'));
+  if (layout.status === 'ambiguous') throw new Error('存在多份文档路径配置，请用 matt docs 核对候选，按已确认的位置选择 --owner');
+  const documents = { agentDocs: layout.agentDocs, specs: layout.specs, fallbackTemplates: layout.fallbackTemplates, source: layout.source };
+  const workflow = parseWorkflow(read(root, '.matt/workflow.json') ?? '');
+  const runtime = join(root, '.matt/runtime/sessions.mjs');
+  if (!existsSync(runtime)) throw new Error('请先用 matt init 初始化消费工作区');
+  if (['matt', 'quality'].includes(role)) return { documents, workflow, layout };
+  let sessions;
+  try { sessions = JSON.parse(execFileSync(process.execPath, [runtime, '--host', 'orca', ...(role ? [role] : [])], { cwd: root, encoding: 'utf8', env: systemEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })); }
+  catch (error) { throw new Error(`无法解析 Orca 派单配置，请运行 matt update 并核对 sessions.json：${error.stderr?.toString().trim() || error.message}`); }
+  return { documents, workflow, sessions, layout };
+}
+
 export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot() }) {
   root = realpathSync(root);
   if (samePath(root, source)) throw new Error('请选择已初始化的消费工作区父目录，不是工具包仓库');
   const { config, change: configChange } = configuration(root);
   const state = loadState(root, config);
-  const layout = documentLocations(root, json(root, '.matt/workspace.json'));
-  if (layout.status === 'ambiguous') throw new Error('存在多份文档路径配置，请用 matt docs 核对候选，按已确认的位置选择 --owner');
-  const documents = { agentDocs: layout.agentDocs, specs: layout.specs, fallbackTemplates: layout.fallbackTemplates, source: layout.source };
-  const workflow = parseWorkflow(read(root, '.matt/workflow.json') ?? '');
+  const { documents, workflow, sessions, layout } = workspaceSettings(root);
   const { e2e } = workflow;
-  const runtime = join(root, '.matt/runtime/sessions.mjs');
-  if (!existsSync(runtime)) throw new Error('请先用 matt init 初始化消费工作区');
-  let sessions;
-  try { sessions = JSON.parse(execFileSync(process.execPath, [runtime, '--host', 'orca'], { cwd: root, encoding: 'utf8', env: systemEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })); }
-  catch (error) { throw new Error(`无法解析 Orca 派单配置，请运行 matt update 并核对 sessions.json：${error.stderr?.toString().trim() || error.message}`); }
   if (['standards', 'spec'].some(axis => sessions[axis]?.botRole !== null)) throw new Error('请先运行 matt update --host orca --apply 更新父目录运行器，以支持按责任仓派审');
   if (sessions.ux?.botRole !== 'ux' || sessions.ux?.access !== 'prototype') throw new Error('父目录运行器不支持 UX 原型角色，请先运行 matt update --host orca --apply');
   const listing = inventory(client);
@@ -177,7 +183,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       if (!existsSync(documents.agentDocs) || !read(documents.agentDocs, name)?.trim()) pending.push({ kind: 'conventions', detail: `缺少共享约定：${join(documents.agentDocs, name)}；请核对分支和已选路径` });
     }
   } else if (!/^## Agent skills\s*$/m.test(conventions)) pending.push({ kind: 'conventions', detail: '父目录尚未登记 Agent skills 共享约定，请按 AI_SETUP.md 完成环境接入' });
-  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-store.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/ux-review.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.matt/runtime/adr.mjs', '.matt/runtime/worktree-codegraph.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'ux', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
+  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-flow.mjs', '.matt/runtime/task-store.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/ux-review.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.matt/runtime/adr.mjs', '.matt/runtime/worktree-codegraph.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'ux', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
     if (!read(root, path)?.trim()) pending.push({ kind: 'workspace-assets', detail: `父层工作流文件缺失或为空：${path}；请用 matt update 修复` });
   }
   for (const [role, repo] of Object.entries(repos)) if (!repo.selector) pending.push({ kind: 'repo', role, detail: `apply 将注册 ${repo.checkout}` });

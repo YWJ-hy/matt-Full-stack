@@ -172,6 +172,8 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 | 1 | 配置错误、文件冲突或 Orca 调用失败 |
 | 2 | `apply / doctor` 还有待创建、待登记、待同步、已暂停或共享约定缺失等事项 |
 
+**日常接单**：从已登记的 bot home 运行 `node "<installer>" doctor --quick --workspace "<workspaceRoot>" --json`。只核对当前身份、项目映射、本角色必要文件和配置，不扫描其他 bot 分发文件、数据库绑定和前端设计工具。快速检查的 `ready` 只适用于返回的 `scope`。安装、升级、配置变化、异常或团队就绪检查仍用完整 `doctor`。
+
 `doctor.status` 为 `ready` 且二次预览的 `changes`、`conflicts`、`pending` 均为空时，可报告「团队已就绪」。未配置 UX Bot 或已绑定的 UX Bot 暂停不算待处理。其余待处理项说明具体角色和所需操作，完成后继续校验。在**发起安装的会话**汇报父目录、前后端仓库、`documents.agentDocs` 与 `documents.specs` 的实际路径、实际 bot 名字和绑定状态，以及 `sessions` 中实际的 worktree 设置和模型来源。
 
 从 `doctor --json` 的 `e2e` 和 `e2eProvider` 读取验收配置，单独汇报 E2E 状态。
@@ -186,7 +188,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 ### 需求评审与本机 UX 预览
 
-Matt 只协调。用 `delegate-review --to architect` 派架构师调查，Quality 通过 `--to quality` 设计同版用例。遇到新页面或未定稿交互，Matt 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
+Matt 按风险分流：轻量单直接交责任端，普通单用一张 `task.md` 确认行为和用例，按需补专业意见。完整单用 `delegate-review --to architect` 派架构师调查，再用 `--to quality` 设计同版用例。E2E 关闭时派发者直接汇总，不重复派 Quality 收尾。遇到新页面或未定稿交互，Matt 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
 
 原型交回或改版后，Matt **直接在发起需求的本机 Orca 原会话**从自己的 bot home 执行：
 
@@ -206,6 +208,7 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 node .matt/runtime/sessions.mjs ux --host orca
 node .matt/runtime/sessions.mjs frontend --host orca
 node .matt/runtime/sessions.mjs frontend --host orca --model '@coding'
+node .matt/runtime/sessions.mjs review --tier standard --host orca --repo backend
 node .matt/runtime/sessions.mjs spec --host orca --repo backend --model 'bot-default'
 ```
 

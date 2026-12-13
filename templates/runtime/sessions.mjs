@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { systemEnv } from './system-env.mjs';
 
@@ -64,17 +64,22 @@ function worktreeBase(role, options) {
   return { checkout, branch, sha, dirty, startSha, targetBranch, targetSha };
 }
 
-function plan() {
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: {
+export function sessionPlan(args) {
+  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     models: { type: 'string' }, model: { type: 'string' }, host: { type: 'string' }, repo: { type: 'string' }, 'worktree-base': { type: 'boolean' },
+    tier: { type: 'string' }, dual: { type: 'boolean' },
     'target-branch': { type: 'string' }, 'start-sha': { type: 'string' }, 'requires-sha': { type: 'string', multiple: true },
   } });
   const [selected] = positionals;
   const roles = values.host === 'orca' ? orcaRoles : defaultRoles;
-  if (positionals.length > 1 || (selected !== undefined && !roles.includes(selected))) throw new Error('用法：sessions.mjs [角色] [--host orca] [--repo frontend|backend] [--models 映射文件] [--worktree-base]');
+  const reviewing = selected === 'review';
+  if (positionals.length > 1 || (selected !== undefined && !reviewing && !roles.includes(selected))) throw new Error('用法：sessions.mjs [角色|review] [--host orca] [--repo frontend|backend] [--models 映射文件] [--worktree-base]');
+  if (!reviewing && (values.tier !== undefined || values.dual)) throw new Error('--tier、--dual 仅用于 review');
+  const tier = values.tier ?? 'full';
+  if (!['fast', 'standard', 'full'].includes(tier)) throw new Error('--tier 使用 fast、standard 或 full');
   if (values.host !== undefined && values.host !== 'orca') throw new Error('--host 仅支持 orca；其他宿主省略该参数');
   if (values.model !== undefined && (values.host !== 'orca' || !selected)) throw new Error('--model 仅用于 --host orca 且已指定角色的派单');
-  if (values.host === 'orca' && reviewRoles.includes(selected)) {
+  if (values.host === 'orca' && (reviewing || reviewRoles.includes(selected))) {
     if (!repoRoles.includes(values.repo)) throw new Error('请用 --repo frontend 或 --repo backend 指定本次审查的责任端');
   } else if (values.repo !== undefined) throw new Error('--repo 仅用于 --host orca 的 standards 或 spec 审查');
   if (values['worktree-base'] && !repoRoles.includes(selected)) throw new Error('--worktree-base 仅用于 frontend 或 backend 实现角色');
@@ -89,7 +94,7 @@ function plan() {
     const settings = object(Object.hasOwn(config.roles, role) ? config.roles[role] : {}, role, ['model', 'worktree']);
     const { model = 'inherit', worktree = false } = settings;
     if (!validModel(model) || typeof worktree !== 'boolean') throw new Error(`${role} 需要非空 model 字符串和布尔 worktree`);
-    if (selected && selected !== role) continue;
+    if (reviewing ? !reviewRoles.includes(role) : selected && selected !== role) continue;
     const requested = values.model ?? model;
     if (!validModel(requested)) throw new Error('派单 model 需要非空字符串');
     let resolved = requested;
@@ -120,8 +125,17 @@ function plan() {
       result[role].worktreeSetup = { cwd: 'task-worktree-root', argv: [process.execPath, fileURLToPath(new URL('./worktree-codegraph.mjs', import.meta.url)), role] };
     }
   }
+  if (reviewing) {
+    const { standards, spec } = result;
+    const dual = tier === 'full' || values.dual || standards.model !== spec.model || standards.worktree !== spec.worktree;
+    const reviewers = dual ? reviewRoles.map(axis => ({ ...result[axis], axes: [axis] }))
+      : [{ ...standards, role: 'review', axes: reviewRoles }];
+    return { tier, reviewers };
+  }
   return selected ? result[selected] : result;
 }
 
-try { console.log(JSON.stringify(plan(), null, 2)); }
-catch (error) { console.error(error.message); process.exitCode = 1; }
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try { console.log(JSON.stringify(sessionPlan(process.argv.slice(2)), null, 2)); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }
+}
