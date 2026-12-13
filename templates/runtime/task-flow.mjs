@@ -5,7 +5,49 @@ function evidence(value, field) {
   return value;
 }
 
+function reviewPlan(task, { host, model, models, dual }) {
+  const args = ['review', '--tier', task.tier ?? 'full'];
+  if (dual) args.push('--dual');
+  if (host !== undefined) args.push('--host', host, '--repo', task.key.split('/')[0]);
+  if (model !== undefined) args.push('--model', model);
+  if (models !== undefined) args.push('--models', models);
+  return sessionPlan(args).reviewers;
+}
+
+export function taskSessions(task, options) {
+  const args = [task.key.split('/')[0]];
+  if (options.host !== undefined) args.push('--host', options.host);
+  if (options.models !== undefined) args.push('--models', options.models);
+  return { session: sessionPlan(args), reviewers: reviewPlan(task, options) };
+}
+
+export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e } = {}) {
+  const next = (action, hint) => ({ action, hint });
+  if (task.cleanup?.state === 'pending') return next('confirm-cleanup', '由原清理会话核对现场后登记 removed 或 retain');
+  if (task.cleanup?.state === 'removed' || task.status === 'canceled') return next('stop', '停止执行，核对遗留事项和回报会话');
+  if (task.designDecision) return next('design-answer', '等待原用户会话确认当前方案修订');
+  if (task.status === 'held') return next('resolve-hold', '核实暂停原因，按授权重新批准后续接原树');
+  if (scopeIssue || integrationIssue) return next('resolve-scope', scopeIssue ?? integrationIssue);
+  if (task.developmentBlockedBy.length) return next('wait-development', '等待开发依赖交付，换版后核对原派单');
+  if (task.status === 'approved') return next('claim', '由派发会话认领，成功后再派发');
+  if (task.status === 'claimed') return next('confirm-dispatch', '先核对消息，登记 sent 或 receipt；直收亲自执行用 start');
+  if (task.status === 'sent') return next('begin', '接单方核对 claimId，使用 worker 时先 begin，亲自执行用 start');
+  if (task.status === 'accepted' || task.status === 'working') {
+    if (task.isolated && !task.tree) return next('record-tree', '核对实际工作树后，接单时用 begin，已开工用 progress 登记');
+    if (task.status === 'accepted') return next('record-start', '取得 worker 实际启动回执后用 begin 登记');
+    return task.tier ? next('complete', '实现、测试和独立两轴审查通过后登记同版证据') : next('deliver', '按原交接约定核实本端交付');
+  }
+  if (task.integrationBlockedBy.length) return next('wait-integration', '等待组合依赖，不能单端登记验收通过');
+  if (acceptance === 'failed' || acceptance === 'unverified') return next('resolve-verification', '核实失败或未验证项，按授权返修或复验');
+  if (!acceptance || ['unrecorded', 'stale'].includes(acceptance)) {
+    return next('verify', e2e?.enabled === false ? 'E2E 已关闭，派发者核对组合后登记 not-run' : '核对当前候选，由派发者登记实际验收结果');
+  }
+  if (!task.mergeEvidence) return next('confirm-merge', '向用户报告验收情况，按授权合回并登记实际回执');
+  return next('finalize', '核对目录占用和清理授权，汇总各端回执');
+}
+
 export function advance(command, options, task, step) {
+  if (command === 'deliver' && task?.tier) throw new Error('已分档任务请用 complete 登记同版测试及独立审查证据');
   if (command === 'dispatch') {
     const { actor, ...approval } = options;
     evidence(approval.tier, '--tier fast|standard|full');
@@ -26,20 +68,25 @@ export function advance(command, options, task, step) {
     return step('start', { ...identity, worker: evidence(worker, '--worker'), evidence: evidence(receipt, '实际启动回执 --evidence') });
   }
   if (command === 'complete') {
+    if (!task) throw new Error('缺少此任务的批准或明确修复授权记录');
     for (const name of ['revision', 'tests', 'standards', 'spec']) evidence(options[name], `--${name}`);
-    const reviewers = options.reviewer ?? [];
-    const args = ['review', '--tier', task?.tier ?? 'full'];
-    if (options.dual) args.push('--dual');
-    if (options.host !== undefined) args.push('--host', options.host, '--repo', task?.key.split('/')[0] ?? '');
-    for (const flag of ['model', 'models']) if (options[flag] !== undefined) args.push(`--${flag}`, options[flag]);
-    const minimum = sessionPlan(args).reviewers.length;
-    const worker = task?.history.findLast(event => event.command === 'start')?.worker;
-    if (reviewers.length < minimum || new Set(reviewers).size !== reviewers.length ||
-        reviewers.some(id => !id.trim() || id.trim() !== id || id === task?.owner || id === worker)) {
-      throw new Error(`需要至少 ${minimum} 位独立 reviewer 的实际标识`);
+    const { reviewer = [], models, model, host, ...delivery } = options;
+    const minimum = reviewPlan(task, options).length;
+    const authors = new Set(task.history.filter(event => event.command === 'start').flatMap(event => [event.actor, event.worker]));
+    authors.add(task.owner);
+    const reports = reviewer.map(value => {
+      const match = /^(.+):(standards(?:,spec)?|spec(?:,standards)?)$/u.exec(value);
+      if (!match) throw new Error('独立 reviewer 格式为 --reviewer ID:standards,spec 或分别标注 ID:standards、ID:spec');
+      return { id: match[1], axes: match[2].split(',') };
+    });
+    const ids = reports.map(report => report.id);
+    const covered = new Set(reports.flatMap(report => report.axes));
+    if (reports.length < minimum || new Set(ids).size !== ids.length || covered.size !== 2 ||
+        (minimum === 2 && reports.some(report => report.axes.length !== 1)) ||
+        ids.some(id => !id.trim() || id.trim() !== id || authors.has(id))) {
+      throw new Error(`需要至少 ${minimum} 位独立 reviewer，覆盖 standards 和 spec，双审时分别标注一轴`);
     }
-    const { models, model, host, ...delivery } = options;
-    return step('deliver', delivery);
+    return step('deliver', { ...delivery, reviewers: reports });
   }
   return step(command, options);
 }
@@ -68,6 +115,7 @@ export function deliveryReport(tasks, requirement, events, summarize) {
   for (const event of events) {
     if (event.command === 'hold' && event.reason === 'rework') reworks++;
     if (event.worker) agents.add(event.worker);
+    for (const reviewer of event.reviewers ?? []) agents.add(reviewer.id);
     for (const id of [...(event.reviewer ?? []), ...(event.agent ?? [])]) agents.add(id);
   }
   const rows = tasks.filter(task => records.has(task.key)).map(task => {
@@ -75,7 +123,7 @@ export function deliveryReport(tasks, requirement, events, summarize) {
     const current = summarize(task);
     const event = task.status === 'delivered' && history.find(item => item.version === task.deliveryVersion && item.command === 'deliver');
     const delivery = event?.revision ? { revision: event.revision, tests: event.tests, standards: event.standards,
-      spec: event.spec, reviewers: event.reviewer, unchecked: event.unchecked ?? null } : null;
+      spec: event.spec, reviewers: event.reviewers ?? event.reviewer, unchecked: event.unchecked ?? null } : null;
     return { ...current, version: task.version, tier: task.tier ?? null, delivery, stageMs: durations(history),
       cleanup: task.cleanup?.state ?? 'unrecorded', users: task.users ?? [] };
   });

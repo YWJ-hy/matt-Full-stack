@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { documentLocations } from './docs.mjs';
+import { canonicalKey, packageId, specLocation, standardIntegration, validDirectoryId } from './task-spec.mjs';
 import { verifyAnswer, verifyPriorAnswer } from './design-answer.mjs';
 import { encode, json, read, safePath, write } from './workspace-files.mjs';
 
@@ -17,15 +17,8 @@ const scopedAnswer = '确认本版关键交互';
 const sha = data => createHash('sha256').update(data).digest('hex');
 const approvalLine = /^UX-Approved: .*$/gm;
 
-function validDirectoryId(id) {
-  return !(typeof id !== 'string' || !id.trim() || id !== id.trim() || id.startsWith('.') || /[\/\\:<>|"?*\x00-\x1f]/u.test(id) || /[ .]$/.test(id));
-}
-
 function location(root, id) {
-  if (!validDirectoryId(id)) throw new Error('需要规格目录内的单段需求 ID');
-  const { status, specs } = documentLocations(root, json(root, '.matt/workspace.json'));
-  if (status === 'ambiguous') throw new Error('请先选择实际规格目录');
-  const dir = existsSync(specs) ? safePath(specs, id, { directory: true }) : join(specs, id);
+  const { dir } = specLocation(root, id);
   return { dir, record: `.matt/private/ux-review/${sha(id)}.json`, choiceRecord: `.matt/private/ux-review/${sha(id)}-choice.json` };
 }
 
@@ -50,11 +43,6 @@ function prototypeDigest(dir) { return sha(JSON.stringify(fileDigests(dirname(en
 
 function businessText(text) {
   return text?.replace(/^## (?:用户评审|交付记录)[ \t]*\r?$(?:\n(?!#{1,2} )[^\n]*)*/gm, '').trimEnd() ?? null;
-}
-
-function packageId(name) {
-  const number = /^(?:task|t)0*(\d+)(?:[-_].*)?$/i.exec(name)?.[1];
-  return number ? `T${number}` : name;
 }
 
 function specDigest({ dir, tasks }, scoped = true) {
@@ -103,8 +91,8 @@ function requirement(root, id, tier) {
   const scope = lines.length === 1 && /^UX: choice[ \t]+(\S.*)$/u.exec(lines[0])?.[1];
   const tasks = scope ? scopedKeys(id, scope.trim()) : [];
   if (shared === null && [...blocked, ...tasks].some(key => key.split('/').length !== 2)) throw new Error('普通单不分包，UX 和业务阻塞均使用 责任端/需求ID');
-  if (scope) return { dir, record, previous, shared, choiceRecord, choice, tasks, blocked };
-  if (lines.length === 1 && /^UX: none[ \t]+\S.*$/u.test(lines[0]) && !previous && !hasPrototype && !choice) return { blocked };
+  if (scope) return { dir, record, previous, shared, card, choiceRecord, choice, tasks, blocked };
+  if (lines.length === 1 && /^UX: none[ \t]+\S.*$/u.test(lines[0]) && !previous && !hasPrototype && !choice) return { blocked, card };
   const revision = lines.length === 1 && /^UX: required ([^\s]+)$/u.exec(lines[0])?.[1];
   if (!revision || shared === null) throw new Error('请架构师在需求根 shared.md 或普通单 task.md 登记 UX: choice <任务键> 或 UX: none <理由>；已有 UX 原型或送审记录不能按免审派发');
   return { dir, record, previous, shared, revision, blocked };
@@ -127,14 +115,21 @@ export function requireReviewChoice(root, id) {
 }
 
 // Called for both implementation roles. A per-task approval cannot waive this check.
-export function dispatchUx(root, key, bound, approving, origin, tier) {
+export function dispatchScope(root, key, bound, approving, origin, tier) {
   const id = key.split('/')[1];
   // Historical ledger IDs are opaque. Non-directory IDs must never become paths.
-  if (!validDirectoryId(id) && !bound && tier !== 'standard') return null;
+  if (!validDirectoryId(id) && !bound && tier !== 'standard') return { ux: null, integration: [] };
   const data = requirement(root, id, tier);
-  if (data?.blocked.includes(key)) throw new Error('此任务存在未决业务规则，请架构师核对并更新规格后再批准');
+  const ux = dispatchUx(data, canonicalKey(key), bound, approving, origin);
+  const integration = tier === 'standard' && approving ? standardIntegration(data.card, key) : [];
+  return { ux, integration };
+}
+
+function dispatchUx(data, key, bound, approving, origin) {
+  const matches = other => canonicalKey(other) === key;
+  if (data?.blocked.some(matches)) throw new Error('此任务存在未决业务规则，请架构师核对并更新规格后再批准');
   if (data?.tasks) {
-    if (!data.tasks.includes(key)) {
+    if (!data.tasks.some(matches)) {
       if (bound && !approving) throw new Error('交互范围已变化，请 hold 后重新登记本任务批准');
       return null;
     }

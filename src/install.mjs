@@ -16,6 +16,7 @@ import { inspectImpeccable, impeccableVersion } from './impeccable.mjs';
 const statePath = '.matt/manifest.json';
 // Earlier manifests recorded seed paths only. Upgrade known stock copies, preserving project edits.
 const originalSpecSeeds = {
+  'templates/spec/standard.md': ['d021f92e752a6e444000822a45ba97da0e4adc4b66b07d1d1ba2fae73d0b499b'],
   'templates/spec/api.md': ['22d2b0c413bdeb1bf43c889a33dc0d1e65f8445dab7a49e007b5c25f4b022281'],
   'templates/spec/backend.md': [
     'e557a3f18618b04a6db9b0e8a7b0288e8f730000d2378a246d3401c80d97388e',

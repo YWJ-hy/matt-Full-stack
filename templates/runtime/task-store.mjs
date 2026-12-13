@@ -1,10 +1,23 @@
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { encode, json, write } from './workspace-files.mjs';
+import { canonicalKey } from './task-spec.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const ledger = '.matt/private/tasks.json';
 const requirementOf = key => key.split('/')[1];
+const indexes = new WeakMap();
+
+export function findTask(tasks, key) {
+  let index = indexes.get(tasks);
+  if (!index || index.length !== tasks.length) {
+    index = { length: tasks.length, byCode: Map.groupBy(tasks, task => canonicalKey(task.key)) };
+    indexes.set(tasks, index);
+  }
+  const matches = index.byCode.get(canonicalKey(key));
+  if (matches?.length > 1) throw new Error(`任务编号冲突：${matches.map(task => task.key).join('、')}，请核对索引和历史，不能自动合并`);
+  return matches?.[0];
+}
 
 function historyFile(requirement) {
   // Keep common IDs readable. Other IDs get a disjoint, case-safe filename on Windows.

@@ -50,11 +50,11 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 主控管理需求范围和跨端契约，各 bot 管理自己启动的 worker。加载 Orca 当前的 `orchestration` 指南后启动受监督任务，保留 Run/Task/Dispatch 标识。根据回执的 `next` 行动；等待时结束本轮，让 Orca 唤醒。发生失败或结果不明时按回执恢复，保留原请求，避免重复派单。
 
-## 隔离与审查
+## 数据库结构
 
 需求或实现取决于数据库结构时，已绑定数据库工具的 bot 用 `matt_db_schema` 的 `list_tables` 和 `describe_table` 核对相关表。独立 worker 在自己的会话中查找该工具；工具不可用时，把表名和待核实的字段或约束交回派发 bot。由 bot 查表后回传所需元数据。连接串只保存在项目父目录的私有配置中。
 
-### 开发库 SQL
+## 开发库 SQL
 
 每次开始改库、发起审批、执行或结束登记前，按 `github-db-changes` 的 `config` 命令读取 `project.json` 中 `repos.backend.checkout` 对应仓库的 `.github/db-changes.json`。文件缺失或 `enabled: false` 时跳过下文所有 GitHub 步骤，按本机登记、人工确认与 MCP 执行流程办理。`enabled: true` 时，Matt、Backend 与独立成员在 `repositoryUrl` 指向的仓库每个改库任务创建或续接一条 `db-change` Issue，按 `database` 别名（默认 `development`）跨 Issue 复查。启用后的地址或队列无法核实时，暂停本次写库。具体命令和冲突判定见该 skill 的 `SKILL.md`。
 
@@ -67,6 +67,8 @@ Backend 在本机 `impact` 和 GitHub `summary` 中写明目标定义与业务�
 3. Matt 在发起确认前按本单编号复查同库前后排队的任务，并核对本单范围、目标与当前脚本，轮到本任务且仍需写库时，在主会话调用 `confirm_dev_sql(requirement, file, impact, objects)`。审批表展示目标开发库、脚本原文、摘要、申报范围和影响。拒绝或取消后，本机登记可供原任务续做。放弃或复用时，凭登记 ID 和依据调用 `finish_dev_change`。同一改库任务的后续脚本重新登记本机范围，按需修订原开放 Issue 并重新复查和审批。
 4. Backend 私下接收批准编号，执行前按原单编号再次复查同库任务，核对申报范围和目标与获批 SQL 一致，确认仍轮到本任务后调用 `apply_dev_sql(approvalId)`。工具核对本机登记、脚本和连接后，只向开发库发送获批 SQL 原文。由原登记账号在本任务全部改动结果核实后写入 `applied`、`reused` 或 `withdrawn` 并关闭本单。请求中断时用原编号读取本机回执。结果未知时保留本机和 GitHub 登记，由责任人核实后凭据调用 `finish_dev_change` 并更新团队记录。
 5. Matt 在实际的 `delivery.md` 用相对链接引用每份脚本，登记用途、脚本摘要、开发库执行结果和待处理项。SQL 文件与交付单保存在实际规格目录；是否提交由用户决定。Quality 按业务用例验证开发结果。各需求的 SQL 供迭代结束时统一编制完整上线脚本，最终脚本由运维平台执行。
+
+## 隔离与审查
 
 实现 worker 按角色的 `worktree` 配置运行。启用时由 Orca 从本任务的 startSha 创建并绑定，使用 `--setup inherit`。分别核对最终目标、仓库身份、HEAD 与初始化结果；详见父层 `references/worktrees.md`。独立任务各有自己的任务分支。共享 checkout 时同仓的写入任务串行执行。
 

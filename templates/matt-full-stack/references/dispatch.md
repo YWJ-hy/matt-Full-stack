@@ -16,7 +16,7 @@
 
 **Orca bot 团队适配。** 实现会话解析命令追加 `--host orca`，本次指定模型时追加 `--model <模型或别名>`。`model: null` 时省略 worker 的 `--model`。交接和 worker 模型参数按 bot 安装的 `matt-orca` skill 执行。下文的 `inherit` 模型继承约定适用于其他宿主。
 
-派发者在共同父目录执行 `node .matt/runtime/sessions.mjs <角色>` 取本端设置。独立审查另由审查方解析 `standards`、`spec`。首次派单使用独立上下文的 subagent 或会话，只发本单；`inherit` 继承模型而非对话。`worktree: true` 时按[工作树指南](worktrees.md)固定起始提交和最终目标，由宿主创建并绑定工作树，随单传核对基线和初始化要求；`false` 复用指定 checkout。记录会话引用、模型来源和宿主已报告的实际模型（如有）、实际目录和 HEAD；无法满足时输出待派提示词。
+派发者在共同父目录运行 `node .matt/runtime/tasks.mjs context <键>` 取本端 `session`、文档路径和审查计划。未登记或另指定实现模型时用 `node .matt/runtime/sessions.mjs <角色>`。首次派单使用独立上下文的 subagent 或会话，只发本单；`inherit` 继承模型而非对话。`worktree: true` 时按[工作树指南](worktrees.md)固定起始提交和最终目标，由宿主创建并绑定工作树，随单传核对基线和初始化要求；`false` 复用指定 checkout。记录会话引用、模型来源和宿主已报告的实际模型（如有）、实际目录和 HEAD；无法满足时输出待派提示词。
 
 > 你的工作目录是 `<本端 checkout 绝对路径>`，基线是 `<本端起始 SHA>`。遵循本仓指令，只编辑本单涉及的实现和测试。交付依据是 `<本端实施说明、获批任务包入口、验收用例、适用接口、整组修订与场景 ID，或轻量卡上的具名预期、修复单中的原症状与预期>`。技术接口变更时更新契约，通过 `api.md` 同步修订给使用端。用户可见行为或范围有变时，交 Matt 澄清后继续受影响的工作。自动派单直接按下面的 TDD、测试和审查步骤工作，无需用户再触发实现技能。
 >

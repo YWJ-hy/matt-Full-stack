@@ -32,6 +32,8 @@ test('复杂页面可以按用户选择直接做；待决业务任务和规格�
   put(api, `specs/${id}/shared.md`, `# 批量审批\nUX: choice ${key}\nBlocked-Task: ${blocked}\n`);
   put(api, `specs/${id}/api.md`, 'v1 批量提交可部分成功');
   assert.match(approve(key, 1), /选择/);
+  assert.match(approve(`frontend/${id}/T01`, 1), /选择/);
+  assert.match(approve(`frontend/${id}/T002`, 1), /未决业务/);
   assert.equal(approve(independent).status, 'approved');
   assert.match(approve(blocked, 1), /未决业务/);
   const question = cli('ux-review', ['choose', id, '--return-to', origin]);
@@ -41,7 +43,7 @@ test('复杂页面可以按用户选择直接做；待决业务任务和规格�
   assert.match(cli('ux-review', record, 1), /待用户确认/);
   reply(`${question.id} 直接做，成品再看`);
   assert.equal(cli('ux-review', record).mode, 'direct');
-  assert.equal(approve(key).ux.mode, 'direct');
+  assert.equal(approve(`frontend/${id}/T01`).ux.mode, 'direct');
   assert.equal(existsSync(join(api, `specs/${id}/ux`)), false);
   assert.equal(cli('ux-review', ['choose', id, '--return-to', origin]).id, question.id);
   put(api, `specs/${id}/api.md`, 'v2 接口地址改为 /batch，仍支持部分成功');

@@ -85,6 +85,8 @@ test('单端文案直收和跨端权限单分别记录派审人、受验组合�
   function implement(task, dispatcher, owner, evidence) {
     const claim = step('claim', task, '--actor', dispatcher);
     const working = step('start', claim, '--actor', owner, '--claim-id', claim.claimId);
+    if (task.tier) return step('complete', working, '--actor', owner, '--revision', evidence, '--tests', 'tests passed',
+      '--standards', 'standards report', '--spec', 'spec report', '--reviewer', 'reviewer-1:standards,spec', '--evidence', evidence);
     return step('deliver', working, '--actor', owner, '--evidence', evidence);
   }
   assert.deepEqual(call('summary'), []);
@@ -107,9 +109,11 @@ test('单端文案直收和跨端权限单分别记录派审人、受验组合�
   snapshot(apiRepo);
   put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
   const ui = 'frontend/delegate-reschedule', api = 'backend/delegate-reschedule';
-  const batch = ['--basis', 'approved: supervisor only; denied writes nothing', '--return-to', 'matt-chat'];
-  let backend = call('approve', api, ...batch, '--integration', ui);
-  const frontend = implement(call('approve', ui, ...batch, '--integration', api), 'matt-chat', 'ui-owner', 'ui SHA-1');
+  put(root, 'spec/delegate-reschedule/task.md', `UX: none 沿用现有展示\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n| \`${ui}\` | S1 |\n| ${api} | S1 |`);
+  const batch = ['--tier', 'standard', '--basis', 'approved: use existing access rules', '--return-to', 'matt-chat'];
+  let backend = call('approve', api, ...batch);
+  assert.deepEqual(backend.integration, [ui]);
+  const frontend = implement(call('approve', ui, ...batch), 'matt-chat', 'ui-owner', 'ui SHA-1');
   assert.equal(summary(ui).reviewRequester, 'ui-owner');
   const verifyArgs = (candidate, actor = 'matt-chat') => ['--actor', actor, '--candidate', candidate, '--result', 'passed', '--evidence', 'delivery.md#pair-1'];
   assert.match(denied('verify', frontend, ...verifyArgs(summary(ui).candidate)), /依赖未就绪/);
@@ -195,7 +199,34 @@ test('跨端验收按选定目标跟踪已抓取的上游提交，不受无关 c
   assert.equal(current.acceptance, 'stale');
 });
 
-test('日常派单按真实回执推进，收尾分开报告交付、验收、合回与实际投入', () => {
+test('普通单拒绝歧义表，旧单漏登对端不能沿用单端验收', () => {
+  const { root, frontend } = fixture();
+  snapshot(frontend);
+  const key = 'frontend/name', entry = '.matt/runtime/tasks.mjs', card = 'spec/name/task.md';
+  const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
+  const denied = (...args) => run(root, process.execPath, [entry, ...args], 1);
+  const actor = ['--actor', 'chat'];
+  const dispatch = ['dispatch', key, '--tier', 'standard', ...actor, '--return-to', 'chat', '--basis', 'v1'];
+  const header = 'UX: none 现有列表\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n';
+  for (const row of ['', '| backend/name | S1 |', '| frontend/name | S1 |\n| backend/other | S1 |']) {
+    put(root, card, header + row);
+    assert.match(denied(...dispatch), /分端职责/);
+  }
+  const single = header + '| frontend/name | S1 |\n';
+  put(root, card, single + '## 交付记录\n| backend/name | S1 |');
+  const claim = call(...dispatch);
+  assert.deepEqual(claim.integration, []);
+  call('start', key, ...actor, '--at', '2', '--claim-id', claim.claimId);
+  call('complete', key, ...actor, '--at', '3', '--revision', 'sha', '--tests', 'ok', '--standards', 'ok', '--spec', 'ok', '--reviewer', 'peer:standards,spec', '--evidence', 'S1');
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  const verify = ['verify', key, ...actor, '--candidate', call('summary', key)[0].candidate, '--result', 'passed', '--evidence', 'S1'];
+  call(...verify, '--at', '4');
+  put(root, card, single + '| backend/name | S1 |');
+  assert.equal(call('summary', key)[0].acceptance, 'stale');
+  assert.match(denied(...verify, '--at', '5'), /漏登 backend\/name/);
+});
+
+test('日常派单按真实回执推进，自动从任务卡登记跨端验收组合', () => {
   const { root, frontend } = fixture();
   const entry = '.matt/runtime/tasks.mjs', key = 'frontend/filters';
   const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
@@ -203,18 +234,22 @@ test('日常派单按真实回执推进，收尾分开报告交付、验收、�
   put(root, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true } } });
   const dispatch = ['dispatch', key, '--actor', 'matt', '--basis', 'v1 S1 chat', '--return-to', 'chat', '--tier', 'standard'];
   assert.match(denied(...dispatch), /task.md/);
-  put(root, 'spec/filters/task.md', 'UX: none 现有控件\nS1 按处理人筛选');
+  put(root, 'spec/filters/task.md', 'UX: none 现有控件\nS1 按处理人筛选\n\n## 分端职责\n\n| 责任端 / 任务键 | 场景 ID | 本端改动 |\n|---|---|---|\n| frontend/filters | S1 | 列表筛选 |\n| backend/filters | S1 | 筛选查询 |\n');
   assert.match(denied(...dispatch, '--needs', 'backend/missing'), /开发依赖/);
   assert.deepEqual(call('list'), []);
-  const claimed = call(...dispatch, '--integration', 'backend/filters');
+  const claimed = call(...dispatch);
   assert.equal(claimed.status, 'claimed');
+  assert.equal(claimed.next.action, 'confirm-dispatch');
   assert.equal(claimed.version, 2);
   assert.equal(claimed.roleConstraints.role, 'frontend');
+  assert.deepEqual(claimed.integration, ['backend/filters']);
   assert.match(denied(...dispatch), /版本/);
   const owner = ['--actor', 'front-chat'];
   const begin = ['begin', key, ...owner, '--claim-id', claimed.claimId];
   assert.match(denied(...begin, '--at', '2', '--worker', 'early', '--evidence', 'early'), /接单/);
-  assert.equal(call(...begin, '--at', '2').status, 'accepted');
+  const accepted = call(...begin, '--at', '2');
+  assert.equal(accepted.status, 'accepted');
+  assert.equal(accepted.next.action, 'record-tree');
   const start = [...begin, '--at', '3', '--tree', 'tree-1', '--tree-evidence', 'tree-created', '--worker', 'work-1'];
   assert.match(denied(...start), /回执/);
   assert.equal(call('list', key)[0].tree, undefined);
@@ -222,19 +257,24 @@ test('日常派单按真实回执推进，收尾分开报告交付、验收、�
   assert.match(denied(...start, '--evidence', 'retry'), /版本/);
   call('progress', key, ...owner, '--at', '5', '--stage', 'review', '--evidence', 'sha1');
   const complete = ['complete', key, ...owner, '--at', '6', '--revision', 'sha1', '--tests', 'test:ok', '--evidence', 'task.md#S1', '--standards', 'report A', '--spec', 'report B'];
-  assert.match(denied(...complete, '--reviewer', 'work-1'), /独立/);
-  assert.match(denied(...complete, '--dual', '--reviewer', 'review-1'), /独立/);
+  const both = ['--reviewer', 'review-1:standards,spec'];
+  assert.match(denied(...complete, '--reviewer', 'review-1'), /standards/);
+  assert.match(denied(...complete, '--reviewer', 'work-1:standards,spec'), /独立/);
+  assert.match(denied(...complete, '--reviewer', 'front-chat:standards,spec'), /独立/);
+  assert.match(denied(...complete, '--dual', ...both), /独立/);
   put(root, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true }, spec: { model: 'specialist' } } });
-  assert.match(denied(...complete, '--reviewer', 'review-1'), /独立/);
+  assert.match(denied(...complete, ...both), /独立/);
   put(root, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true } } });
-  const delivered = call(...complete, '--reviewer', 'review-1');
+  const delivered = call(...complete, ...both);
   assert.equal(delivered.status, 'delivered');
+  assert.equal(delivered.next.action, 'wait-integration');
   assert.equal(delivered.version, 7);
   const report = () => call('finalize', 'filters');
   const first = report();
   assert.deepEqual(first.tasks[0].integrationBlockedBy, ['backend/filters']);
   assert.equal(first.tasks[0].delivery.tests, 'test:ok');
   assert.equal(first.tasks[0].delivery.revision, 'sha1');
+  assert.deepEqual(first.tasks[0].delivery.reviewers, [{ id: 'review-1', axes: ['standards', 'spec'] }]);
   assert.equal(first.tasks[0].acceptance, 'unrecorded');
   assert.equal(first.tasks[0].merge, 'unrecorded');
   assert.equal(first.metrics.recordedAgents, 2);
@@ -248,9 +288,51 @@ test('日常派单按真实回执推进，收尾分开报告交付、验收、�
   assert.equal(report().tasks[0].delivery, null);
   assert.match(denied('dispatch', key, '--at', '9', '--tier', 'fast', '--actor', 'matt', '--basis', 'retry', '--return-to', 'chat'), /降档/);
   const second = call(...dispatch, '--at', '9', '--integration', 'backend/filters');
+  assert.deepEqual(second.integration, ['backend/filters']);
   assert.equal(second.tree, 'tree-1');
   assert.notEqual(second.claimId, claimed.claimId);
   assert.equal(existsSync(join(frontend, '.matt')), false);
+});
+
+test('context 从独立目录读取本单固定约束、分包路径和下一步，不改写账本', () => {
+  const { root, backend, frontend } = fixture();
+  const entry = join(root, '.matt/runtime/tasks.mjs'), key = 'frontend/select/T1';
+  const call = (...args) => JSON.parse(run(frontend, process.execPath, [entry, ...args]));
+  const denied = (...args) => run(frontend, process.execPath, [entry, ...args], 1);
+  put(backend, '.matt-docs.json', { version: 1, specs: 'requirements', agentDocs: 'rules' });
+  put(backend, 'rules/roles/frontend.md', 'v1');
+  put(backend, 'requirements/select/shared.md', 'UX: none 沿用现状');
+  for (const file of ['task', 'frontend', 'backend', 'api', 'acceptance']) put(backend, `requirements/select/task1-list/${file}.md`, file);
+  assert.match(denied('context', key), /未登记/);
+  assert.ok(!existsSync(join(root, '.matt/private/tasks.json')));
+  const claim = call('dispatch', key, '--tier', 'full', '--actor', 'matt', '--return-to', 'original', '--basis', 'approved S1');
+  put(backend, 'rules/roles/frontend.md', 'v2');
+  call('sent', key, '--at', '2', '--actor', 'matt', '--claim-id', claim.claimId, '--evidence', 'message 45');
+  const ledger = get(root, '.matt/private/tasks.json'), history = get(root, claim.historyFile);
+  const context = () => call('context', 'frontend/select/T001', '--host', 'orca');
+  const handoff = context();
+  assert.equal(handoff.key, claim.key);
+  assert.equal(handoff.version, 3);
+  assert.equal(handoff.next.action, 'begin');
+  assert.equal(handoff.lastReceipt.evidence, 'message 45');
+  assert.equal(handoff.claimId, claim.claimId);
+  assert.deepEqual(handoff.returns, ['original']);
+  assert.equal(handoff.roleConstraints.content, 'v1');
+  assert.equal(handoff.documents.files.task, join(backend, 'requirements/select/task1-list/task.md'));
+  assert.equal(handoff.documents.files.backend, undefined);
+  assert.equal(handoff.documents.files.shared, join(backend, 'requirements/select/shared.md'));
+  assert.equal(handoff.session.botRole, 'frontend');
+  assert.deepEqual(handoff.reviewers.map(item => item.axes), [['standards'], ['spec']]);
+  assert.equal(handoff.e2e.enabled, false);
+  assert.equal(handoff.history, undefined);
+  assert.equal(get(root, '.matt/private/tasks.json'), ledger);
+  assert.equal(get(root, claim.historyFile), history);
+  put(backend, 'requirements/select/shared.md', 'UX: none 沿用现状\nBlocked-Task: frontend/select/T1');
+  assert.equal(context().next.action, 'resolve-scope');
+  call('hold', key, '--at', '3', '--evidence', 'requirements changed');
+  assert.equal(context().next.action, 'resolve-hold');
+  put(backend, 'requirements/select/T01/task.md', 'ambiguous');
+  assert.match(denied('context', key), /多个规格目录/);
 });
 
 test('已有任务分步批准与直收可使用新汇总，旧交付不虚构统计或审查结果', () => {
@@ -270,7 +352,7 @@ test('已有任务分步批准与直收可使用新汇总，旧交付不虚构�
   assert.equal(get(root, '.matt/private/tasks.json'), before);
 });
 
-test('完整单保留双审要求，验收候选换版后汇总不沿用旧结论', () => {
+test('完整单保留双审要求，禁止旧 deliver 绕过审查证据', () => {
   const { root, backend } = fixture();
   snapshot(backend);
   const key = 'backend/booking', entry = '.matt/runtime/tasks.mjs';
@@ -278,15 +360,46 @@ test('完整单保留双审要求，验收候选换版后汇总不沿用旧结�
   const actor = ['--actor', 'direct'];
   const claim = call('dispatch', key, ...actor, '--tier', 'full', '--return-to', 'direct', '--basis', 'approved repair');
   call('start', key, ...actor, '--at', '2', '--claim-id', claim.claimId);
-  const complete = ['complete', key, ...actor, '--at', '3', '--revision', 'patched', '--tests', 'test ok', '--standards', 'A', '--spec', 'B', '--reviewer', 'first', '--evidence', 'delivery.md'];
-  assert.match(run(root, process.execPath, [entry, ...complete, '--reviewer', 'first'], 1), /独立/);
-  call(...complete, '--reviewer', 'second');
+  const complete = ['complete', key, ...actor, '--at', '3', '--revision', 'patched', '--tests', 'test ok', '--standards', 'A', '--spec', 'B', '--evidence', 'delivery.md'];
+  assert.match(run(root, process.execPath, [entry, 'deliver', key, ...actor, '--at', '3', '--evidence', 'pretend review passed'], 1), /complete/);
+  assert.equal(call('list', key)[0].status, 'working');
+  assert.match(run(root, process.execPath, [entry, ...complete, '--reviewer', 'first:standards'], 1), /独立 reviewer/);
+  for (const second of ['first:spec', 'second:standards', 'direct:spec']) {
+    assert.match(run(root, process.execPath, [entry, ...complete, '--reviewer', 'first:standards', '--reviewer', second], 1), /独立 reviewer/);
+  }
+  call(...complete, '--reviewer', 'first:standards', '--reviewer', 'second:spec');
+  assert.deepEqual(call('list', key)[0].history.at(-1).reviewers, [{ id: 'first', axes: ['standards'] }, { id: 'second', axes: ['spec'] }]);
   const report = () => call('finalize', 'booking').tasks[0];
   put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
   call('verify', key, ...actor, '--at', '4', '--candidate', report().candidate, '--result', 'passed', '--evidence', 'case1');
   assert.equal(report().acceptance, 'passed');
   put(backend, 'move', 'target changed'); snapshot(backend);
   assert.equal(report().acceptance, 'stale');
+});
+
+test('编号别名共用派单、依赖与旧账本，冲突时不猜测或覆盖历史', () => {
+  const { root } = fixture();
+  const entry = '.matt/runtime/tasks.mjs', ledger = '.matt/private/tasks.json';
+  const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
+  const denied = (...args) => run(root, process.execPath, [entry, ...args], 1);
+  const flags = ['--basis', 'v1', '--return-to', 'chat'];
+  const ui = 'frontend/search/T01', api = 'backend/search/T1';
+  const task = call('approve', ui, ...flags, '--needs', api, '--needs', 'backend/search/T001');
+  assert.deepEqual(task.needs, ['backend/search/T01']);
+  assert.match(denied('approve', 'frontend/search/T1', ...flags), /版本|已有/);
+  assert.match(denied('approve', api, ...flags, '--needs', 'frontend/search/T001'), /循环/);
+  assert.equal(call('summary', 'frontend/search/T1')[0].key, ui);
+  assert.equal(call('follow', 'frontend/search/T001', '--return-to', 'other').version, 2);
+  assert.equal(call('list').length, 1);
+  const legacy = { key: 'backend/old/T1', version: 1, status: 'approved', returns: ['chat'], needs: [], integration: [], history: [{ command: 'approve' }] };
+  put(root, ledger, { version: 1, tasks: [legacy] });
+  assert.equal(call('claim', 'backend/old/T01', '--at', '1', '--actor', 'matt').key, legacy.key);
+  assert.equal(call('list', 'backend/old/T001')[0].version, 2);
+  const index = JSON.parse(get(root, ledger));
+  index.tasks.push({ ...index.tasks[0], key: 'backend/old/T01' });
+  put(root, ledger, index);
+  assert.match(denied('follow', legacy.key, '--return-to', 'other'), /编号冲突/);
+  assert.deepEqual(JSON.parse(get(root, ledger)), index);
 });
 
 test('索引按需求定位前后端和子任务，只读取当前需求的已提交历史', () => {

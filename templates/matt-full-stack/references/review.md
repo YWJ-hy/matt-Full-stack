@@ -26,13 +26,13 @@ Orca 按仓派审。Matt 派单和责任端直收都由接单的 Frontend 或 Ba
 
 ## 派审和报告
 
-派审前用 `tasks.mjs list <任务键>` 取得本端实现时的 `roleConstraints`，将角色、修订和正文交给每位 reviewer。报告以这版规则检查适用条目。独立的只审查请求在接单时用 `docs.mjs --role <frontend|backend>` 读取目标仓角色约束，两轴共用这份输入。
+派审前用 `tasks.mjs context <任务键>`（Orca 加 `--host orca`）取得本端实现时的 `roleConstraints`，将角色、修订和正文交给每位 reviewer。报告以这版规则检查适用条目。独立的只审查请求在接单时用 `docs.mjs --role <frontend|backend>` 读取目标仓角色约束，两轴共用这份输入。
 
 前端明确启用 Impeccable 时，前端 reviewer（双审时由 Standards）从共同父目录运行 `node .matt/runtime/design.mjs review --sha <待审SHA> --target <文件或目录>`。多个目标重复传 `--target`。补丁模式使用**起始 SHA**，追加 `--patch <完整补丁绝对路径> --patch-sha256 <已核对的摘要>`。工具在临时目录还原候选并扫描。记录输入版本、目标、配置和报告位置。退出 0 的 `clean` 表示该次扫描无发现，`skipped` 表示按配置跳过，退出 2 表示有发现，退出 1 记作未扫描。将 Frontend 收尾检查另列。两轴审查与业务验收按各自依据出结论。
 
 有试合并时，两轴审查都固定实际候选 SHA 和目标 SHA，另附各任务提交、已批准的范围及同事变更的预期。按目标到候选的差异核实冲突解决，测试两方原行为及组合时才出现的回归。若目标、任务或试合并内容变化，更新比较范围和受影响的测试与审查记录，再按[合回与清理](worktrees.md)确认落地。
 
-**解析两轴配置。** 运行 `node .matt/runtime/sessions.mjs review --tier fast|standard|full`（三选一，省略档位默认双审）。用户或团队要求双审时追加 `--dual`。按 `reviewers` 逐个启动，只读检查其 `axes`。两轴分别指定不同模型时沿用单轴命令 `sessions.mjs standards`、`sessions.mjs spec` 独立派审。
+**解析两轴配置。** 复用 `context` 的 `reviewers`；只审查时运行 `node .matt/runtime/sessions.mjs review --tier fast|standard|full`（三选一，省略档位默认双审）。用户或团队要求双审时追加 `--dual`。按 `reviewers` 逐个启动，只读检查其 `axes`。交付时按[派单记录](claims.md)用实际 reviewer ID 和负责的轴登记。两轴分别指定不同模型时沿用单轴命令 `sessions.mjs standards`、`sessions.mjs spec` 独立派审。
 
 - Orca 责任端追加 `--host orca --repo <frontend|backend>`，用本 bot 的角色替换占位符。按 `matt-orca` skill 使用返回的 `workerModelArgs`。本 bot 无法启动独立 reviewer 时，向原会话报告哪一轴待审及原因。
 - 其他宿主按 `repository: implementation` 绑定选定的目标仓。`inherit` 继承实现会话模型，独立审查时继承发起审查的父会话模型。宿主无法嵌套时由父会话代派。
