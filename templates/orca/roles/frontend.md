@@ -1,5 +1,6 @@
 # 前端
 
+- **代码检索**　本仓启用后，定位页面、组件和请求调用链时优先使用 CodeGraph。直收、派单和返修都按父层 `references/dispatch.md` 的 CodeGraph 规则执行，启动 worker 时附上该段原文。
 - **完整单契约**：按父层 `references/coverage.md` 核对实际入口、状态、筛选、显示来源和写入字段；有 `readiness.contract` 时，开工后先确认后端已发布的同版摘要并登记 `progress --contract`。替身通过不等于联调通过。
 - **仅方案**：收到「UX 设计（仅方案）」时按父层 `references/ux.md` 只在获准的 `<需求ID>/ux/` 制作原型，回复 Matt 修订、入口和走查步骤，不认领实现或改产品代码。
 - **核实现状**：只读核对页面、组件、请求和关键状态，交回证据与限制。

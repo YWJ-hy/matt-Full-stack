@@ -763,6 +763,12 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   const router = get(work, `${skills}/matt-full-stack/SKILL.md`);
   const prompts = get(work, `${skills}/matt-full-stack/references/dispatch.md`);
   const review = get(work, `${skills}/matt-full-stack/references/review.md`);
+  assert.match(router, /CodeGraph.*references\/dispatch\.md.*worker/);
+  const workerPrompt = prompts.split('## 前端角色段')[0].split('\n').filter(line => line.startsWith('> ')).join('\n');
+  for (const command of ['query', 'callers', 'impact', 'affected']) {
+    assert.ok(workerPrompt.includes(`codegraph ${command} `), command);
+  }
+  assert.match(workerPrompt, /skipped.*`rg`/);
   assert.ok(router.includes('(references/review.md)') && prompts.includes('(review.md)'));
   assert.ok(router.includes('(references/worktrees.md)') && prompts.includes('(worktrees.md)') && review.includes('(worktrees.md)'));
   assert.equal(get(work, `${skills}/matt-full-stack/references/worktrees.md`), get(source, 'templates/matt-full-stack/references/worktrees.md'));
@@ -904,6 +910,7 @@ test('旧版升级：预览无写入，冲突整批停止，保留合并和项�
   put(older, 'WORKFLOW_CONFIG.md', '旧配置手册');
   put(older, 'AI_SETUP.md', '旧手册'); put(older, 'templates/model.env.example', '旧模板');
   put(older, 'templates/matt-full-stack/SKILL.md', '旧流程'); put(older, 'templates/instructions.md', '旧入口');
+  put(older, 'templates/matt-full-stack/references/dispatch.md', '旧派单提示词');
   const work = temp('upgrade-'); repo(work, 'ui', true); repo(work, 'api', false);
   cli(work, ['init', '--apply', '--e2e', 'on'], 0, older);
   const oldManifest = JSON.parse(get(work, '.matt/manifest.json'));
@@ -927,6 +934,7 @@ test('旧版升级：预览无写入，冲突整批停止，保留合并和项�
   assert.equal(get(work, '.matt/WORKFLOW_CONFIG.md'), get(source, 'WORKFLOW_CONFIG.md'));
   assert.equal(get(work, '.matt/model.env.example'), get(source, 'templates/model.env.example'));
   assert.equal(get(work, '.agents/skills/matt-full-stack/SKILL.md'), get(source, 'templates/matt-full-stack/SKILL.md'));
+  assert.equal(get(work, '.agents/skills/matt-full-stack/references/dispatch.md'), get(source, 'templates/matt-full-stack/references/dispatch.md'));
   assert.ok(get(work, 'AGENTS.md').includes(get(source, 'templates/instructions.md').trimEnd()));
   assert.match(get(work, 'AGENTS.md'), /^原有[\s\S]*尾部\n$/);
   for (const path of assets) assert.equal(get(work, path), localAsset(path));

@@ -1101,6 +1101,10 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   for (const role of ['frontend', 'backend', 'quality']) {
     assert.equal(existsSync(join(homes[role], 'skills/code-review/SKILL.md')), role !== 'quality');
   }
+  for (const role of ['frontend', 'backend']) {
+    const instructions = get(homes[role], 'skills/matt-orca/role.md');
+    assert.match(instructions, /优先使用 CodeGraph.*references\/dispatch\.md.*worker/);
+  }
   assert.ok(!existsSync(join(f.root, '.matt/private/orca-bootstrap.md')));
   assert.equal(f.calls.filter(args => args[1] === 'create').length, 5);
   assert.equal(doctor(f.options()).status, 'ready');

@@ -26,6 +26,13 @@
 >
 > 本端角色约束取自本单 `roleConstraints`：`<role、revision、content 全文；content 为 null 时注明本单无附加约束>`。实现与返修沿用这一版。
 >
+> **CodeGraph 优先。** 在本端实际 checkout 根目录查代码。独立工作树看 `worktreeSetup.argv` 的执行回执，`initialized`、`synced`、`reused` 表示本树索引可用。共享 checkout 或无回执时，仅在本仓有 `.codegraph/`、`CODEGRAPH_DIR` 指定的目录或 `codegraph.json` 时运行 `codegraph status --json .`，确认索引已就绪且属于当前目录。
+>
+> - 未启用（含 `skipped`）时直接用 `rg` 和源码，跳过以下步骤。只读任务仅使用与目标版本一致的现成索引。
+> - 定位实现先用 `codegraph query <符号名>`，修改前用 `codegraph callers <符号名>` 和 `codegraph impact <符号名>` 查调用方和影响范围，再读对应源码核实。
+> - 修改后在本树核对索引状态，有待同步改动时执行 `codegraph sync .`，再用 `codegraph affected <改动文件路径...>` 找回归测试。照常执行本仓要求的测试。
+> - 工具不可用、索引与当前代码不符或查询结果不足时，改用 `rg` 和源码核实。
+>
 > **外部依赖。** 先检查本仓已有实现和已安装的包。确需安装或升级时，一次列出本批包名、版本、用途和安装位置（具体子仓或全局）。按现有锁文件整批安装时，可用锁文件路径和修订标明这批包及版本。直收单在原聊天询问用户，worker 将清单交回派发方，由原用户会话确认。收到明确同意后，再修改依赖清单、锁文件或运行安装命令。已有明确授权的部分直接执行，新增包、变更版本或扩大安装范围时只确认差异。等待答复期间继续可独立完成的工作。
 >
 > 通过 `$mattpocock-skills:tdd` 在 `<本端已确认的公开边界>` 逐个验证行为，先观察失败，再做最小实现。若尚需设计公开接口，调用 `$mattpocock-skills:codebase-design`，由 Backend 将技术接口变化直接同步给使用端，把用户可见行为或范围变化交 Matt。开发期间运行类型检查和单项测试，最后运行该仓完整测试。
