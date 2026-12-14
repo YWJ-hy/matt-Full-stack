@@ -56,6 +56,8 @@ Matt 默认按一项需求处理。不同业务结果值得分批交付时才列
 
 要回顾某个需求，在同一目录运行 `node .matt/runtime/tasks.mjs history <需求 ID>`。例如 `history ticket-claim` 会按时间列出该需求前后端在各次会话登记的事件。升级后的首次任务写入会自动把旧记录按需求拆分，也可运行 `node .matt/runtime/tasks.mjs migrate` 提前迁移。
 
+接单可一次取回角色约束、文档路径、执行计划和待办：`node .matt/runtime/tasks.mjs intake --role matt --pending`。也可按已知需求、责任端或版本[筛选任务和历史](WORKFLOW_CONFIG.md#合并接单与精准查询)。同一会话只复用未变化的环境信息，任务状态和待办仍实时查询。
+
 日常查重、查状态和[登记回执](templates/matt-full-stack/references/claims.md#日常派单)用 `--brief`，例如 `node .matt/runtime/tasks.mjs context frontend/filters --brief`。不加参数仍返回原有详情。同角色 worker 和 reviewer 用[交接修订](templates/matt-full-stack/references/claims.md#同版交接)核对固定输入，不必在消息里重复粘贴全文。指南按当前阶段读取，无需配置新开关。
 
 在消费父目录运行 `node .matt/runtime/tasks.mjs finalize ticket-claim --brief` 查看阶段摘要。`resume`、`checkpoint` 也支持 `--brief`，去掉它可看详情。保存自动进度不再使轻量单和普通单的交接引用失效。工具结果可以分批展开，不能从截断内容推断检查通过；同版进度只报变化和未决事项，最终交付仍须提供完整依据。

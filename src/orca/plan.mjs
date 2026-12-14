@@ -150,14 +150,14 @@ function desiredFiles(root, config, role, repos, documents) {
   return files;
 }
 
-export function workspaceSettings(root, role) {
+export function workspaceSettings(root, role, { resolveSessions = true } = {}) {
   const layout = documentLocations(root, json(root, '.matt/workspace.json'));
   if (layout.status === 'ambiguous') throw new Error('存在多份文档路径配置，请用 matt docs 核对候选，按已确认的位置选择 --owner');
   const documents = { agentDocs: layout.agentDocs, specs: layout.specs, fallbackTemplates: layout.fallbackTemplates, source: layout.source };
   const workflow = parseWorkflow(read(root, '.matt/workflow.json') ?? '');
   const runtime = join(root, '.matt/runtime/sessions.mjs');
   if (!existsSync(runtime)) throw new Error('请先用 matt init 初始化消费工作区');
-  if (['matt', 'quality'].includes(role)) return { documents, workflow, layout };
+  if (!resolveSessions || ['matt', 'quality'].includes(role)) return { documents, workflow, layout };
   let sessions;
   try { sessions = JSON.parse(execFileSync(process.execPath, [runtime, '--host', 'orca', ...(role ? [role] : [])], { cwd: root, encoding: 'utf8', env: systemEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })); }
   catch (error) { throw new Error(`无法解析 Orca 派单配置，请运行 matt update 并核对 sessions.json：${error.stderr?.toString().trim() || error.message}`); }

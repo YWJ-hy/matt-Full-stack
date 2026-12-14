@@ -1,3 +1,5 @@
+import { inspectImpeccable } from './frontend-design.mjs';
+
 export const workflowPath = '.matt/workflow.json';
 
 export function validateProvider(value) {
@@ -48,6 +50,18 @@ export function parseWorkflow(text) {
 // The original E2E switch always selected Midscene.
 export function savedProvider(e2e) {
   return e2e.provider ?? (e2e.enabled ? 'midscene' : undefined);
+}
+
+export function workflowPlan(root, workspace, workflow) {
+  const { e2e } = workflow;
+  const frontendDesign = savedFrontendDesign(workflow.frontendDesign);
+  const impeccable = inspectImpeccable(root, workspace.frontend?.repo);
+  const result = { enabled: e2e.enabled, provider: savedProvider(e2e) ?? null };
+  if (workflow.issueTracker) result.issueTracker = issueSettings(workflow.issueTracker);
+  if (frontendDesign.provider !== 'none' || impeccable.provider === 'impeccable') {
+    Object.assign(result, { frontendDesign, impeccable, reviewDetector: frontendDesign.detect, detectorScope: '前端 reviewer 扫描固定候选，Frontend 的实现收尾扫描单列' });
+  }
+  return result;
 }
 
 export function savedFrontendDesign(value) {

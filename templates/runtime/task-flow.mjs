@@ -15,11 +15,15 @@ function reviewPlan(task, { host, model, models, dual }) {
   return sessionPlan(args).reviewers;
 }
 
-export function taskSessions(task, options) {
-  const args = [task.key.split('/')[0]];
+export function implementationSession(role, options) {
+  const args = [role];
   if (options.host !== undefined) args.push('--host', options.host);
   if (options.models !== undefined) args.push('--models', options.models);
-  return { session: sessionPlan(args), reviewers: reviewPlan(task, options) };
+  return sessionPlan(args);
+}
+
+export function taskSessions(task, options) {
+  return { session: implementationSession(task.key.split('/')[0], options), reviewers: reviewPlan(task, options) };
 }
 
 export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e } = {}) {

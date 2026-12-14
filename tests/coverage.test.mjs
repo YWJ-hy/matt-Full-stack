@@ -38,6 +38,92 @@ function fixture() {
   return { root, path, template, shared, cases, card, pack, call, denied, start };
 }
 
+test('合并接单只复用同会话同角色同修订的环境，待办和任务保持实时', () => {
+  const { root, call, denied } = fixture();
+  const rolePath = 'api/rules/roles/backend.md';
+  put(root, rolePath, 'v1');
+  const args = ['intake', '--role', 'backend', '--session', 'chat-A', '--pending'];
+  const first = call(...args);
+  const { environment, environmentRevision } = first;
+  assert.match(environmentRevision, /^[a-f0-9]{64}$/);
+  assert.equal(environment.documents.specs, join(root, 'api/requirements'));
+  assert.equal(environment.roleConstraints.content, 'v1');
+  assert.deepEqual(environment.plan, JSON.parse(run(root, process.execPath, ['.matt/runtime/run.mjs', 'plan'])));
+  assert.equal(environment.session.role, 'backend');
+  assert.deepEqual(first.pending, []);
+  const previous = ['--if-revision', environmentRevision];
+  assert.match(denied('intake', '--role', 'backend', ...previous), /session/);
+  assert.equal(call('intake', '--role', 'backend', '--session', 'chat-B', ...previous).reused, false);
+  assert.equal(call('intake', '--role', 'matt', '--session', 'chat-A', ...previous).reused, false);
+  const key = 'backend/lookup';
+  const claim = call('dispatch', key, ...dispatcher, '--tier', 'fast', '--return-to', 'origin', '--basis', 'ok');
+  const again = call(...args, ...previous);
+  assert.equal(again.reused, true);
+  assert.equal(again.environment, undefined);
+  assert.deepEqual(again.pending, call('pending'));
+  assert.equal(again.pending[0].id, 'lookup');
+  put(root, rolePath, 'v2');
+  assert.equal(call(...args, ...previous).environment.roleConstraints.content, 'v2');
+  const active = call(...args, key);
+  assert.equal(active.environment.roleConstraints.content, 'v1');
+  assert.deepEqual(active.environment.reviewers, call('context', key).reviewers);
+  assert.equal(active.task.next.action, 'confirm-dispatch');
+  assert.match(denied('intake', key, '--role', 'frontend'), /责任端/);
+  call('sent', key, ...dispatcher, '--at', '2', '--claim-id', claim.claimId, '--evidence', 'sent');
+  const resume = [...args, key, '--if-revision', active.environmentRevision];
+  const refreshed = call(...resume);
+  assert.equal(refreshed.reused, true);
+  assert.equal(refreshed.task.next.action, 'begin');
+  assert.equal(refreshed.task.version, 3);
+  const ref = call('handoff', key);
+  put(root, '.matt/private/models.json', {});
+  put(root, '.matt/sessions.json', { version: 1, roles: { spec: { model: '@second' } } });
+  assert.equal(call('handoff', key, '--revision', ref.handoffRevision).roleConstraints.content, 'v1');
+  assert.match(denied(...resume), /映射/);
+  assert.match(denied('context', key), /映射/);
+  put(root, '.matt/private/models.json', { second: 'other-model' });
+  const dual = call(...resume);
+  assert.equal(dual.reused, false);
+  assert.deepEqual(dual.environment.reviewers.map(item => item.axes), [['standards'], ['spec']]);
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  assert.equal(call(...args, key, '--if-revision', dual.environmentRevision).environment.plan.enabled, true);
+  put(root, '.matt/workflow.json', { e2e: { enabled: 'bad' } });
+  assert.match(denied(...resume), /e2e.enabled/);
+  assert.match(denied('handoff', key), /e2e.enabled/);
+});
+
+test('只读筛选任务和历史，按本键版本取增量，不隐藏跨范围依赖', () => {
+  const { root, call, denied } = fixture();
+  const key = 'backend/orders/T01';
+  const basis = ['--basis', 'S1', '--return-to', 'chat'];
+  const claim = call('dispatch', key, ...approval, ...dispatcher, '--integration', 'frontend/other');
+  call('start', key, '--actor', 'api', '--at', '2', '--claim-id', claim.claimId);
+  call('progress', key, '--actor', 'api', '--at', '3', '--stage', 'test', '--evidence', 'suite');
+  call('progress', key, '--actor', 'api', '--at', '4', '--stage', 'review', '--evidence', 'reports');
+  call('approve', 'frontend/orders', ...basis);
+  call('cancel', 'frontend/orders', '--at', '1', '--evidence', 'not started');
+  call('approve', 'backend/orders-old', ...basis);
+  const before = get(root, '.matt/private/tasks.json');
+  assert.equal(call('list').length, 3);
+  const rows = call('list', '--brief', '--requirement', 'orders', '--role', 'backend', '--active');
+  assert.deepEqual(rows.map(row => row.key), [key]);
+  assert.deepEqual(rows[0].integrationBlockedBy, ['frontend/other']);
+  assert.deepEqual(call('list', '--status', 'canceled').map(row => row.key), ['frontend/orders']);
+  assert.equal(call('list', '--active').length, 2);
+  assert.equal(call('list', '--requirement', 'orders').length, 2);
+  assert.equal(call('history', 'orders').length, 7);
+  const events = call('history', 'orders', '--task', 'backend/orders/T001', '--since-version', '3');
+  assert.deepEqual(events.map(event => event.version), [4, 5]);
+  assert.deepEqual(call('history', 'orders', '--stage', 'review'), [events[1]]);
+  assert.deepEqual(call('history', 'orders', '--since-version', '5'), []);
+  assert.match(denied('history', 'orders', '--task', 'backend/orders-old'), /不属于/);
+  assert.match(denied('history', 'orders', '--since-version', '2.5'), /since-version/);
+  assert.match(denied('history', 'orders', '--stage', 'typo'), /stage/);
+  assert.match(denied('list', '--role', 'qa'), /role/);
+  assert.match(denied('list', '--status', 'typo'), /status/);
+  assert.equal(get(root, '.matt/private/tasks.json'), before);
+});
+
 test('轻量和普通单只更新自动进度时保持交接修订，手改规格或受管块不能沿用', () => {
   const { path, call, denied } = fixture();
   for (const tier of ['fast', 'standard']) {

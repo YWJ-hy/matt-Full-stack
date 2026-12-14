@@ -11,10 +11,13 @@ import { buildPlan, report } from '../src/orca/plan.mjs';
 try {
   const operation = process.argv[2];
   const reviewFlags = Object.fromEntries(['to', 'request', 'requirement', 'subject', 'body-file', 'chat'].map(key => [key, { type: 'string' }]));
-  const { positionals, values } = parseArgs({ allowPositionals: true, options: { workspace: { type: 'string', default: '.' }, json: { type: 'boolean' }, help: { type: 'boolean' }, ...(operation === 'delegate-review' ? reviewFlags : operation === 'preview-ux' ? { request: { type: 'string' } } : operation === 'doctor' ? { quick: { type: 'boolean' } } : {}) } });
+  const doctorFlags = { quick: { type: 'boolean' }, intake: { type: 'boolean' }, pending: { type: 'boolean' },
+    task: { type: 'string' }, session: { type: 'string' }, 'if-revision': { type: 'string' } };
+  const { positionals, values } = parseArgs({ allowPositionals: true, options: { workspace: { type: 'string', default: '.' }, json: { type: 'boolean' }, help: { type: 'boolean' }, ...(operation === 'delegate-review' ? reviewFlags : operation === 'preview-ux' ? { request: { type: 'string' } } : operation === 'doctor' ? doctorFlags : {}) } });
   const [command] = positionals;
   if (values.help || !command) {
     console.log('日常接单：从已登记的 bot home 执行 doctor --quick --workspace <父目录> [--json]；团队就绪检查用完整 doctor。');
+    console.log('合并接单：doctor --quick --intake --workspace <父目录> --json [--task <本端任务键>] [--pending] [--session <会话> [--if-revision <环境修订>]]');
     console.log('用法：node bin/matt-orca.mjs plan|apply|doctor --workspace <已初始化的父目录> [--json]\nplan 只读预览；apply 可重复安装/升级，从主控 bot 会话提出创建卡片；doctor 只读校验。\n评审前委派：node bin/matt-orca.mjs delegate-review --workspace <父目录> --to architect|quality --request <请求标识> --subject <主题> --body-file <正文路径> [--chat <已有聊天ID>] [--json]\n设计委派：delegate-review --workspace <父目录> --to design --requirement <需求ID> --subject <主题> --body-file <正文路径> [--json]\nUX 原型预览：node bin/matt-orca.mjs preview-ux --workspace <父目录> --request <需求ID> [--json]\n退出码：0 成功，1 错误/冲突，2 apply/doctor 仍有待处理项。');
   } else if (command === 'preview-ux' && positionals.length === 1) {
     const result = await previewUx({ root: realpathSync(values.workspace), request: values.request, client: createClient() });
@@ -25,9 +28,12 @@ try {
   } else {
     if (positionals.length !== 1 || !['plan', 'apply', 'doctor'].includes(command)) throw new Error('仅支持 plan、apply、doctor、delegate-review、preview-ux');
     const root = realpathSync(values.workspace);
-    const options = { root, client: createClient(), quick: values.quick };
+    if (values.intake && (!values.quick || !values.json)) throw new Error('--intake 仅适用于 doctor --quick --json');
+    if (!values.intake && ['task', 'pending', 'session', 'if-revision'].some(name => values[name] !== undefined)) throw new Error('接单选项需要 --intake');
+    const options = { root, client: createClient(), quick: values.quick, intake: values.intake, task: values.task,
+      session: values.session, ifRevision: values['if-revision'], pending: values.pending };
     const result = command === 'apply' ? apply(options) : command === 'doctor' ? doctor(options) : { ...report(buildPlan(options)), status: 'planned' };
-    if (values.json) console.log(JSON.stringify(result, null, 2));
+    if (values.json) console.log(JSON.stringify(result, null, values.intake ? 0 : 2));
     else if (values.quick) console.log(`doctor --quick: ${result.status} · ${result.projectId}/${result.scope}\n${result.validation}`);
     else {
       console.log(`${command}: ${result.status} · ${result.projectId}`);

@@ -2,7 +2,9 @@
 
 从共同父目录运行 `node .matt/runtime/tasks.mjs <子命令>`。查重先 `list --brief`，结合需求 ID、项目、工单、原症状和场景核对同义任务；疑似重复先联系执行者。两种入口共用原键，如 `frontend/reschedule/T01`（单项可省 `/T01`）。多入口用 `follow <键> --return-to <新会话> --brief` 追加地址，不重派。只问进度时用 `context <键> --brief`，核实实际版本再答复。
 
-首次接单、恢复、异常或需审查计划时用 `context <键>`（Orca 加 `--host orca`），核对批准、最近证据、`documents.files`、角色快照、依赖、`session`、`reviewers` 和 E2E。`list <键>` 查历史。`next` 只是建议，不代表授权、已执行或允许重发。版本竞争、回执不明、返修、取消和分步操作见[恢复指南](recovery.md)。
+已知范围时可用 `list --requirement <ID> --role frontend --active --brief`，或 `--status held`；筛选可组合，`--active` 不含已交付和取消。已交付仍可能待验收，筛选结果不能代替全量查重。已知单键可用 `history <需求ID> --task <键> --since-version <已读版本>`，只返回此后事件；`--stage test` 等只查显式登记的阶段，缺证据查完整历史。
+
+责任端优先用本轮 `intake <键>` 的 `task` 和 `environment` 核对批准、最近证据、文档、角色快照、依赖、`session`、`reviewers` 和 E2E。跨端、缺项或派审参数变更时用 `context <键>`（Orca 加 `--host orca`）。`next` 不代表授权、已执行或允许重发。版本竞争、回执不明、返修、取消和分步操作见[恢复指南](recovery.md)。
 
 ## 同版交接
 

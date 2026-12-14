@@ -11,15 +11,16 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 
 ## 读取本单角色约束
 
-- 新任务运行 `node .matt/runtime/docs.mjs --role <角色>`，兼任时也读对应角色。主控 `matt`、需求调查 `architect`、需求级原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。遵循 `revision` 对应的 `content`；为 `null` 则无附加约束。不得扩大授权，冲突交派发者或用户澄清。
-- 已认领的实现或修复沿用首次认领的约束，不读新版覆盖。首次接手、恢复及同角色 worker / reviewer 按[交接与回执](references/claims.md)核对固定输入。其他任务在原会话保留约束。跨角色各取自己的约束。
+- 新任务运行 `node .matt/runtime/tasks.mjs intake --role <角色>`，接需求加 `--pending`。主控 `matt`、调查 `architect`、原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。兼任时另取对应角色。Orca 用 bot 的合并接单回执，不重复运行。
+- 已登记的实现或修复由责任端用 `intake <任务键>`，沿用首次认领约束。遵循 `environment.roleConstraints` 的修订与正文，`content: null` 表示无附加约束，旧单缺快照沿用原交接。权限冲突先澄清。worker / reviewer 按[同版交接](references/claims.md#同版交接)取固定输入。
+- 有稳定会话 ID 时加 `--session <ID>`。同会话仍持有完整环境时可再加 `--if-revision <environmentRevision>`；仅 `reused: true` 沿用上次 `environment`，否则换用新结果。每次读最新 `task`、`pending`；换会话或上下文丢失时不传旧修订。
 - 用户明确要求长期改约束时，编辑指定角色返回的 `path`，按需新建，保留其他条目，交回可提交改动即停。单次要求只写入任务卡或规格。
 
 ## 先确定交付物
 
-`node .matt/runtime/docs.mjs` 解析 `agentDocs` 的工单和领域约定、`specs` 的规格目录（指南中称 `spec/`）。优先用项目 `_templates`，缺项查 `fallbackTemplates`。旧布局读父目录 `CLAUDE.md`（没有则 `AGENTS.md`）的 `## Agent skills` 和共享约定。多候选、缺项或升级交环境会话，缺约定按 `.matt/AI_SETUP.md` 第 1 节在父层完成 setup；勿在子仓初始化。就绪后续接阻塞步骤。
+从 `environment.documents` 取 `agentDocs` 的工单和领域约定、`specs` 的规格目录（指南中称 `spec/`）。优先用项目 `_templates`，缺项查 `fallbackTemplates`。旧布局读父目录 `CLAUDE.md`（没有则 `AGENTS.md`）的 `## Agent skills` 和共享约定。多候选、缺项或升级交环境会话，缺约定按 `.matt/AI_SETUP.md` 第 1 节在父层完成 setup；勿在子仓初始化。就绪后续接阻塞步骤。
 
-接需求先查 `node .matt/runtime/tasks.mjs pending`。继续时先 `resume <需求ID> --brief` 或核实归属后 `resume "#编号" --brief`，只做未完部分。建档、受阻、阶段交付和复验后按[阶段交付与续做](references/issues.md)用 `checkpoint` 记录、回报并检查 `progress.reminders`。有工单或项目跟踪要求才核实工单；原地址只用于分析和获准回写，下游按本地修订与场景 ID 交接。GitHub 镜像默认关闭。
+接需求先核对 `pending`。继续时先 `resume <需求ID> --brief` 或核实归属后 `resume "#编号" --brief`，只做未完部分。建档、受阻、阶段交付和复验后按[阶段交付与续做](references/issues.md)用 `checkpoint` 记录、回报并检查 `progress.reminders`。有工单或项目跟踪要求才核实工单；原地址只用于分析和获准回写，下游按本地修订与场景 ID 交接。GitHub 镜像默认关闭。
 
 - 报障或排查：按[排障](references/diagnosis.md)用 `$mattpocock-skills:diagnosing-bugs` 先复现，不猜端、不先写功能规格。无修复授权只交证据。
 - 功能或小改：先读[风险分流](references/tasks.md#先按风险分流)。fast 用已授权卡，standard 用一张卡确认职责、行为、用例和适用的交互选择；只有 full 进[完整单评审](references/full.md)，用 `$mattpocock-skills:grilling` 和 `$mattpocock-skills:domain-modeling`。各档满足开工条件才进入实现。
@@ -32,7 +33,7 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 
 ## 实现与交付
 
-1. `node .matt/runtime/run.mjs plan` 核对排障、实现或验收所需的 E2E 开关与工具，配置错误先修复。前端 UI 核对 `frontendDesign` 来源，`unknown` 先请维护者确认；启用按[前端设计指南](references/frontend-design.md)办理。
+1. 用本次 `environment.plan` 核对排障、实现或验收的 E2E 开关与工具，缺少或配置可能变化时重查 `node .matt/runtime/run.mjs plan`。配置错误先修复。前端 UI 核对 `frontendDesign` 来源，`unknown` 先请维护者确认；启用按[前端设计指南](references/frontend-design.md)办理。
 2. 启用 CodeGraph 的端查现状、排障、实现和返修优先按[派单模板](references/dispatch.md)查询，确保 worker 取得同段规则和已有索引回执。按模板认领并派单，隔离任务按[工作树指南](references/worktrees.md)固定起点和目标，每单一树，续接或返修复用原树。
 3. 跨端由 Backend 先交接口路径、修订并记录回执，通知 Frontend 核对同版开发，真服务就绪后联调。普通单无变化可引用现有契约，否则用 `api.md`。技术调整修订原文件并通知下游；行为或批准范围变化只暂停相关任务，Matt 按需请架构师核实后交用户确认。
 4. 各端交回同版[独立审查](references/review.md)。版本、测试、审查、未验证项写卡或 `delivery.md`。启用 E2E 按获批用例验收真实组合并留证；关闭时派发者汇总本端测试并注明 E2E 未执行，不另派 Quality。返修、合回、清理按授权办理。取消按[恢复指南](references/recovery.md)逐端核实进程、待执行与未启动项，登记回执和遗留事项。

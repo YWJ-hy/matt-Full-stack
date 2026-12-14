@@ -5,8 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { parseEnv } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { systemEnv } from './system-env.mjs';
-import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider, workflowPath } from './workflow.mjs';
-import { inspectImpeccable } from './frontend-design.mjs';
+import { parseWorkflow, savedProvider, workflowPath, workflowPlan } from './workflow.mjs';
 import { json } from './workspace-files.mjs';
 
 const [command, selected, ...extra] = process.argv.slice(2);
@@ -66,12 +65,7 @@ async function main() {
   const provider = savedProvider(e2e);
   if (command === 'plan' && !selected && !extra.length) {
     const workspace = json(root, '.matt/workspace.json');
-    const frontendDesign = savedFrontendDesign(workflow.frontendDesign);
-    const impeccable = inspectImpeccable(root, workspace.frontend?.repo);
-    const result = { enabled: e2e.enabled, provider: provider ?? null };
-    if (workflow.issueTracker) result.issueTracker = issueSettings(workflow.issueTracker);
-    if (frontendDesign.provider !== 'none' || impeccable.provider === 'impeccable') Object.assign(result, { frontendDesign, impeccable, reviewDetector: frontendDesign.detect, detectorScope: '前端 reviewer 扫描固定候选，Frontend 的实现收尾扫描单列' });
-    console.log(JSON.stringify(result));
+    console.log(JSON.stringify(workflowPlan(root, workspace, workflow)));
     return 0;
   }
   if (!e2e.enabled) throw new Error('项目已关闭 E2E（仅开发），未运行命令。如需浏览器验收，请按 .matt/AI_SETUP.md 启用并初始化 E2E。');

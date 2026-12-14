@@ -18,9 +18,9 @@ export function validDirectoryId(id) {
   return !(typeof id !== 'string' || !id.trim() || id !== id.trim() || id.startsWith('.') || /[\/\\:<>|"?*\x00-\x1f]/u.test(id) || /[ .]$/.test(id));
 }
 
-export function specLocation(root, id) {
+export function specLocation(root, id, layout) {
   if (!validDirectoryId(id)) throw new Error('需要规格目录内的单段需求 ID');
-  const { status, specs, agentDocs } = documentLocations(root, json(root, '.matt/workspace.json'));
+  const { status, specs, agentDocs } = layout ?? documentLocations(root, json(root, '.matt/workspace.json'));
   if (status === 'ambiguous') throw new Error('请先选择实际规格目录');
   const dir = existsSync(specs) ? safePath(specs, id, { directory: true }) : join(specs, id);
   return { dir, specs, agentDocs };
@@ -53,10 +53,10 @@ export function integrationIssue(root, task) {
   return null;
 }
 
-export function taskDocuments(root, key) {
+export function taskDocuments(root, key, layout) {
   const [role, id, code, ...rest] = key.split('/');
   if (rest.length || !validDirectoryId(id) || (code !== undefined && !validDirectoryId(code))) return null;
-  const { dir, specs, agentDocs } = specLocation(root, id);
+  const { dir, specs, agentDocs } = specLocation(root, id, layout);
   let folder = dir;
   if (code) {
     const matches = existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter(item =>

@@ -100,6 +100,25 @@ node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已
 
 成员拉取后，新单读取当前正文。前后端实现单在**首次认领**时把 `roleConstraints` 存入本机任务历史。用 `node .matt/runtime/tasks.mjs list <任务键>` 可查该单实际采用的修订和全文，返修和独立审查沿用这一版。升级前已经认领的旧单沿用原交接约定。其他角色把修订和正文保留在接单记录或原会话，派给 worker 时一同传递。独立发起的只审查请求读取目标仓当前角色约束。
 
+### 合并接单与精准查询
+
+在已初始化的共同父目录执行。原 `docs.mjs`、`run.mjs plan`、`tasks.mjs context` 等命令仍可单独使用。
+
+```sh
+node .matt/runtime/tasks.mjs intake --role matt --pending --session chat-1
+node .matt/runtime/tasks.mjs intake frontend/orders --session chat-2
+node .matt/runtime/tasks.mjs list --requirement orders --role frontend --active --brief
+node .matt/runtime/tasks.mjs list --status held --brief
+node .matt/runtime/tasks.mjs history orders --task frontend/orders --since-version 12
+node .matt/runtime/tasks.mjs history orders --stage review
+```
+
+- 新单指定 `--role`，已有实现单传本端任务键，使用首次认领的固定约束。旧单缺快照时 `roleConstraints` 为 `null`，按原交接核对。`environment` 含文档位置、角色约束、与 `run.mjs plan` 一致的项目计划和适用的执行与审查配置；`task` 是本轮任务状态及文件入口。`--pending` 另取实时待办。Orca 用 `doctor --quick --intake`，不能用普通 `intake` 代替身份检查。
+- 只有同一会话仍持有上轮完整 `environment` 时，才在相同命令上带 `--session <同一会话ID> --if-revision <environmentRevision>`。使用宿主的非敏感会话标识。每次重新解析并核对环境，匹配时返回 `reused: true` 并省略环境正文，不在磁盘另存缓存。任务、授权、证据、文档正文和实际代码仍按本轮核实。身份、角色、配置或版本变化后按新回执处理。无稳定会话 ID、换会话或丢失上下文时不带旧修订。
+- `list` 的筛选条件取交集。`--active` 指实现未交付且未取消，包含暂停项，不代表需求是否已验收。`--status` 可选 `approved`、`claimed`、`sent`、`accepted`、`working`、`held`、`delivered`、`canceled`。新单查重仍覆盖全部记录；依赖校验不受筛选影响。
+- `history` 按原顺序返回事件。`--since-version N` 只返回每个任务键版本大于 N 的事件，不是全局游标。多端进度不同应分键传 `--task` 和已读版本。`--stage implementation|test|review` 只筛显式标记的事件，不能据此断言某阶段未执行。
+- `handoff` 只读取交接所需状态与固定输入，不解析模型配置。实际接单、派审和 `complete` 仍要核实执行与审查计划。可在本端说明中附调查 SHA、符号和证据，作为定位线索；实现者和独立审查者仍须核对当前源码。
+
 ### 精简回执与同版交接
 
 在共同父目录用 `node .matt/runtime/tasks.mjs` 执行以下子命令。旧索引可继续使用，原命令默认输出不变。

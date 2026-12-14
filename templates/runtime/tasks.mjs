@@ -4,28 +4,32 @@ import { createHash, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { encode, json, read, safePath } from './workspace-files.mjs';
+import { digest, encode, json, read, safePath } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
-import { advance, deliveryReport, nextStep, taskSessions } from './task-flow.mjs';
+import { advance, deliveryReport, implementationSession, nextStep, taskSessions } from './task-flow.mjs';
 import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { checkCoverage, checkStep, pendingInput, readiness, taskPlan } from './task-coverage.mjs';
 import { briefReport, checkpoint, deliveryDocument, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
 import { syncIssue } from './github-issues.mjs';
-import { issueSettings, parseWorkflow, savedProvider, workflowPath } from './workflow.mjs';
+import { issueSettings, parseWorkflow, savedProvider, workflowPath, workflowPlan } from './workflow.mjs';
 import { dispatchScope } from './ux-review.mjs';
 import { verifyAnswer } from './design-answer.mjs';
-import { roleConstraints } from './docs.mjs';
+import { documentLocations, roleConstraints } from './docs.mjs';
 import { systemEnv } from './system-env.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
 const reviewFlags = ['dual', 'host', 'model', 'models'];
+const progressStages = ['implementation', 'test', 'review'];
+const taskStatuses = ['approved', 'claimed', 'sent', 'accepted', 'working', 'held', 'delivered', 'canceled'];
 const reportCommands = new Set(['finalize', 'checkpoint', 'resume']);
 const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 'dispatch', 'begin', 'complete', 'approve', 'claim', 'sent', 'receipt',
   'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain']);
 const commands = {
+  intake: ['role', 'session', 'if-revision', 'pending', 'target-branch', ...reviewFlags],
   pending: [], checkpoint: ['apply'], resume: [], issue: ['repo', 'apply', 'close'],
-  list: [], check: [], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], handoff: ['revision'], history: [], migrate: [], approve: approvalFlags,
+  list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
+  check: [], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
@@ -46,6 +50,26 @@ const required = (value, label) => {
 function taskKey(tasks, key) {
   if (!/^(frontend|backend)\/[^\s/].*$/u.test(required(key, '责任端/任务引用'))) throw new Error('任务键格式：frontend/<引用> 或 backend/<引用>');
   return findTask(tasks, key)?.key ?? canonicalKey(key);
+}
+
+function selectTasks(tasks, ref, { requirement, role, status, active }) {
+  const key = ref === undefined ? undefined : taskKey(tasks, ref);
+  if (requirement !== undefined && !validDirectoryId(requirement)) throw new Error('--requirement 需要单段需求 ID');
+  if (role !== undefined && !['frontend', 'backend'].includes(role)) throw new Error('--role 使用 frontend 或 backend');
+  if (status !== undefined && !taskStatuses.includes(status)) throw new Error('--status 使用 ' + taskStatuses.join('|'));
+  return tasks.filter(task => (!key || key === task.key) && (!role || task.key.startsWith(`${role}/`)) &&
+    (!requirement || task.key.split('/')[1] === requirement) && (!status || task.status === status) &&
+    (!active || !['delivered', 'canceled'].includes(task.status)));
+}
+
+function taskHistory(db, id, options) {
+  required(id, '需求 ID，例如 ticket-claim');
+  const { task, stage, 'since-version': since } = options;
+  const key = task === undefined ? undefined : taskKey(db.tasks, task);
+  if (key && key.split('/')[1] !== id) throw new Error('指定任务不属于此需求');
+  if (stage !== undefined && !progressStages.includes(stage)) throw new Error('--stage 使用 ' + progressStages.join('|'));
+  if (since !== undefined && (!/^\d+$/.test(since) || !Number.isSafeInteger(Number(since)))) throw new Error('--since-version 需要非负安全整数');
+  return timeline(db, id, { key, stage, since: Number(since ?? 0) });
 }
 
 function blockers(tasks, refs, inputs) {
@@ -155,20 +179,64 @@ function checkScope(task) {
   }
 }
 
-function context(db, ref, options) {
+function taskState(db, ref, options, workflow, layout) {
   const key = taskKey(db.tasks, ref);
   const task = findTask(db.tasks, key);
   if (!task) throw new Error(`任务未登记：${key}，请用 list 核对已有派单`);
   const { history, designDecisions, verification, ...current } = inspect(db.tasks, detailedTask(db, task));
   const outcome = task.status === 'delivered' ? summary(db.tasks, task, targetReader(options['target-branch'])) : {};
-  const { e2e } = parseWorkflow(read(root, workflowPath));
+  const { e2e } = workflow ?? parseWorkflow(read(root, workflowPath));
   const scopeIssue = checkScope(task);
+  const state = { ...current, ...outcome, documents: taskDocuments(root, key, layout),
+    next: nextStep(current, { ...outcome, e2e, scopeIssue }) };
+  return { state, history, e2e };
+}
+
+function latestReceipts(history) {
   const receipt = history.findLast(event => event.evidence);
   const start = history.findLast(event => ['start', 'approve'].includes(event.command));
-  return { ...current, ...outcome, documents: taskDocuments(root, key), ...taskSessions(task, options),
-    e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, worker: start?.worker ?? null,
-    lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null,
-    next: nextStep(current, { ...outcome, e2e, scopeIssue }) };
+  return { worker: start?.worker ?? null,
+    lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null };
+}
+
+function context(db, ref, options) {
+  const { state, history, e2e } = taskState(db, ref, options);
+  return { ...state, ...taskSessions(state, options), e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...latestReceipts(history) };
+}
+
+function intake(ref, options) {
+  const { session, host, 'if-revision': previous } = options;
+  const role = required(options.role ?? ref?.split('/')[0], '--role 角色');
+  if (host !== undefined && host !== 'orca') throw new Error('--host 仅支持 orca');
+  if (ref !== undefined && !ref.startsWith(`${role}/`)) throw new Error('接单角色必须与任务责任端一致');
+  if (!ref && (options.dual || options.model !== undefined || options['target-branch'])) throw new Error('派审和目标分支选项需要已有任务键');
+  if (previous !== undefined || session !== undefined) required(session, '--session 当前会话标识');
+  if (previous !== undefined && !/^[a-f0-9]{64}$/.test(previous)) throw new Error('--if-revision 需要上次的 environmentRevision');
+  const manifest = json(root, '.matt/manifest.json');
+  const workspace = json(root, '.matt/workspace.json');
+  const layout = documentLocations(root, workspace);
+  if (layout.status === 'ambiguous') throw new Error('共享文档目录有歧义，请先用 matt docs 选择 --owner');
+  const workflow = parseWorkflow(read(root, workflowPath));
+  const db = ref || options.pending ? loadLedger() : null;
+  const environment = { documents: layout, plan: workflowPlan(root, workspace, workflow) };
+  let task;
+  if (ref !== undefined) {
+    const { state, history } = taskState(db, ref, options, workflow, layout);
+    const { roleConstraints: pinned, documents, ...live } = state;
+    const claimed = history.some(event => event.command === 'claim');
+    environment.roleConstraints = claimed ? pinned ?? null : roleConstraints(root, role, layout);
+    Object.assign(environment, taskSessions(state, options));
+    task = { ...live, documents: documents && { folder: documents.folder, files: documents.files }, ...latestReceipts(history) };
+  } else {
+    environment.roleConstraints = roleConstraints(root, role, layout);
+    if (['frontend', 'backend'].includes(role) || host === 'orca' && ['architect', 'ux'].includes(role)) {
+      environment.session = implementationSession(role, options);
+    }
+  }
+  const environmentRevision = digest(JSON.stringify([manifest.version, workspace, workflow, role, host, session, task?.key, environment]));
+  const reused = previous === environmentRevision;
+  return { role, environmentRevision, reused, environment: reused ? undefined : environment, task,
+    pending: options.pending ? pendingRequirements(root, db.tasks) : undefined };
 }
 
 function handoff(task, revision) {
@@ -332,7 +400,7 @@ function transition(tasks, command, key, options, receipt) {
   if (task?.cleanup && !['follow', 'receipt', 'removed', 'retain'].includes(command)) throw new Error('工作树正在清理或已移除，请先核对现场');
   if (task?.designDecision && !['design-answer', 'design-hold', 'cancel', 'follow', 'release', 'receipt'].includes(command)) throw new Error('待用户确认设计问题');
   if (['claim', 'sent', 'accept', 'start'].includes(command)) dispatchScope(root, key, task.ux, false, undefined, task.tier);
-  if (options.stage !== undefined && !['implementation', 'test', 'review'].includes(options.stage)) throw new Error('--stage 使用 implementation、test 或 review');
+  if (options.stage !== undefined && !progressStages.includes(options.stage)) throw new Error('--stage 使用 implementation、test 或 review');
   if (options.reason !== undefined && !['rework', 'blocked'].includes(options.reason)) throw new Error('--reason 使用 rework 或 blocked');
   for (const agent of options.agent ?? []) required(agent, '实际 Agent 标识');
   if (command === 'design-hold') {
@@ -507,7 +575,7 @@ function briefTask(task) {
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close'].includes(name) ? 'boolean' : 'string', multiple: ['needs', 'integration', 'option', 'target-branch', 'agent', 'reviewer'].includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending'].includes(name) ? 'boolean' : 'string', multiple: ['needs', 'integration', 'option', 'target-branch', 'agent', 'reviewer'].includes(name) }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   const { positionals, values: { brief, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
@@ -518,14 +586,15 @@ function main() {
 }
 
 function execute(command, positionals, values) {
+  if (command === 'intake') return intake(positionals[0], values);
   if (command === 'check') {
     const report = checkCoverage(root, required(positionals[0], '需求 ID'));
     if (report.issues.length) process.exitCode = 1;
     return report;
   }
   if (command === 'context') return context(loadLedger(), positionals[0], values);
-  if (command === 'handoff') return handoff(context(loadLedger(), positionals[0], values), values.revision);
-  if (command === 'history') return timeline(loadLedger(), required(positionals[0], '需求 ID，例如 ticket-claim'));
+  if (command === 'handoff') return handoff(taskState(loadLedger(), positionals[0], values).state, values.revision);
+  if (command === 'history') return taskHistory(loadLedger(), positionals[0], values);
   if (command === 'pending') {
     if (positionals.length) throw new Error('pending 读取本地待办索引，不需要任务键');
     return pendingRequirements(root, loadLedger().tasks);
@@ -536,8 +605,7 @@ function execute(command, positionals, values) {
   }
   if (command === 'list' || command === 'summary') {
     const db = loadLedger();
-    const key = positionals.length ? taskKey(db.tasks, positionals[0]) : null;
-    const selected = db.tasks.filter(task => !key || task.key === key);
+    const selected = selectTasks(db.tasks, positionals[0], values);
     if (command === 'summary') {
       if (values['target-branch']?.length && !positionals.length) throw new Error('指定合并目标时请提供任务键');
       const targetsFor = targetReader(values['target-branch']);

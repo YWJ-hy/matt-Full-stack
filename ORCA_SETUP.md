@@ -174,7 +174,9 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 | 1 | 配置错误、文件冲突或 Orca 调用失败 |
 | 2 | `apply / doctor` 还有待创建、待登记、待同步、已暂停或共享约定缺失等事项 |
 
-**日常接单**：从已登记的 bot home 运行 `node "<installer>" doctor --quick --workspace "<workspaceRoot>" --json`。只核对当前身份、项目映射、本角色必要文件和配置，不扫描其他 bot 分发文件、数据库绑定和前端设计工具。快速检查的 `ready` 只适用于返回的 `scope`。安装、升级、配置变化、异常或团队就绪检查仍用完整 `doctor`。
+**日常接单**：从已登记的 bot home 运行 `node "<installer>" doctor --quick --intake --workspace "<workspaceRoot>" --json`。自动使用当前 bot 的角色，合并项目计划、角色约束和文档路径。接需求加 `--pending`；前后端续接加 `--task <本端任务键>`。同一会话按[合并接单与精准查询](WORKFLOW_CONFIG.md#合并接单与精准查询)用 `--session` 和 `--if-revision` 省略未变化的环境，仍逐次核对当前身份、项目映射和责任仓。
+
+只查安装时用 `doctor --quick --workspace "<workspaceRoot>" --json`，不扫描其他 bot 分发文件、数据库绑定和前端设计工具。快速检查的 `ready` 只适用于返回的 `scope`。安装、升级、配置变化、异常或团队就绪检查仍用完整 `doctor`，不带快速接单参数。
 
 `doctor.status` 为 `ready` 且二次预览的 `changes`、`conflicts`、`pending` 均为空时，可报告「团队已就绪」。未配置 UX Bot 或已绑定的 UX Bot 暂停不算待处理。其余待处理项说明具体角色和所需操作，完成后继续校验。在**发起安装的会话**汇报父目录、前后端仓库、`documents.agentDocs` 与 `documents.specs` 的实际路径、实际 bot 名字和绑定状态，以及 `sessions` 中实际的 worktree 设置和模型来源。
 

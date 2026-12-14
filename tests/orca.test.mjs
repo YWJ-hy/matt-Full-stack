@@ -617,6 +617,22 @@ function installAll(f, activeRoles = roles) {
   return homes;
 }
 
+test('Orca 合并接单绑定当前 bot，命中环境修订也重新验证身份与仓库', () => {
+  const team = fixture(), homes = installAll(team);
+  const quick = extra => doctor({ ...team.options('frontend', homes.frontend), quick: true, intake: true, session: 'chat', ...extra });
+  const first = quick();
+  assert.equal(first.scope, 'frontend');
+  assert.equal(first.environment.session.botRole, 'frontend');
+  assert.equal(first.environment.roleConstraints.role, 'frontend');
+  const again = { ifRevision: first.environmentRevision };
+  team.calls.length = 0;
+  assert.equal(quick(again).reused, true);
+  assert.deepEqual(team.calls, [['bot', 'list'], ['repo', 'list']]);
+  assert.throws(() => quick({ task: 'backend/orders' }), /责任端/);
+  team.bots.find(bot => bot.id === 'bot-frontend').paused = true;
+  assert.throws(() => quick(again), /暂停/);
+});
+
 test('快速检查只验证当前 bot 的绑定和责任仓，不检查整套安装或替代团队就绪', () => {
   const team = fixture(), homes = installAll(team);
   const quick = (role, home = homes[role]) => doctor({ ...team.options(role, home), quick: true });

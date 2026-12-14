@@ -1,6 +1,6 @@
 首次接入或升级时，在共同父目录的环境会话按 `.matt/AI_SETUP.md` 安装工具并核对 Matt 共享工程约定。
 
-从共同父目录运行 `node .matt/runtime/docs.mjs`，取得工程约定目录 `agentDocs` 和需求规格目录 `specs`。
+接单用 `node .matt/runtime/tasks.mjs intake --role <角色>`（Orca 复用本轮 `doctor --quick --intake` 回执）。从 `environment.documents` 取工程约定目录 `agentDocs` 和需求规格目录 `specs`；仅查目录用 `node .matt/runtime/docs.mjs`。已认领的实现单按工作流带任务键读取固定约束。
 
 - **工单约定**　接收或回写工单时，读 `agentDocs` 下的 `issue-tracker.md`，确认工单归属和所需授权。
 - **角色约束**　接单或续接时按 `.agents/skills/matt-full-stack/SKILL.md` 的「读取本单角色约束」取得团队在 `agentDocs/roles/` 维护的对应规则。

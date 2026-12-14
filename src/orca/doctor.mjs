@@ -1,10 +1,25 @@
+import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { version } from '../release.mjs';
+import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { digest, json, read } from './files.mjs';
 import { botRoot, buildPlan, checkBotHome, configuration, loadState, projectRepos, report, samePath, workspaceSettings } from './plan.mjs';
 
-function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot() }) {
+function readIntake(root, role, { task, session, ifRevision, pending }) {
+  const args = [join(root, '.matt/runtime/tasks.mjs'), 'intake', '--role', role, '--host', 'orca'];
+  if (session !== undefined) args.push(`--session=${session}`);
+  if (ifRevision !== undefined) args.push(`--if-revision=${ifRevision}`);
+  if (pending) args.push('--pending');
+  if (task !== undefined) args.push('--', task);
+  try {
+    const output = execFileSync(process.execPath, args, { cwd: root, encoding: 'utf8', env: systemEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    return JSON.parse(output);
+  } catch (error) { throw new Error(`合并接单失败：${error.stderr?.toString().trim() || error.message}`); }
+}
+
+function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot(), intake, ...options }) {
   root = realpathSync(root);
   const { config } = configuration(root);
   const state = loadState(root, config);
@@ -27,7 +42,7 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot() }) {
   const project = json(home, 'skills/matt-orca/project.json');
   const selected = ['frontend', 'backend'].includes(role) ? [role] : undefined;
   const repos = projectRepos(root, config, client.run(['repo', 'list']).repos, selected);
-  const { documents, workflow, sessions } = workspaceSettings(root, role);
+  const { documents, workflow, sessions } = workspaceSettings(root, role, { resolveSessions: !intake });
   if (project.role !== role || project.projectId !== config.projectId || project.workspaceRoot !== root ||
       !isDeepStrictEqual(project.documents, documents) || !isDeepStrictEqual(project.bots, config.bots) ||
       Object.entries(repos).some(([name, repo]) => !repo.selector || repo.selector !== project.repos[name].selector || !samePath(repo.checkout, project.repos[name].checkout))) {
@@ -36,8 +51,10 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot() }) {
   for (const path of ['.matt/runtime/tasks.mjs', '.matt/runtime/task-flow.mjs', '.matt/runtime/task-spec.mjs', '.matt/runtime/task-coverage.mjs', '.matt/runtime/task-progress.mjs', '.matt/runtime/github-issues.mjs', '.matt/runtime/docs.mjs', '.agents/skills/matt-full-stack/SKILL.md', '.agents/skills/matt-full-stack/references/coverage.md', '.agents/skills/matt-full-stack/references/issues.md']) {
     if (!read(root, path)?.trim()) throw new Error(`缺少 ${path}，请运行完整 doctor`);
   }
-  return { status: 'ready', scope: role, projectId: config.projectId, documents, repos, e2e: workflow.e2e.enabled,
-    session: sessions, validation: '仅核对当前 bot 和项目映射，不代表团队、工具或业务就绪。' };
+  const checked = { status: 'ready', scope: role, projectId: config.projectId, repos,
+    validation: '仅核对当前 bot 和项目映射，不代表团队、工具或业务就绪。' };
+  if (intake) return { ...checked, ...readIntake(root, role, options) };
+  return { ...checked, documents, e2e: workflow.e2e.enabled, session: sessions };
 }
 
 export function doctor(options) {

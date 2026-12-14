@@ -99,12 +99,13 @@ export function detailedTask(db, task) {
   return { ...task, ...loadHistory(db.tasks, requirementOf(task.key)).tasks[task.key] };
 }
 
-export function timeline(db, requirement) {
-  const members = db.tasks.filter(task => requirementOf(task.key) === requirement);
+export function timeline(db, requirement, { key, stage, since = 0 } = {}) {
+  const members = db.tasks.filter(task => requirementOf(task.key) === requirement && (!key || key === task.key));
   if (!members.length) return [];
   const group = db.version === 2 ? loadHistory(members, requirement) : null;
-  return members.flatMap(task => (group ? group.tasks[task.key] : task).history.map((event, i) =>
-    ({ key: task.key, version: i + 1, ...event }))).sort((a, b) => a.time.localeCompare(b.time));
+  return members.flatMap(task => (group ? group.tasks[task.key] : task).history.slice(since).flatMap((event, index) =>
+    stage && event.stage !== stage ? [] : [{ key: task.key, version: since + index + 1, ...event }]))
+    .sort((left, right) => left.time.localeCompare(right.time));
 }
 
 // Called with a v2 index under the shared task lock. Transitions see the complete current

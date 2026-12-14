@@ -471,6 +471,7 @@ test('需求模板要求本地 spec 自包含，并记录垂直任务和真实�
     assert.ok(dispatch.includes(filename));
     assert.ok(get(source, `templates/orca/roles/${filename}`).includes(`本包 \`${filename}\``));
     const brief = get(source, `templates/spec/${filename}`);
+    assert.match(brief, /调查线索（可选）.*调查 SHA.*未核实项/);
     assert.match(brief, /按场景 ID/);
     assert.ok(brief.includes('(acceptance.md)'));
   }
@@ -781,6 +782,9 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   }
   assert.match(workerPrompt, /skipped.*`rg`/);
   assert.match(workerPrompt, /截断.*继续核实/);
+  assert.match(workerPrompt, /调查线索.*调查 SHA.*重新调查/);
+  assert.match(guide('full'), /## 调查线索[\s\S]*调查 SHA/);
+  assert.match(review, /调查线索.*独立核实/);
   assert.match(workerPrompt, /退出状态.*跳过项.*警告/);
   assert.match(review, /未审范围.*不得判定通过/);
   assert.match(guide('acceptance'), /不得复用旧断言/);
