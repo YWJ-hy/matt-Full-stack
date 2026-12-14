@@ -75,7 +75,14 @@ export function taskDocuments(root, key) {
   return { agentDocs, specs, folder, files };
 }
 
-export function handoffInputs(task) {
+export function cardRevision(text, record) {
+  const revision = digest(text);
+  if (!record?.cardRevision) return revision;
+  if (!text.includes(`<!-- matt:progress ${record.token} -->`)) throw new Error('任务卡的阶段记录标识已变化，请核对原交接修订');
+  return revision === record.snapshot ? record.cardRevision : revision;
+}
+
+export function handoffInputs(task, cardRecord) {
   const { key, claimId, tier, basis, ux, inputs, integration, coverage, roleConstraints, documents } = task;
   const files = {};
   const revisions = {};
@@ -84,7 +91,7 @@ export function handoffInputs(task) {
     const text = read(documents.specs, relative(documents.specs, path));
     if (text === null) throw new Error(`交接文件已变化：${path}`);
     files[name] = path;
-    revisions[name] = digest(text);
+    revisions[name] = name === 'task' ? cardRevision(text, cardRecord) : digest(text);
   }
   const packet = { key, claimId, tier, basis, ux, inputs, integration, coverage, roleConstraints,
     documents: documents && { ...documents, files } };

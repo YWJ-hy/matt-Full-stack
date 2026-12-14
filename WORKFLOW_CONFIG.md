@@ -102,7 +102,10 @@ node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已
 
 ### 精简回执与同版交接
 
-在共同父目录用 `node .matt/runtime/tasks.mjs` 执行以下子命令。不改变账本格式，原命令默认输出不变。
+在共同父目录用 `node .matt/runtime/tasks.mjs` 执行以下子命令。旧索引可继续使用，原命令默认输出不变。
+
+- `finalize <需求ID> --brief` 和 `resume <需求ID> --brief` 查看各端状态、未验证项、阻塞、联调结果和提醒，续做另列 `steps`。`progress.unpassedScenes` 只列未通过的映射场景。摘要标记 `brief: true`，需要完整场景、候选 SHA、审查或验收证据时去掉 `--brief`；摘要本身不是交付凭据。
+- `checkpoint <需求ID> --brief` 仍预览将写入的阶段正文。确认后加 `--apply`，运行时读回交付文档和本地索引，成功返回 `readBack: true`，不重复打印正文。写入轻量或普通卡时，私有进度索引另存 `cardRevision`。只有卡片与该需求已保存快照及跟踪标识一致，交接才复用自动写入前的摘要。手改业务、授权、联调说明或进度块仍需核对，不按标题忽略整节。
 
 - `list --brief` 查重；`context <键> --brief` 看版本、负责人、阻塞与下一步。首次接单、恢复和派审配置用完整 `context`（Orca 加 `--host orca`）。`dispatch`、`begin`、`sent`、`progress`、`complete` 等写入可附 `--brief`，仅缩短回执，不跳过校验。审计仍用 `list <键>` 或 `history <需求ID>`。
 - 已认领、待派或执行中的实现单用 `handoff <键>` 取 `handoffRevision`。同角色接收方用 `handoff <键> --revision <交接修订>` 校验并取得首次认领的角色约束、批准依据和本端文档路径；已持有全文的会话复核可再加 `--brief`。只读计算，不另存规格副本。新认领或本端规格变化后旧引用失效，核对变化与批准范围后再交接。`version` 仍用于并发控制，交接修订不替代版本锁、代码或外部附件的修订。

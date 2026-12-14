@@ -9,7 +9,7 @@ import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask
 import { advance, deliveryReport, nextStep, taskSessions } from './task-flow.mjs';
 import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { checkCoverage, checkStep, pendingInput, readiness, taskPlan } from './task-coverage.mjs';
-import { checkpoint, deliveryDocument, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
+import { briefReport, checkpoint, deliveryDocument, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
 import { syncIssue } from './github-issues.mjs';
 import { issueSettings, parseWorkflow, savedProvider, workflowPath } from './workflow.mjs';
 import { dispatchScope } from './ux-review.mjs';
@@ -20,7 +20,8 @@ import { systemEnv } from './system-env.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
 const reviewFlags = ['dual', 'host', 'model', 'models'];
-const briefCommands = new Set(['context', 'handoff', 'list', 'dispatch', 'begin', 'complete', 'approve', 'claim', 'sent', 'receipt',
+const reportCommands = new Set(['finalize', 'checkpoint', 'resume']);
+const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 'dispatch', 'begin', 'complete', 'approve', 'claim', 'sent', 'receipt',
   'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain']);
 const commands = {
   pending: [], checkpoint: ['apply'], resume: [], issue: ['repo', 'apply', 'close'],
@@ -173,7 +174,10 @@ function context(db, ref, options) {
 function handoff(task, revision) {
   if (!task.claimId || !['claimed', 'sent', 'accepted', 'working'].includes(task.status)) throw new Error('需要当前有效的认领，先用 context 核对状态');
   if (!task.roleConstraints) throw new Error('旧单缺少首次认领约束，沿用原交接约定');
-  const { packet, handoffRevision } = handoffInputs(task);
+  const [, id, code] = task.key.split('/');
+  const cardRecord = !code && task.documents?.files.task && !task.documents.files.shared && !task.documents.files.delivery
+    ? requirements(root).find(record => record.id === id) : undefined;
+  const { packet, handoffRevision } = handoffInputs(task, cardRecord);
   if (revision !== undefined && revision !== handoffRevision) throw new Error('交接修订已变化，请核对认领、约束和获批规格后重新交接');
   if (task.status === 'working') dispatchScope(root, task.key, task.ux, false, undefined, task.tier);
   if (['resolve-scope', 'wait-development', 'wait-contract'].includes(task.next.action)) throw new Error(task.next.hint);
@@ -509,6 +513,7 @@ function main() {
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   const result = execute(command, positionals, values);
   if (!brief) return encode(result).trimEnd();
+  if (reportCommands.has(command)) return JSON.stringify(briefReport(result));
   return JSON.stringify(command === 'list' ? result.map(briefTask) : briefTask(result));
 }
 
@@ -525,7 +530,7 @@ function execute(command, positionals, values) {
     if (positionals.length) throw new Error('pending 读取本地待办索引，不需要任务键');
     return pendingRequirements(root, loadLedger().tasks);
   }
-  if (['finalize', 'checkpoint', 'resume', 'issue'].includes(command)) {
+  if (reportCommands.has(command) || command === 'issue') {
     const action = () => requirementAction(command, positionals[0], values);
     return values.apply ? withLock('requirements', action) : action();
   }

@@ -1,6 +1,6 @@
 # 主控
 
-接单先按父层 `references/issues.md` 查 `tasks.mjs pending`。继续原需求或已绑定的 `#编号` 用 `resume`，先核对而非重派。建档、受阻、阶段交付和复验时用 `checkpoint` 保存、读回并向用户回报，主动核实 `progress.reminders`，只提醒不代开工。仅本主控在可选 GitHub 进度镜像已启用且获授权时预览、同步；关单另取授权。
+接单先按父层 `references/issues.md` 查 `tasks.mjs pending`。继续原需求或已绑定的 `#编号` 用 `resume`，先核对而非重派。建档、受阻、阶段交付和复验时用 `checkpoint` 预览、保存、确认读回并向用户回报，主动核实 `progress.reminders`，只提醒不代开工。`resume`、`finalize`、`checkpoint` 日常加 `--brief`，核对完整范围与证据时展开。仅本主控在可选 GitHub 进度镜像已启用且获授权时预览、同步；关单另取授权。
 
 新完整单在 Quality 交回用例后按父层 `references/coverage.md` 执行 `tasks.mjs check <需求ID>`。核对输入没有遗漏或越界，技术细节由责任端解决，不增加例行审批。派发和收尾时看 `readiness`、未登记任务与真实验证范围。
 

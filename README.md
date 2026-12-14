@@ -58,7 +58,9 @@ Matt 默认按一项需求处理。不同业务结果值得分批交付时才列
 
 日常查重、查状态和[登记回执](templates/matt-full-stack/references/claims.md#日常派单)用 `--brief`，例如 `node .matt/runtime/tasks.mjs context frontend/filters --brief`。不加参数仍返回原有详情。同角色 worker 和 reviewer 用[交接修订](templates/matt-full-stack/references/claims.md#同版交接)核对固定输入，不必在消息里重复粘贴全文。指南按当前阶段读取，无需配置新开关。
 
-在消费父目录运行 `node .matt/runtime/tasks.mjs finalize ticket-claim` 只读汇总交付、验收、合回与已记录的阶段耗时、Agent 数和返修次数。不会自动合并或清理。
+在消费父目录运行 `node .matt/runtime/tasks.mjs finalize ticket-claim --brief` 查看阶段摘要。`resume`、`checkpoint` 也支持 `--brief`，去掉它可看详情。保存自动进度不再使轻量单和普通单的交接引用失效。工具结果可以分批展开，不能从截断内容推断检查通过；同版进度只报变化和未决事项，最终交付仍须提供完整依据。
+
+`node .matt/runtime/tasks.mjs finalize ticket-claim` 只读汇总交付、验收、合回与已记录的阶段耗时、Agent 数和返修次数。不会自动合并或清理。
 
 **可选工作树隔离**。按[会话配置](AI_SETUP.md#跨工具会话配置)启用后，每个独立任务在每个责任仓各用一个任务分支，阶段和返修续用原树。存在代码依赖时，从已核实包含交付的提交开工。各端审查试合并候选，Quality 按配置验收实际版本组合。你可以一起或分别授权合回和清理。
 

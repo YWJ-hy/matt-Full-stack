@@ -38,6 +38,32 @@ function fixture() {
   return { root, path, template, shared, cases, card, pack, call, denied, start };
 }
 
+test('轻量和普通单只更新自动进度时保持交接修订，手改规格或受管块不能沿用', () => {
+  const { path, call, denied } = fixture();
+  for (const tier of ['fast', 'standard']) {
+    const dir = join(path, '..', tier);
+    const key = `frontend/${tier}`;
+    const card = `UX: none 沿用现状\nS1 保留原权限\n## 分端职责\n| 键 | 场景 |\n|---|---|\n| ${key} | S1 |\n`;
+    put(dir, 'task.md', tier === 'fast' ? card : (card + '## 交付记录\n原有说明\n').replaceAll('\n', '\r\n'));
+    const claim = call('dispatch', key, ...dispatcher, '--tier', tier, '--basis', 'S1', '--return-to', 'chat');
+    const revision = call('handoff', key).handoffRevision;
+    const open = ['handoff', key, '--revision', revision, '--brief'];
+    assert.equal(call('checkpoint', tier, '--apply').changed, true);
+    assert.equal(call(...open).handoffRevision, revision);
+    call('sent', key, ...dispatcher, '--at', '2', '--claim-id', claim.claimId, '--evidence', 'sent');
+    assert.equal(call('checkpoint', tier, '--apply').changed, true);
+    assert.equal(call(...open).version, 3);
+    const saved = get(dir, 'task.md');
+    for (const edit of [saved.replace('保留原权限', '放开权限'), saved + '新规则\n', saved.replace('阶段历史', '手改历史'), saved.replace('<!-- /matt:progress -->', '')]) {
+      put(dir, 'task.md', edit);
+      assert.match(denied(...open), /交接修订|阶段记录/);
+    }
+    put(dir, 'task.md', saved.replace('保留原权限', '修改规则'));
+    call('checkpoint', tier, '--apply');
+    assert.match(denied(...open), /交接修订/);
+  }
+});
+
 test('精简回执保留版本、下一步和阻塞，完整历史与独立审查不变', () => {
   const { path, pack, call, denied } = fixture();
   const key = 'backend/排班/T01';
@@ -71,6 +97,44 @@ test('精简回执保留版本、下一步和阻塞，完整历史与独立审�
   assert.equal(brief('complete', ...owner, '--at', '5', ...reviews).next.action, 'wait-integration');
 });
 
+test('阶段摘要保留阻塞、用例缺口、复验步骤与保存结果，不重复回传报告', () => {
+  const { path, call, denied, pack, start } = fixture();
+  const key = 'backend/排班/T01';
+  pack(join(path, 'task1-领取'));
+  start(key);
+  call('complete', key, '--actor', key, '--at', '3', ...reviews, '--unchecked', 'C1 待真实联调');
+  put(path, 'delivery.md', 'Integration: C1 | mock | 仅替身\nPending: P1 | 名册 | 未联调 | 名册部署 | 复验 C1\n');
+  for (const command of ['finalize', 'resume']) {
+    const full = call(command, '排班');
+    const brief = call(command, '排班', '--brief');
+    assert.equal(brief.brief, true);
+    assert.equal(brief.requirement, '排班');
+    assert.equal(brief.progress.phase, full.progress.phase);
+    assert.deepEqual(brief.progress.integration, full.progress.integration);
+    assert.deepEqual(brief.progress.pending, full.progress.pending);
+    assert.deepEqual(brief.steps, full.steps);
+    assert.equal(brief.tasks[0].unchecked, 'C1 待真实联调');
+    assert.equal(brief.tasks[0].revision, 'patch');
+    assert.equal(brief.tasks[0].targets, undefined);
+    assert.equal(brief.tasks[0].stageMs, undefined);
+    assert.ok(JSON.stringify(brief).length < JSON.stringify(full).length);
+  }
+  const preview = call('checkpoint', '排班', '--brief');
+  assert.equal(preview.applied, false);
+  assert.equal(preview.content, call('checkpoint', '排班').content);
+  assert.equal(preview.progress.scenes, undefined);
+  assert.equal(get(path, 'delivery.md').includes('阶段进度'), false);
+  const applied = call('checkpoint', '排班', '--brief', '--apply');
+  assert.ok(applied.current && applied.applied && applied.readBack && applied.changed);
+  assert.equal(applied.content, undefined);
+  assert.equal(applied.document, preview.document);
+  assert.ok(get(path, 'delivery.md').includes(preview.content));
+  assert.equal(call('checkpoint', '排班', '--apply', '--brief').changed, false);
+  put(path, 'delivery.md', get(path, 'delivery.md').replace('<!-- /matt:progress -->', ''));
+  assert.match(call('finalize', '排班', '--brief').progress.issue, /标记/);
+  assert.match(denied('checkpoint', '排班', '--apply', '--brief'), /标记/);
+});
+
 test('完整单按模板检查所有场景、角色与用例，分包批准只约束本包', () => {
   const { root, path, shared, cases, pack, call, denied } = fixture();
   const key = 'backend/排班/T01';
@@ -91,6 +155,9 @@ test('完整单按模板检查所有场景、角色与用例，分包批准只�
   assert.equal(report.packages.length, 2);
   const draft = call('checkpoint', '排班').progress;
   assert.equal(draft.total, 2);
+  const pending = call('finalize', '排班', '--brief');
+  assert.deepEqual(pending.progress.missing, draft.missing);
+  assert.deepEqual(pending.progress.unpassedScenes.toSorted(), ['S1', 'S2']);
   assert.equal(draft.scenes.length, 2);
   assert.equal(draft.delivered, 0);
   assert.deepEqual(report.packages.find(plan => plan.keys.includes(key)).mapping, [{ scene: 'S1', roles: ['backend'], cases: ['C1'] }]);
@@ -137,6 +204,7 @@ test('外部能力区分开发、联调与验收，证据变化使通过记录�
   update('verified', 'verified', 'v2');
   assert.equal(context().acceptance, 'stale');
   assert.equal(call('finalize', '排班').progress.phase, '待复验');
+  assert.equal(call('finalize', '排班', '--brief').tasks[0].acceptance, 'stale');
 });
 
 test('同包双端按当前契约及本地引用交接，禁止漏确认或沿用过期摘要', () => {
@@ -224,6 +292,7 @@ test('阶段交付保留原文，索引反查上游，只续接剩余任务，�
   const upper = call('checkpoint', '名册', '--apply');
   assert.equal(upper.progress.reminders[0].requirement, '排班');
   assert.deepEqual(upper.progress.reminders[0].capabilities, ['roster']);
+  assert.deepEqual(call('checkpoint', '名册', '--apply', '--brief').progress.reminders, upper.progress.reminders);
   assert.ok(upper.document.endsWith('task.md'));
   const ledger = get(root, '.matt/private/tasks.json');
   assert.equal(call('resume', '排班').steps[0].action, 'wait-integration');

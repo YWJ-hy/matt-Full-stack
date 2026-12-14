@@ -16,11 +16,14 @@ export function createClient({ cwd = process.cwd(), env = process.env, command =
       const localOnly = args[0] === 'agent-context' || (args[0] === 'orchestration' && args[1] === 'send');
       const flags = localOnly ? ['--json'] : ['--environment', 'local', '--json'];
       const result = spawn(command, [...args, ...flags], { cwd, env: localEnv, encoding: 'utf8', windowsHide: true, shell: false, timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
-      if (result.error) throw new Error(`Orca ${args.slice(0, 2).join(' ')}：${result.error.message}；未自动重试`);
+      if (result.error) {
+        const gap = result.error.code === 'ENOBUFS' ? '输出不完整，请核对原始回执；' : '';
+        throw new Error(`Orca ${args.slice(0, 2).join(' ')}：${result.error.message}；${gap}未自动重试`);
+      }
       let reply;
       try { reply = JSON.parse(result.stdout); }
-      catch { throw new Error(`Orca 返回非 JSON（exit ${result.status}）：${(result.stderr || result.stdout || '').slice(0, 4000)}`); }
-      if (result.status !== 0 || reply.ok === false) throw new Error(`Orca 命令失败；未自动重试：${JSON.stringify(reply.error ?? reply).slice(0, 4000)}`);
+      catch { throw new Error(`Orca 返回非 JSON（exit ${result.status}）；未自动重试：${result.stderr || result.stdout || ''}`); }
+      if (result.status !== 0 || reply.ok === false) throw new Error(`Orca 命令失败；未自动重试：${JSON.stringify(reply.error ?? reply)}`);
       return reply.result ?? reply;
     },
   };

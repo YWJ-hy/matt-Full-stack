@@ -78,12 +78,14 @@ test('工单集成默认关闭，安装预览不写入，升级保留配置，�
   saved.records[0].issue = { repository, number: 42, id: 123 };
   put(root, index, saved);
   assert.equal(JSON.parse(tasks(['resume', '#42'])).requirement, 'internal');
+  assert.equal(JSON.parse(tasks(['resume', '#42', '--brief'])).requirement, 'internal');
   assert.match(tasks(['resume', '#43'], 1), /唯一/);
   put(root, 'spec/internal/task.md', get(root, 'spec/internal/task.md') + '\nPending: P1 | - | 适配 | 真实接口 | 读回\n');
   assert.match(tasks(['issue', 'internal'], 1), /checkpoint/);
   install(['update', '--host', 'orca', '--github-issues', 'off', '--apply']);
   assert.deepEqual(plan().issueTracker, { enabled: false });
   assert.match(tasks(['resume', '#42'], 1), /未启用/);
+  assert.match(tasks(['resume', '#42', '--brief'], 1), /未启用/);
   assert.equal(JSON.parse(tasks(['resume', 'internal'])).progress.pending[0].key, 'P1');
   assert.equal(get(root, index), JSON.stringify(saved, null, 2));
 });

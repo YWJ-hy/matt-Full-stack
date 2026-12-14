@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalKey, specLocation, validDirectoryId } from './task-spec.mjs';
+import { canonicalKey, cardRevision, specLocation, validDirectoryId } from './task-spec.mjs';
 import { digest, encode, json, read, write } from './workspace-files.mjs';
 
 const indexFile = '.matt/private/requirements.json';
@@ -146,6 +146,28 @@ export function progressReport(report, document, records) {
   return { phase: phase(), total, delivered, passed, notRun, scenes, missing, integration, pending, provides, waitingFor, capabilities, reminders };
 }
 
+export function briefReport(report) {
+  const { requirement, document, steps, applied, changed, current, content, coverage } = report;
+  const { scenes, ...progress } = report.progress;
+  const unpassedScenes = scenes.filter(item => !item.passed).map(item => item.scene);
+  if (unpassedScenes.length) progress.unpassedScenes = unpassedScenes;
+  const tasks = report.tasks?.map(task => {
+    const { key, version, implementation, acceptance, merge, users, cleanup, delivery, readiness,
+      developmentBlockedBy, integrationBlockedBy, integrationIssue } = task;
+    const dependencies = readiness?.dependencies.filter(input => !input.ready);
+    return { key, version, implementation, acceptance, merge, revision: delivery?.revision,
+      unchecked: delivery?.unchecked ?? undefined, scopeIssue: readiness?.issue, integrationIssue,
+      contract: readiness?.contract?.current === false ? readiness.contract : undefined,
+      dependencies: dependencies?.length ? dependencies : undefined,
+      developmentBlockedBy: developmentBlockedBy.length ? developmentBlockedBy : undefined,
+      integrationBlockedBy: integrationBlockedBy.length ? integrationBlockedBy : undefined,
+      cleanup: cleanup !== 'unrecorded' ? cleanup : undefined, users: users.length ? users : undefined };
+  });
+  return { brief: true, requirement, document, progress, tasks, steps,
+    coverageIssues: coverage?.issues.length ? coverage.issues : undefined,
+    applied, changed, current, readBack: applied || undefined, content: applied ? undefined : content };
+}
+
 function markdown(report) {
   const progress = report.progress;
   const lines = [`### 阶段进度：${progress.phase}`, '', progress.total
@@ -189,12 +211,21 @@ export function checkpoint(root, report, document, records, apply) {
   const next = block ? text.replace(block, () => nextBlock) : `${text ?? '# 交接与验收'}${newline}${newline}${heading}${nextBlock}${newline}`;
   const { phase, waitingFor, capabilities, provides } = progress;
   const record = { ...prior, id, token, phase, waitingFor, capabilities, provides, versions: versions(report.tasks), snapshot: digest(next) };
+  if (name === 'task.md' && (next !== text || prior?.cardRevision)) {
+    record.cardRevision = cardRevision(text, prior);
+  } else if (name !== 'task.md') {
+    delete record.cardRevision;
+  }
   const current = !!prior && next === text && JSON.stringify(record) === JSON.stringify(prior);
   if (apply) {
     write(dir, name, next, text);
     if (prior) Object.assign(prior, record);
     else records.push(record);
     saveRequirements(root, records);
+    const saved = requirements(root).find(item => item.id === id);
+    if (read(dir, name) !== next || JSON.stringify(saved) !== JSON.stringify(record)) {
+      throw new Error('阶段记录读回不一致，请核对交付文件和本地索引，不要重复写入');
+    }
   }
   return { document: join(dir, name), applied: apply, changed: next !== text, progress, content, current: apply || current };
 }

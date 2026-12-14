@@ -780,6 +780,12 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
     assert.ok(workerPrompt.includes(`codegraph ${command} `), command);
   }
   assert.match(workerPrompt, /skipped.*`rg`/);
+  assert.match(workerPrompt, /截断.*继续核实/);
+  assert.match(workerPrompt, /退出状态.*跳过项.*警告/);
+  assert.match(review, /未审范围.*不得判定通过/);
+  assert.match(guide('acceptance'), /不得复用旧断言/);
+  assert.match(guide('issues'), /checkpoint <需求ID> --brief.*readBack: true/);
+  assert.match(router, /增量回报.*审批.*最终结论/);
   assert.ok(router.includes('(references/review.md)') && prompts.includes('(review.md)'));
   assert.ok(router.includes('(references/worktrees.md)') && prompts.includes('(worktrees.md)') && review.includes('(worktrees.md)'));
   assert.equal(get(work, `${skills}/matt-full-stack/references/worktrees.md`), get(source, 'templates/matt-full-stack/references/worktrees.md'));

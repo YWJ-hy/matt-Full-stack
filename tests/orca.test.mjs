@@ -872,6 +872,8 @@ test('只写 spec 的调查经确认续派，架构师落盘 ADR，Matt 从规�
   put(f.backend, 'handbook/agents/domain.md', '本项目 ADR 位于后端的 architecture/decisions/。');
   const homes = installAll(f);
   const protocol = get(homes.matt, 'skills/matt-orca/references/protocol.md');
+  assert.match(protocol, /增量消息不能代替实际回执、独立报告/);
+  assert.match(get(homes.matt, 'skills/matt-orca/role.md'), /`resume`、`finalize`、`checkpoint` 日常加 `--brief`/);
   assert.match(protocol, /ADR 文件绝对路径/);
   assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /确认后续派/);
   const project = JSON.parse(get(homes.architect, 'skills/matt-orca/project.json'));
@@ -1370,4 +1372,14 @@ test('CLI 固定本机，用参数数组执行，保留引号与多行正文；�
   const failing = createClient({ spawn: () => { attempts++; return { status: 1, stdout: '{"ok":false,"error":{"message":"runtime unavailable"}}' }; } });
   assert.throws(() => failing.run(['bot', 'create']), /未自动重试/);
   assert.equal(attempts, 1);
+});
+
+test('Orca 失败不丢失长错误尾部，进程输出不完整时明确提示核对', () => {
+  const detail = 'trace '.repeat(900) + '最后的失败原因';
+  for (const stdout of [detail, JSON.stringify({ ok: false, error: { message: detail } })]) {
+    const client = createClient({ spawn: () => ({ status: 1, stdout }) });
+    assert.throws(() => client.run(['bot', 'list']), /未自动重试.*最后的失败原因/);
+  }
+  const client = createClient({ spawn: () => ({ error: Object.assign(new Error('overflow'), { code: 'ENOBUFS' }) }) });
+  assert.throws(() => client.run(['bot', 'list']), /输出不完整.*未自动重试/);
 });
