@@ -29,6 +29,8 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 
 ## 需求进度与可选 GitHub Issues
 
+还没有工单仓？请先看[创建只用于记录任务的 GitHub 仓库](https://github.com/YWJ-hy/matt-Full-stack/blob/master/docs/github-issues-setup.md)（工具包内 `docs/github-issues-setup.md`）。只使用本地跟踪可跳过建仓。
+
 **不用 GitHub 也能续做。** 在消费父目录运行 `node .matt/runtime/tasks.mjs pending` 查看本机待办索引，`resume <需求ID>` 只读汇总原交付、剩余事项和下一步。`finalize <需求ID>` 输出 `progress`，不改记录。`checkpoint <需求ID>` 预览，另加 `--apply` 保存根 `delivery.md` 或轻量/普通卡内的阶段报告与历史。业务说明、实际联调证据和 `Pending:`、`Provides:` 在受管块外维护。`progress.reminders` 依赖已有检查点；它只是候选，不自动派单或验收。
 
 `.matt/private/requirements.json` 存本地索引、随机标识和可选工单绑定。与 `tasks.json`、`task-history/` 一起私下备份恢复，不能提交。新聊天可用同一本机记录，不要把私有历史贴入共享规格。换机先恢复并核对账本，缺记录时以原文档查证，不重新创建或凭工单恢复写入权。`requirements.lock` 是阶段写入锁，确认进程已退出才处理残留锁。
