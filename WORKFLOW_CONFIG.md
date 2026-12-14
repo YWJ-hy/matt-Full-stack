@@ -100,6 +100,13 @@ node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已
 
 成员拉取后，新单读取当前正文。前后端实现单在**首次认领**时把 `roleConstraints` 存入本机任务历史。用 `node .matt/runtime/tasks.mjs list <任务键>` 可查该单实际采用的修订和全文，返修和独立审查沿用这一版。升级前已经认领的旧单沿用原交接约定。其他角色把修订和正文保留在接单记录或原会话，派给 worker 时一同传递。独立发起的只审查请求读取目标仓当前角色约束。
 
+### 精简回执与同版交接
+
+在共同父目录用 `node .matt/runtime/tasks.mjs` 执行以下子命令。不改变账本格式，原命令默认输出不变。
+
+- `list --brief` 查重；`context <键> --brief` 看版本、负责人、阻塞与下一步。首次接单、恢复和派审配置用完整 `context`（Orca 加 `--host orca`）。`dispatch`、`begin`、`sent`、`progress`、`complete` 等写入可附 `--brief`，仅缩短回执，不跳过校验。审计仍用 `list <键>` 或 `history <需求ID>`。
+- 已认领、待派或执行中的实现单用 `handoff <键>` 取 `handoffRevision`。同角色接收方用 `handoff <键> --revision <交接修订>` 校验并取得首次认领的角色约束、批准依据和本端文档路径；已持有全文的会话复核可再加 `--brief`。只读计算，不另存规格副本。新认领或本端规格变化后旧引用失效，核对变化与批准范围后再交接。`version` 仍用于并发控制，交接修订不替代版本锁、代码或外部附件的修订。
+
 ## 工程约定与需求规格
 
 | 实际位置 | 内容与维护人 |
@@ -205,9 +212,9 @@ node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已
 | 想查看什么 | 安装后的位置 | 工具包中的来源或查询方式 |
 |---|---|---|
 | 配置手册、安装与升级步骤 | `.matt/WORKFLOW_CONFIG.md`、`.matt/AI_SETUP.md`、`.matt/ORCA_SETUP.md` | 工具包根目录的同名文件。参见[通用安装指南](AI_SETUP.md)和 [Orca 安装指南](ORCA_SETUP.md)。 |
-| 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。`tasks.md` 讲拆单，`issues.md` 讲工单，`dispatch.md` 讲派发，`claims.md` 讲认领，`review.md` 讲审查，`worktrees.md` 讲合回，`acceptance.md` 讲验收，`ux.md` 讲开工前的交互选择，`frontend-design.md` 讲前端可选设计工具。 |
+| 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。按阶段读 `tasks.md` 分流、`full.md` 完整评审、`adr.md` 架构决策、`diagnosis.md` 排障、`issues.md` 工单、`dispatch.md` 派发、`claims.md` 认领与交接、`recovery.md` 恢复与收尾、`review.md` 审查、`worktrees.md` 合回、`acceptance.md` 验收、`ux.md` 交互选择、`frontend-design.md` 前端设计工具。 |
 | Orca 内置角色、协作协议及随包技能 | bot home 的 `SOUL.md` 中 `matt-orca` 标记段、`skills/matt-orca/{SKILL.md,role.md,references/protocol.md}`、`skills/<技能名>/` | `templates/orca/team.json` 定义角色和技能分配，`templates/orca/roles/` 定义职责，`templates/orca/protocol.md` 定义交接；随包技能来自 `vendor/mattpocock/`。团队长期附加规则写在 `<agentDocs>/roles/`。 |
-| 派单、返修、设计答复及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | `node .matt/runtime/tasks.mjs context <键>` 查本单和下一步（Orca 加 `--host orca`）。`list` 查重，`summary` 看进度，`history <需求ID>` 查时间线，`finalize <需求ID>` 只读汇总交付、验收、合回与已记录的阶段用时、Agent 和返修次数，统计口径见 `references/claims.md`。团队通过 Git 共享规格和脱敏结论。 |
+| 派单、返修、设计答复及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | `node .matt/runtime/tasks.mjs context <键>` 查本单和下一步（Orca 加 `--host orca`）。`list` 查重，`summary` 看进度，`history <需求ID>` 查时间线，`finalize <需求ID>` 只读汇总交付、验收、合回与已记录的阶段用时、Agent 和返修次数，统计口径见 `references/recovery.md`。团队通过 Git 共享规格和脱敏结论。 |
 | 个人多任务改库登记 | `.matt/private/db-changes/<任务ID>.json` | 同一父工作区跨会话共享，保留在本机。子包或特殊任务名使用文件名摘要。`list_dev_changes` 可按原任务名查看。跨工作区在同一 GitHub 仓库按库别名跨任务 Issue 核对顺序和交付结果。 |
 | 委派记录、数据库确认、设计扫描证据 | `.matt/private/review-requests/`、`.matt/private/development-sql/`、`.matt/reports/design-*/` | 依次存储 Orca 评审前委派回执、开发 SQL 确认与执行回执、前端审查扫描证据。 |
 | 安装版本、升级冲突及本机绑定 | `.matt/manifest.json`、`.matt/private/orca-install.json` | 前者记录工具版本和受管文件摘要；后者记录本机 bot ID、实际 home、受管文件与卡片状态。通用 `update` 和 Orca `plan` 可预览差异。 |

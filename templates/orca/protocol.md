@@ -46,7 +46,7 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 阶段交付、依赖提醒和原需求续做遵循父层 `references/issues.md`。各端只交回本端范围、实际版本、替身限制、未完场景及恢复条件。Matt 汇总后写入根交付记录，逐项告诉用户哪些可用、哪些仍需验证。只有 Matt 按显式配置同步需求 Issue；工单仓不作为业务工作树来源，不替代下方独立的改库登记。Orca Tasks 仅辅助查看，聊天、卡片和远端状态均不能代替本地证据。
 
-业务批准及本任务适用的交互手续齐备后，Matt 派单与前后端直收共用父层 `references/claims.md`。优先用 `dispatch` 取得 claim，正文携带任务键、claimId、批准范围与回报会话。核实消息送达后登记 `sent`。有 worker 时由接单方用 `begin` 先接单，再依据实际回执登记工作树与启动。交付用 `complete`，主控用 `finalize` 汇总。直收亲自执行、分步操作与中断恢复按同一指南办理。返修定向续接原会话，已有运行先核对回执。
+业务批准及本任务适用的交互手续齐备后，Matt 派单与前后端直收共用父层 `references/claims.md`。用 `dispatch` 取得 claim，正文携带任务键、claimId、批准范围、回报会话与 `handoffRevision`。接收方按「同版交接」校验引用并读取固定输入，不重复抄送全文。核实送达后登记 `sent`。有 worker 时由接单方用 `begin` 先接单，再依据实际回执登记工作树与启动。交付用 `complete`。上述登记加 `--brief`，主控用 `finalize` 汇总。直收亲自执行、分步操作与中断恢复按父层 `references/recovery.md` 办理。返修定向续接原会话，已有运行先核对回执。
 
 交接附档位、修订、场景、仓库、checkout、起始 SHA、授权与测试边界、模型解析结果和返回地址。轻量或普通单传已授权 `task.md`，普通单注明本端职责和适用契约。完整单从任务入口选取收件端的实施说明，附共用规则、用例和适用的接口修订。派审沿用同一组输入。使用 `project.json` 的 `documents.specs` 下对应文件的绝对路径和获批修订，用 `documents.agentDocs` 下的工单与领域规则。完整指南在父目录 `.agents/skills/matt-full-stack/references/`。
 

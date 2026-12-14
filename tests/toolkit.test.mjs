@@ -763,6 +763,17 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   const router = get(work, `${skills}/matt-full-stack/SKILL.md`);
   const prompts = get(work, `${skills}/matt-full-stack/references/dispatch.md`);
   const review = get(work, `${skills}/matt-full-stack/references/review.md`);
+  const guide = name => get(work, `${skills}/matt-full-stack/references/${name}.md`);
+  for (const name of ['full', 'diagnosis', 'adr', 'recovery']) {
+    assert.equal(guide(name), get(source, `templates/matt-full-stack/references/${name}.md`));
+  }
+  assert.match(router, /references\/full\.md/);
+  assert.match(router, /references\/diagnosis\.md/);
+  assert.match(guide('full'), /\(adr\.md\)/);
+  assert.match(guide('claims'), /context <键> --brief/);
+  assert.match(guide('claims'), /recovery\.md#验收与收尾/);
+  assert.match(guide('recovery'), /## 验收与收尾/);
+  for (const text of [prompts, review]) assert.match(text, /handoff <键> --revision/);
   assert.match(router, /CodeGraph.*references\/dispatch\.md.*worker/);
   const workerPrompt = prompts.split('## 前端角色段')[0].split('\n').filter(line => line.startsWith('> ')).join('\n');
   for (const command of ['query', 'callers', 'impact', 'affected']) {
@@ -914,6 +925,9 @@ test('旧版升级：预览无写入，冲突整批停止，保留合并和项�
   const work = temp('upgrade-'); repo(work, 'ui', true); repo(work, 'api', false);
   cli(work, ['init', '--apply', '--e2e', 'on'], 0, older);
   const oldManifest = JSON.parse(get(work, '.matt/manifest.json'));
+  const addedGuide = '.agents/skills/matt-full-stack/references/full.md';
+  unlinkSync(join(work, addedGuide));
+  delete oldManifest.files[addedGuide];
   oldManifest.seeded = oldManifest.seeded.filter(name => name !== '.matt/workflow.json');
   put(work, '.matt/manifest.json', oldManifest);
   unlinkSync(join(work, '.matt/workflow.json'));
@@ -934,6 +948,7 @@ test('旧版升级：预览无写入，冲突整批停止，保留合并和项�
   assert.equal(get(work, '.matt/WORKFLOW_CONFIG.md'), get(source, 'WORKFLOW_CONFIG.md'));
   assert.equal(get(work, '.matt/model.env.example'), get(source, 'templates/model.env.example'));
   assert.equal(get(work, '.agents/skills/matt-full-stack/SKILL.md'), get(source, 'templates/matt-full-stack/SKILL.md'));
+  assert.equal(get(work, addedGuide), get(source, 'templates/matt-full-stack/references/full.md'));
   assert.equal(get(work, '.agents/skills/matt-full-stack/references/dispatch.md'), get(source, 'templates/matt-full-stack/references/dispatch.md'));
   assert.ok(get(work, 'AGENTS.md').includes(get(source, 'templates/instructions.md').trimEnd()));
   assert.match(get(work, 'AGENTS.md'), /^原有[\s\S]*尾部\n$/);

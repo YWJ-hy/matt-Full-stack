@@ -24,7 +24,7 @@
 >
 > 从共同父目录 `<workspaceRoot>` 运行 `.matt/runtime/docs.mjs`，随单交付本地任务包、共用规则、领域约定及所需术语表/ADR 的可读路径，涉及 triage 时附标签规则。派审时沿用相同约定和交付依据。独立 worktree 无权读取时，由派发者附所需的本地规格和约定正文。
 >
-> 本端角色约束取自本单 `roleConstraints`：`<role、revision、content 全文；content 为 null 时注明本单无附加约束>`。实现与返修沿用这一版。
+> 按[同版交接](claims.md#同版交接)运行 `node "<tasks.mjs 绝对路径>" handoff <键> --revision <交接修订>`，核对 `claimId`、批准依据和适用文件。实现与返修遵循首次认领的 `roleConstraints` 全文；`content: null` 表示无附加约束。引用失效先停下核实，不自行采用新版。无法访问时由派发者核实后附上同版材料。
 >
 > **CodeGraph 优先。** 在本端实际 checkout 根目录查代码。独立工作树看 `worktreeSetup.argv` 的执行回执，`initialized`、`synced`、`reused` 表示本树索引可用。共享 checkout 或无回执时，仅在本仓有 `.codegraph/`、`CODEGRAPH_DIR` 指定的目录或 `codegraph.json` 时运行 `codegraph status --json .`，确认索引已就绪且属于当前目录。
 >

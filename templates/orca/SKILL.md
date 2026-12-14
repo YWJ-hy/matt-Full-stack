@@ -5,7 +5,7 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 从本 skill 的 `project.json` 取 `role`、`workspaceRoot`（共同父目录）和 `installer`。先检查安装，再按[本角色步骤](role.md)工作。父层指南在 `<workspaceRoot>/.agents/skills/matt-full-stack/`。跨工作树沿用检查返回的 `documents.agentDocs` 和 `specs` 绝对路径；旧布局读父目录 `CLAUDE.md`（没有则 `AGENTS.md`）的 Agent skills 约定。
 
-新单按父层 `SKILL.md` 的「读取本单角色约束」执行。已有实现单从父目录运行 `node .matt/runtime/tasks.mjs context <键> --host orca`，核对 `claimId`、版本和 `next`。给同角色 worker 和 reviewer 传本单固定的约束与修订。
+新单按父层 `SKILL.md` 的「读取本单角色约束」执行。首次接手或恢复实现单从父目录运行 `node .matt/runtime/tasks.mjs context <键> --host orca`，核对 `claimId`、版本和 `next`。只查状态加 `--brief`。同角色 worker 和 reviewer 按父层 `references/claims.md` 的「同版交接」用 `handoff` 取得固定约束和本端规格。
 
 ## 先检查安装
 

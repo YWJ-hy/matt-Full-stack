@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { documentLocations } from './docs.mjs';
-import { json, read, safePath } from './workspace-files.mjs';
+import { digest, json, read, safePath } from './workspace-files.mjs';
 
 export function packageId(name) {
   const number = /^(?:task|t)0*(\d+)(?:[-_].*)?$/i.exec(name)?.[1];
@@ -73,4 +73,20 @@ export function taskDocuments(root, key) {
     if (existsSync(path)) files[name] = path;
   }
   return { agentDocs, specs, folder, files };
+}
+
+export function handoffInputs(task) {
+  const { key, claimId, tier, basis, ux, inputs, integration, coverage, roleConstraints, documents } = task;
+  const files = {};
+  const revisions = {};
+  for (const [name, path] of Object.entries(documents?.files ?? {})) {
+    if (name === 'delivery') continue;
+    const text = read(documents.specs, relative(documents.specs, path));
+    if (text === null) throw new Error(`交接文件已变化：${path}`);
+    files[name] = path;
+    revisions[name] = digest(text);
+  }
+  const packet = { key, claimId, tier, basis, ux, inputs, integration, coverage, roleConstraints,
+    documents: documents && { ...documents, files } };
+  return { packet, handoffRevision: digest(JSON.stringify({ packet, revisions })) };
 }

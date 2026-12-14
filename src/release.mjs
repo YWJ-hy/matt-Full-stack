@@ -5,6 +5,8 @@ import { join } from 'node:path';
 export const source = fileURLToPath(new URL('../', import.meta.url));
 export const version = JSON.parse(readFileSync(join(source, 'package.json'))).version;
 const runtimeFiles = names => Object.fromEntries(names.map(name => [`.matt/runtime/${name}`, `templates/runtime/${name}`]));
+export const workflowGuides = ['acceptance', 'adr', 'claims', 'coverage', 'diagnosis', 'dispatch', 'frontend-design',
+  'full', 'issues', 'recovery', 'review', 'tasks', 'ux', 'worktrees'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`);
 export const managed = {
   ...runtimeFiles(['worktree-codegraph.mjs', 'task-flow.mjs', 'task-spec.mjs', 'task-coverage.mjs', 'task-progress.mjs', 'github-issues.mjs']),
   '.matt/runtime/database-mcp/scopes.mjs': 'skills/github-db-changes/scripts/scopes.mjs',
@@ -14,16 +16,7 @@ export const managed = {
   '.matt/ORCA_SETUP.md': 'ORCA_SETUP.md',
   '.matt/WORKFLOW_CONFIG.md': 'WORKFLOW_CONFIG.md',
   '.agents/skills/matt-full-stack/SKILL.md': 'templates/matt-full-stack/SKILL.md',
-  '.agents/skills/matt-full-stack/references/acceptance.md': 'templates/matt-full-stack/references/acceptance.md',
-  '.agents/skills/matt-full-stack/references/dispatch.md': 'templates/matt-full-stack/references/dispatch.md',
-  '.agents/skills/matt-full-stack/references/issues.md': 'templates/matt-full-stack/references/issues.md',
-  '.agents/skills/matt-full-stack/references/tasks.md': 'templates/matt-full-stack/references/tasks.md',
-  '.agents/skills/matt-full-stack/references/coverage.md': 'templates/matt-full-stack/references/coverage.md',
-  '.agents/skills/matt-full-stack/references/claims.md': 'templates/matt-full-stack/references/claims.md',
-  '.agents/skills/matt-full-stack/references/review.md': 'templates/matt-full-stack/references/review.md',
-  '.agents/skills/matt-full-stack/references/ux.md': 'templates/matt-full-stack/references/ux.md',
-  '.agents/skills/matt-full-stack/references/frontend-design.md': 'templates/matt-full-stack/references/frontend-design.md',
-  '.agents/skills/matt-full-stack/references/worktrees.md': 'templates/matt-full-stack/references/worktrees.md',
+  ...Object.fromEntries(workflowGuides.map(path => [path, path.replace('.agents/skills/', 'templates/')])),
 };
 export const e2eManaged = {
   ...runtimeFiles(['package.json', 'package-lock.json', 'project.mjs', 'selftest/environment.yaml', 'selftest/config.mjs']),

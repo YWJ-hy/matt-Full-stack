@@ -294,6 +294,48 @@ test('日常派单按真实回执推进，自动从任务卡登记跨端验收�
   assert.equal(existsSync(join(frontend, '.matt')), false);
 });
 
+test('交接引用跨回执复用，绑定认领、角色快照和本端规格，失效时拒绝展开', () => {
+  const { root, frontend, backend } = fixture();
+  const entry = join(root, '.matt/runtime/tasks.mjs'), key = 'frontend/select/T1';
+  const call = (...args) => JSON.parse(run(frontend, process.execPath, [entry, ...args]));
+  const denied = (...args) => run(frontend, process.execPath, [entry, ...args], 1);
+  put(backend, '.matt-docs.json', { version: 1, specs: 'requirements', agentDocs: 'rules' });
+  put(backend, 'rules/roles/frontend.md', '固定约束');
+  const folder = 'requirements/select/task1-list';
+  put(backend, 'requirements/select/shared.md', 'UX: none 沿用现状');
+  for (const name of ['task', 'frontend', 'acceptance', 'api']) put(backend, `${folder}/${name}.md`, name);
+  const dispatch = ['dispatch', key, '--tier', 'full', '--actor', 'matt', '--return-to', 'chat', '--basis', 'approved S1'];
+  const claim = call(...dispatch, '--brief');
+  const ref = call('handoff', key);
+  assert.match(ref.handoffRevision, /^[a-f0-9]{64}$/);
+  assert.equal(ref.claimId, claim.claimId);
+  assert.equal(ref.roleConstraints, undefined);
+  const open = ['handoff', 'frontend/select/T001', '--revision', ref.handoffRevision];
+  put(backend, 'rules/roles/frontend.md', '其他任务的新规则');
+  call('sent', key, '--actor', 'matt', '--at', '2', '--claim-id', claim.claimId, '--evidence', 'msg');
+  const ledger = get(root, '.matt/private/tasks.json');
+  const packet = call(...open);
+  assert.equal(packet.basis, 'approved S1');
+  assert.equal(packet.version, 3);
+  assert.equal(packet.next.action, 'begin');
+  assert.equal(packet.roleConstraints.content, '固定约束');
+  assert.equal(packet.documents.files.frontend, join(backend, folder, 'frontend.md'));
+  for (const field of ['history', 'lastReceipt', 'reviewers', 'session']) assert.equal(packet[field], undefined);
+  assert.equal(get(root, '.matt/private/tasks.json'), ledger);
+  put(backend, `${folder}/backend.md`, '非本端');
+  put(backend, `${folder}/delivery.md`, '进度');
+  assert.equal(call(...open, '--brief').handoffRevision, ref.handoffRevision);
+  for (const name of ['task', 'frontend', 'acceptance', 'api']) {
+    put(backend, `${folder}/${name}.md`, 'changed');
+    assert.match(denied(...open, '--brief'), /交接修订/);
+    put(backend, `${folder}/${name}.md`, name);
+  }
+  call('hold', key, '--at', '3', '--evidence', 'rework');
+  assert.match(denied(...open), /认领/);
+  call(...dispatch, '--at', '4');
+  assert.match(denied(...open), /交接修订/);
+});
+
 test('context 从独立目录读取本单固定约束、分包路径和下一步，不改写账本', () => {
   const { root, backend, frontend } = fixture();
   const entry = join(root, '.matt/runtime/tasks.mjs'), key = 'frontend/select/T1';

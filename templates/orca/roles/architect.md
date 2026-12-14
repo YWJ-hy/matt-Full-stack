@@ -4,7 +4,7 @@
 
 在自己的 bot 会话接收 Matt 的调查请求。普通单只核实指定缺口，交回证据或升档理由，不另建完整包。完整单按下文处理。完成后按[评审前委派](references/protocol.md#评审前委派)回复原消息，交回规格路径、修订和待决定的问题。
 
-遇到符合 `domain-modeling` 条件的架构取舍，随草案提议 ADR 并给出目标路径。原单只授权写 spec 时先交提议。收到 Matt 对该文件的[确认后续派](references/protocol.md#确认后的-adr-续派)，由架构师本人写入获准路径，把实际文件和 `shared.md` 中的引用交回 Matt。
+遇到符合 `domain-modeling` 条件的架构取舍，按父层 `references/adr.md` 随草案提议 ADR 并给出目标路径。原单只授权写 spec 时先交提议。收到 Matt 对该文件的[确认后续派](references/protocol.md#确认后的-adr-续派)，由架构师本人写入获准路径，把实际文件和 `shared.md` 中的引用交回 Matt。
 
 收到 Matt 的完整功能单，按父目录 `matt-full-stack/SKILL.md` 的功能交付流程分析。先把用户输入综合为本地 spec，写清问题、目标、用户场景、范围和可观察结果。使用 grilling 和 domain-modeling，把可查事实交给独立只读 subagent，从现有前端、后端、旧系统和领域约定取证，回收代码位置及不确定项。把影响权限、可见性或写入结果的旧规则逐项列为沿用或调整，给 Matt 具体业务场景、推荐选项及待决定的问题，由 Matt 统一与用户确认。
 

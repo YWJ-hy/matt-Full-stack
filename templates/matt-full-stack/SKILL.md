@@ -3,62 +3,32 @@ name: matt-full-stack
 description: 在独立前后端仓库的共同父目录协调排障、修复、功能开发和验收，维护团队角色约束，也可单独调研、做原型或审查改动。
 ---
 
+只读当前职责、阶段指向的指南和相关章节，不预读所有分支。下列命令从前后端共同父目录运行。
+
 ## 读取本单角色约束
 
-每次接新任务，在共同父目录执行 `node .matt/runtime/docs.mjs --role <角色>`。主控用 `matt`，需求调查用 `architect`，需求级交互原型用 `ux`，前后端用 `frontend`、`backend`，用例设计及验收用 `quality`。同一会话兼任另一角色时也读对应约束。返回的 `path` 指向团队维护的 Markdown，`content` 是本次要遵循的正文，`revision` 标识其版本。`content` 为 `null` 表示团队尚未添加该角色约束，可照常接单。角色约束在本单获准范围内适用，涉及范围或权限的冲突交给派发者或用户澄清。
-
-续接实现或修复时运行 `node .matt/runtime/tasks.mjs context <任务键>`（Orca 加 `--host orca`），取回首次认领的 `roleConstraints`、本端文档路径、执行与审查配置和 `next`。升级前未记录约束的单沿用原交接约定。其他任务在原会话保留约束。向同角色 worker 或 reviewer 传本单约束全文及修订；跨角色派发由接单方取得自己的约束。
-
-用户明确要求长期新增、修改或删除某条团队约束时，用 `--role` 读取用户指定的目标角色，编辑返回的 `path`，保留团队已有的其他条目。首次新增时按需创建文件，向用户交回可提交的改动即完成。只针对当前任务的要求写入任务卡或规格。
+- 新任务运行 `node .matt/runtime/docs.mjs --role <角色>`，兼任时也读对应角色。主控 `matt`、需求调查 `architect`、需求级原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。遵循 `revision` 对应的 `content`；为 `null` 则无附加约束。不得扩大授权，冲突交派发者或用户澄清。
+- 已认领的实现或修复沿用首次认领的约束，不读新版覆盖。首次接手、恢复及同角色 worker / reviewer 按[交接与回执](references/claims.md)核对固定输入。其他任务在原会话保留约束。跨角色各取自己的约束。
+- 用户明确要求长期改约束时，编辑指定角色返回的 `path`，按需新建，保留其他条目，交回可提交改动即停。单次要求只写入任务卡或规格。
 
 ## 先确定交付物
 
-日常入口是 `$matt-full-stack` 加需求描述。先运行共同父目录中的 `node .matt/runtime/docs.mjs`。已配置时，从 `agentDocs` 读取工单和领域约定，从 `specs` 读写需求、用例与交接。下文及引用指南的 `spec/` 均指这个解析出的目录。模板优先用该目录下项目自己的 `_templates/<文件>`，缺项从 `fallbackTemplates` 读取。出现多个候选时返回环境配置步骤。沿用旧布局时，读取共同父目录 `CLAUDE.md`（没有则读 `AGENTS.md`）的 `## Agent skills` 段及其共享约定。若缺少约定，请用户在父目录环境会话按 `.matt/AI_SETUP.md` 第 1 节完成原版 setup，不在子仓初始化。其他环境缺项或升级也交由环境会话处理，就绪后从阻塞步骤继续。
+`node .matt/runtime/docs.mjs` 解析 `agentDocs` 的工单和领域约定、`specs` 的规格目录（指南中称 `spec/`）。优先用项目 `_templates`，缺项查 `fallbackTemplates`。旧布局读父目录 `CLAUDE.md`（没有则 `AGENTS.md`）的 `## Agent skills` 和共享约定。多候选、缺项或升级交环境会话，缺约定按 `.matt/AI_SETUP.md` 第 1 节在父层完成 setup；勿在子仓初始化。就绪后续接阻塞步骤。
 
-优先采用用户点名的方法。自动流程只调用宿主允许模型调用的技能。若这类入口不可用，可读取工具包 `vendor/mattpocock/<短名>/SKILL.md` 及引用，注明是按随包参考执行；两者都不可用则报告缺项，停在该步骤。
+接需求先查 `node .matt/runtime/tasks.mjs pending`。继续时先 `resume <需求ID>` 或核实归属后 `resume "#编号"`，只做未完部分。建档、受阻、阶段交付和复验后按[阶段交付与续做](references/issues.md)用 `checkpoint` 记录、回报并检查 `progress.reminders`。有工单或项目跟踪要求才核实工单；原地址只用于分析和获准回写，下游按本地修订与场景 ID 交接。GitHub 镜像默认关闭。
 
-> 手动入口：若用户要运行原版 `$mattpocock-skills:grill-with-docs` 或 `$mattpocock-skills:implement`，请用户分别在父会话或本端会话亲自发送该命令，待交付后再继续。其他仅限用户触发的技能同理；子会话提示词或读取副本不算启动原版。
+- 报障或排查：按[排障](references/diagnosis.md)用 `$mattpocock-skills:diagnosing-bugs` 先复现，不猜端、不先写功能规格。无修复授权只交证据。
+- 功能或小改：先读[风险分流](references/tasks.md#先按风险分流)。fast 用已授权卡，standard 用一张卡确认职责、行为、用例和适用的交互选择；只有 full 进[完整单评审](references/full.md)，用 `$mattpocock-skills:grilling` 和 `$mattpocock-skills:domain-modeling`。各档满足开工条件才进入实现。
+- 只验收：启用 E2E 才按[验收指南](references/acceptance.md)执行，关闭则说明，不自行切换。只在获准修复时转排障。
+- 独立任务：调研 `$mattpocock-skills:research`、一次性原型 `$mattpocock-skills:prototype`、[审查改动](references/review.md)、PR 正文 `$mattpocock-skills:pr`。只委派本任务范围，交付即停，不套实现单，审查不授权修复。
 
-请求带工单或项目要求跟踪时，接单方按[工单约定](references/issues.md)核实项目并读取内容。原需求地址仅用于接单分析和获准的工单回写。规格、派单、审查和交付按本地规格修订与场景 ID 追溯。没有工单要求时，直接用本地 spec 或故障预期。
+优先采用用户点名的方法。自动流程只调用宿主允许模型调用的技能。不可用时可按工具包 `vendor/mattpocock/<短名>/SKILL.md` 及引用执行并注明来源；都缺则报告并停在该步。
 
-接需求先按[阶段交付与续做](references/issues.md)查 `tasks.mjs pending`。用户要求「继续」时先 `resume <需求ID>` 或核实归属后 `resume "#编号"`，只做未完成部分。建档、受阻、阶段交付及复验后按同一指南用 `checkpoint` 记录可用范围、未验证项和恢复条件，向用户回报并检查 `progress.reminders`。GitHub 镜像默认关闭，不是本地交付的前提。
+> 手动入口：原版 `$mattpocock-skills:grill-with-docs` 或 `$mattpocock-skills:implement` 需请用户分别在父会话或本端会话亲自发送，待交付再继续。其他用户专用技能同理，子会话提示词和副本不算启动原版。
 
-- **已有行为异常**：用户直接报告故障、要求只排查或排查并修复，走下方「排障」，不先写功能 spec 或猜责任端。
-- **单端小改或新功能**：按[需求分流](references/tasks.md)选择 fast、standard 或 full。轻量单直接用已授权的任务卡；普通单可跨端，Matt 用一张卡集中确认行为、职责、用例和适用的交互选择。这两档直接走第 4、5 步；只有完整单走全部步骤。
-- **只验收已有版本**：`e2e.enabled: true` 时直接执行下方「验收实际组合」，交付结果即停；只有用户也要求修复才将失败转入排障。关闭时说明未启用，不自行切换模式。
-- **独立交付物**：调研结论用 `$mattpocock-skills:research`，一次性原型用 `$mattpocock-skills:prototype`，审查改动按[审查分流](references/review.md)先确定仓库和比较基线，再选提交或补丁，PR 正文用 `$mattpocock-skills:pr`。交付即停；审查不是修复授权。需要委派时传该任务自己的范围与交付物，不套实现单。
+## 实现与交付
 
-在共同父目录执行 `node .matt/runtime/run.mjs plan` 读取项目的 E2E 开关和执行工具。配置错误先修复；启用时按[用例与验收](references/acceptance.md)准备、执行和留证。
-
-前端 UI 任务核对 `frontendDesign` 的启用选择和来源。明确启用后，按[前端设计能力](references/frontend-design.md)核对 worker 上下文、设计文件写入范围、待用户答复及质量扫描。选择来源为 `unknown` 时先请维护者确认。
-
-**工作树的创建与收尾。** 每个独立派发的实现任务在启用隔离的仓库各用一棵工作树。按[工作树指南](references/worktrees.md)固定起点和最终目标，续接阶段或返修时复用原树。按用户选择合回和清理。
-
-**前后端代码检索。** 本端仓库启用 CodeGraph 后，查现状、排障、实现和返修都按[派单模板](references/dispatch.md)的 CodeGraph 规则优先查询本端索引。派给 worker 时随单附上该段原文和已有的工作树索引回执。
-
-## 排障：先复现，再决定是否派修
-
-1. **复现和定位。** 调用 `$mattpocock-skills:diagnosing-bugs`，限定本阶段为诊断。记录原操作、预期和实际；在授权环境用最小能显示同一症状的检查跑出失败，按证据定位。已有可信复现和根因可复用。无复现就列已尝试的检查，索取脱敏日志、数据或可复现环境；根因未证实不猜端派修。关闭 E2E 仍可用本端测试、HTTP 等检查，不自行开启 E2E。
-2. **以用户授权划界。** 只排查或仅报告异常：交付复现方法、证据、已证实的根因或仍未知之处，到此为止，不改产品代码。要求修复且已定位：按[派单模板](references/dispatch.md)将故障预期、失败证据、本端测试边界及起始 SHA 派给责任端；优先复用原会话，没有则新开。两端均有偏差分别派，夹具、登录或用例问题留在父层按授权处理。
-3. **复验原症状。** 在修复版本上重跑最初的复现，并核对本端回归测试和审查。启用 E2E 时再对实际版本组合重跑相关 case；关闭时注明未执行 E2E。原复现未跑、仍失败或仅替身通过，如实列为未验证或仍失败，不宣称已修好。
-
-## 功能交付流程
-
-新完整功能单按[模块职责、场景覆盖与契约交接](references/coverage.md)处理。按风险定档，按输入补缺，不要求产品先交技术设计。用户评审前运行 `node .matt/runtime/tasks.mjs check <需求ID>`，按场景修正遗漏；双端按同版契约摘要交接。
-
-完整功能流程中，Orca 的 Matt 按本 bot 的 `skills/matt-orca/references/protocol.md` 使用 `delegate-review` 完成前两步的跨 bot 委派。前后端实现的认领从第 4 步开始。
-
-1. **调查并澄清。** Orca 的 Matt 将新需求和跨端业务变更交给需求架构师，已有缺陷、查询、进度和取消直接分流。其他宿主由父会话承担分析职责。需求包附有接口、表或交互设计时，分析者先按[接收已有设计](references/tasks.md#接收已有设计)核对。分析者读全本次输入，把用户的问题、目标、范围和可观察结果综合为本地 spec。使用 `$mattpocock-skills:grilling` 和 `$mattpocock-skills:domain-modeling`，派只读 subagent 调查现有代码与领域规则。对影响业务结果的旧规则写明沿用或调整、证据与一个实际场景。把影响交付的字段、默认值、权限、操作条件、异常结果和示例整理到对应场景。材料无法读取或预期不明时，把缺口交 Matt 集中澄清。已确认的术语归入项目词汇表。发现架构取舍时按下文[提议和记录 ADR](#提议和记录-adr)。
-2. **准备供评审的任务包。** 架构师按可独立验收的业务结果确定任务和依赖，再按[任务包规则](references/tasks.md)为每个实际接单端编写实施说明，从 `task.md` 链接到对应场景和说明。Matt 同轮将草案交 Quality（其他宿主由父层验收会话承担），按[业务用例与验收](references/acceptance.md)在每个任务包设计 acceptance.md，将未决预期带回分析。E2E 开关仅控制交付时的真实环境执行。
-   架构师在 `shared.md` 写本版数据影响，按场景决定复用已有设计、补字段说明、ER 图或状态图。见[数据影响与图](references/tasks.md#数据影响与图)。
-   架构师按[开工前的交互选择](references/ux.md)登记有新页面或未定稿交互的任务，以及受未决业务规则阻塞的任务。
-3. **请用户评审。** Matt 给出同版任务包、关键业务选择、具名用例和可选批次。需要[交互选择](references/ux.md)时，在同一次开工确认主动问「直接做，成品再看」还是「先看关键交互方案，再开工」；用户没选不先派设计单。等用户明确确认后登记修订、用例版本及获批范围。用户要求调整时只修订相关内容。已有同版批准可直接沿用。有 ADR 提议时在本次评审列明决定、理由和目标文件，按下面的记录步骤交回。
-4. **安排实现。** 按[派单模板](references/dispatch.md)认领条件满足的任务。跨端任务由 Backend 先交接口路径和修订（普通单无变化时直接引用既有契约，否则用 `api.md`），直接通知 Frontend，并在本单记录接口就绪回执。Frontend 核对后即可按同版开发，真实服务就绪后再联调。进度从 `tasks.mjs summary` 读取。接口技术调整由后端修订原文件，通知受影响的前端及下游；用户可见行为或批准范围发生变化时，Matt 只暂停相关任务，按需请架构师核实影响后交用户确认。
-5. **交付和验收。** 各端按[审查指南](references/review.md)交回同版独立审查报告。最终版本、测试、审查结论和未验证项写入任务卡或 delivery.md。启用 E2E 时，用选定工具按获批用例验收真实版本组合。关闭时由派发者汇总本端测试结果与 E2E 未执行，不再派 Quality 汇总。按授权处理返修。取消时依[派单记录](references/claims.md)核实各端进程、待执行操作及未启动任务，登记取消回执和遗留事项。
-
-### 提议和记录 ADR
-
-1. 分析者同时发现改选成本高、缺少背景会令人费解、有真实备选方案这三点时，主动提议写 ADR。先按 `agentDocs/domain.md` 找适用的旧记录。已有决定仍适用时直接引用。只适用于本次需求的业务默认写在 `shared.md`。
-2. 新提议写清背景、选择、理由和拟建文件。遵循团队的 ADR 目录和编号约定。无自定义布局时，在所属仓库或业务上下文的 `docs/adr/` 取下一编号，如 `0001-<主题>.md`。归属不清时由 Matt 在评审中确认。用户暂缓或拒绝时，在规格记下结果，到此结束该提议。
-3. 用户确认记录后，Matt 核对目录中下一可用编号，将该 ADR 的绝对路径单独授权给架构师。同目录的新增记录依次派发。Orca 在原调查聊天按交接协议续派。其他宿主由承担分析职责的父会话执行。写入者按 `ADR-FORMAT.md` 准备正文，从共同父目录运行 `node .matt/runtime/adr.mjs record "<已授权的 ADR 绝对路径>"`，用标准输入传入 UTF-8 正文。以返回的实际路径在 `shared.md` 链接 ADR 并写明本次采用的结论。若目标已有不同内容或写入失败，将具体原因交 Matt 核对后续接。
-4. Matt 从共同父目录运行 `node .matt/runtime/adr.mjs read "<授权的 ADR 绝对路径>"`，核对读到的决定、理由与用户确认一致，并从 `shared.md` 的链接打开同一文件，再报告已记录。读回失败或内容不符，留在待处理项并续接原写入者。
+1. `node .matt/runtime/run.mjs plan` 核对排障、实现或验收所需的 E2E 开关与工具，配置错误先修复。前端 UI 核对 `frontendDesign` 来源，`unknown` 先请维护者确认；启用按[前端设计指南](references/frontend-design.md)办理。
+2. 启用 CodeGraph 的端查现状、排障、实现和返修优先按[派单模板](references/dispatch.md)查询，确保 worker 取得同段规则和已有索引回执。按模板认领并派单，隔离任务按[工作树指南](references/worktrees.md)固定起点和目标，每单一树，续接或返修复用原树。
+3. 跨端由 Backend 先交接口路径、修订并记录回执，通知 Frontend 核对同版开发，真服务就绪后联调。普通单无变化可引用现有契约，否则用 `api.md`。技术调整修订原文件并通知下游；行为或批准范围变化只暂停相关任务，Matt 按需请架构师核实后交用户确认。
+4. 各端交回同版[独立审查](references/review.md)。版本、测试、审查、未验证项写卡或 `delivery.md`。启用 E2E 按获批用例验收真实组合并留证；关闭时派发者汇总本端测试并注明 E2E 未执行，不另派 Quality。返修、合回、清理按授权办理。取消按[恢复指南](references/recovery.md)逐端核实进程、待执行与未启动项，登记回执和遗留事项。

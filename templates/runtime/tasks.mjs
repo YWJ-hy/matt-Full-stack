@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util';
 import { encode, json, read, safePath } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { advance, deliveryReport, nextStep, taskSessions } from './task-flow.mjs';
-import { canonicalKey, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { checkCoverage, checkStep, pendingInput, readiness, taskPlan } from './task-coverage.mjs';
 import { checkpoint, deliveryDocument, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
 import { syncIssue } from './github-issues.mjs';
@@ -20,9 +20,11 @@ import { systemEnv } from './system-env.mjs';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
 const reviewFlags = ['dual', 'host', 'model', 'models'];
+const briefCommands = new Set(['context', 'handoff', 'list', 'dispatch', 'begin', 'complete', 'approve', 'claim', 'sent', 'receipt',
+  'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain']);
 const commands = {
   pending: [], checkpoint: ['apply'], resume: [], issue: ['repo', 'apply', 'close'],
-  list: [], check: [], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], history: [], migrate: [], approve: approvalFlags,
+  list: [], check: [], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], handoff: ['revision'], history: [], migrate: [], approve: approvalFlags,
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
@@ -166,6 +168,18 @@ function context(db, ref, options) {
     e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, worker: start?.worker ?? null,
     lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null,
     next: nextStep(current, { ...outcome, e2e, scopeIssue }) };
+}
+
+function handoff(task, revision) {
+  if (!task.claimId || !['claimed', 'sent', 'accepted', 'working'].includes(task.status)) throw new Error('需要当前有效的认领，先用 context 核对状态');
+  if (!task.roleConstraints) throw new Error('旧单缺少首次认领约束，沿用原交接约定');
+  const { packet, handoffRevision } = handoffInputs(task);
+  if (revision !== undefined && revision !== handoffRevision) throw new Error('交接修订已变化，请核对认领、约束和获批规格后重新交接');
+  if (task.status === 'working') dispatchScope(root, task.key, task.ux, false, undefined, task.tier);
+  if (['resolve-scope', 'wait-development', 'wait-contract'].includes(task.next.action)) throw new Error(task.next.hint);
+  const reference = { ...briefTask(task), handoffRevision };
+  if (revision === undefined) return reference;
+  return { ...packet, ...reference, readiness: task.readiness, returns: task.returns };
 }
 
 function recordOutcome(tasks, task, command, options) {
@@ -479,18 +493,33 @@ function withLock(name, operation) {
   }
 }
 
+function briefTask(task) {
+  const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
+    integrationIssue, acceptance, merge, next } = task;
+  return { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
+    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision };
+}
+
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
   const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close'].includes(name) ? 'boolean' : 'string', multiple: ['needs', 'integration', 'option', 'target-branch', 'agent', 'reviewer'].includes(name) }]);
-  const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
+  if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
+  const { positionals, values: { brief, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
+  const result = execute(command, positionals, values);
+  if (!brief) return encode(result).trimEnd();
+  return JSON.stringify(command === 'list' ? result.map(briefTask) : briefTask(result));
+}
+
+function execute(command, positionals, values) {
   if (command === 'check') {
     const report = checkCoverage(root, required(positionals[0], '需求 ID'));
     if (report.issues.length) process.exitCode = 1;
     return report;
   }
   if (command === 'context') return context(loadLedger(), positionals[0], values);
+  if (command === 'handoff') return handoff(context(loadLedger(), positionals[0], values), values.revision);
   if (command === 'history') return timeline(loadLedger(), required(positionals[0], '需求 ID，例如 ticket-claim'));
   if (command === 'pending') {
     if (positionals.length) throw new Error('pending 读取本地待办索引，不需要任务键');
@@ -536,5 +565,5 @@ function main() {
   });
 }
 
-try { console.log(encode(main()).trimEnd()); }
+try { console.log(main()); }
 catch (error) { console.error(error.message); process.exitCode = 1; }

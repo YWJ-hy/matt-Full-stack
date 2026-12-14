@@ -38,6 +38,39 @@ function fixture() {
   return { root, path, template, shared, cases, card, pack, call, denied, start };
 }
 
+test('精简回执保留版本、下一步和阻塞，完整历史与独立审查不变', () => {
+  const { path, pack, call, denied } = fixture();
+  const key = 'backend/排班/T01';
+  pack(join(path, 'task1-领取'));
+  const brief = (command, ...args) => call(command, key, '--brief', ...args);
+  const claim = brief('dispatch', ...dispatcher, ...approval, '--integration', 'frontend/其他');
+  assert.equal(claim.next.action, 'confirm-dispatch');
+  assert.equal(claim.version, 2);
+  assert.deepEqual(claim.integrationBlockedBy, ['frontend/其他']);
+  const sent = brief('sent', ...dispatcher, '--at', '2', '--claim-id', claim.claimId, '--evidence', 'message');
+  assert.equal(sent.status, 'sent');
+  const owner = ['--actor', 'api'];
+  brief('start', ...owner, '--at', String(sent.version), '--claim-id', claim.claimId);
+  const progress = ['progress', key, '--brief', ...owner, '--at', '4', '--evidence', 'tests'];
+  const receipt = call(...progress);
+  assert.equal(receipt.version, 5);
+  assert.match(denied(...progress), /版本/);
+  assert.match(denied('complete', key, '--brief', ...owner, '--at', '5', ...reviews.slice(0, 10), '--evidence', 'delivery'), /reviewer/);
+  const live = brief('context');
+  const full = call('context', key);
+  assert.deepEqual(live.next, full.next);
+  assert.ok(JSON.stringify(live).length < JSON.stringify(full).length / 2);
+  assert.deepEqual(call('list', '--brief'), brief('list'));
+  for (const result of [claim, sent, receipt, live, ...brief('list')]) {
+    for (const field of ['history', 'roleConstraints', 'session', 'reviewers', 'documents', 'lastReceipt']) assert.ok(!(field in result));
+  }
+  const [detail] = call('list', key);
+  assert.equal(detail.history.length, 5);
+  assert.equal(detail.history.at(-1).evidence, 'tests');
+  assert.ok(detail.history.every(event => !('brief' in event)));
+  assert.equal(brief('complete', ...owner, '--at', '5', ...reviews).next.action, 'wait-integration');
+});
+
 test('完整单按模板检查所有场景、角色与用例，分包批准只约束本包', () => {
   const { root, path, shared, cases, pack, call, denied } = fixture();
   const key = 'backend/排班/T01';
