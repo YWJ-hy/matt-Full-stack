@@ -117,6 +117,8 @@ node .matt/runtime/tasks.mjs history orders --stage review
 - 只有同一会话仍持有上轮完整 `environment` 时，才在相同命令上带 `--session <同一会话ID> --if-revision <environmentRevision>`。使用宿主的非敏感会话标识。每次重新解析并核对环境，匹配时返回 `reused: true` 并省略环境正文，不在磁盘另存缓存。任务、授权、证据、文档正文和实际代码仍按本轮核实。身份、角色、配置或版本变化后按新回执处理。无稳定会话 ID、换会话或丢失上下文时不带旧修订。
 - `list` 的筛选条件取交集。`--active` 指实现未交付且未取消，包含暂停项，不代表需求是否已验收。`--status` 可选 `approved`、`claimed`、`sent`、`accepted`、`working`、`held`、`delivered`、`canceled`。新单查重仍覆盖全部记录；依赖校验不受筛选影响。
 - `history` 按原顺序返回事件。`--since-version N` 只返回每个任务键版本大于 N 的事件，不是全局游标。多端进度不同应分键传 `--task` 和已读版本。`--stage implementation|test|review` 只筛显式标记的事件，不能据此断言某阶段未执行。
+- `intake --role matt --pending --session <ID>` 读取全量 `pending` 和 `pendingRevision`。只在仍持有本会话完整列表时追加 `--if-pending <pendingRevision>`；按 ID 合并 `pendingDelta.added`、`updated`、`removed` 后用全表查重。若返回 `pending` 则整表替换。运行器每次查本机索引与任务版本；仅在指定会话时为每个角色保留一份 ID 与摘要（`.matt/private/pending-<角色>.json`），不保存会话 ID 或正文。环境、会话、基线不匹配或文件不可用时返回全量。丢失上下文时去掉条件参数；单独 `pending` 始终只读全量。
+- `dispatch` 成功直接给出 `handoffRevision`，责任端用 `intake <键> --revision <handoffRevision>`，Orca 在 `doctor --quick --intake` 加 `--task <键> --revision <handoffRevision>`。无论环境是否复用，都校验当前交接，核对 `task.claimId` 和 `task.handoffRevision`，无需重复运行 `handoff`。独立 worker 和 reviewer 仍分别读取同版输入。
 - `handoff` 只读取交接所需状态与固定输入，不解析模型配置。实际接单、派审和 `complete` 仍要核实执行与审查计划。可在本端说明中附调查 SHA、符号和证据，作为定位线索；实现者和独立审查者仍须核对当前源码。
 
 ### 精简回执与同版交接
@@ -124,7 +126,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 在共同父目录用 `node .matt/runtime/tasks.mjs` 执行以下子命令。旧索引可继续使用，原命令默认输出不变。
 
 - `finalize <需求ID> --brief` 和 `resume <需求ID> --brief` 查看各端状态、未验证项、阻塞、联调结果和提醒，续做另列 `steps`。`progress.unpassedScenes` 只列未通过的映射场景。摘要标记 `brief: true`，需要完整场景、候选 SHA、审查或验收证据时去掉 `--brief`；摘要本身不是交付凭据。
-- `checkpoint <需求ID> --brief` 仍预览将写入的阶段正文。确认后加 `--apply`，运行时读回交付文档和本地索引，成功返回 `readBack: true`，不重复打印正文。写入轻量或普通卡时，私有进度索引另存 `cardRevision`。只有卡片与该需求已保存快照及跟踪标识一致，交接才复用自动写入前的摘要。手改业务、授权、联调说明或进度块仍需核对，不按标题忽略整节。
+- `checkpoint <需求ID> --brief` 同时预览各端汇总和将写入的阶段正文，无需另跑 `finalize`。确认后加 `--apply --if-revision <previewRevision>`，在锁内复核，变化则重新预览；成功读回交付文档和本地索引后返回 `readBack: true`，不重复打印正文。旧 `--apply` 仍兼容，但不比较前次预览。写入轻量或普通卡时，私有进度索引另存 `cardRevision`。只有卡片与该需求已保存快照及跟踪标识一致，交接才复用自动写入前的摘要。手改业务、授权、联调说明或进度块仍需核对，不按标题忽略整节。
 
 - `list --brief` 查重；`context <键> --brief` 看版本、负责人、阻塞与下一步。首次接单、恢复和派审配置用完整 `context`（Orca 加 `--host orca`）。`dispatch`、`begin`、`sent`、`progress`、`complete` 等写入可附 `--brief`，仅缩短回执，不跳过校验。审计仍用 `list <键>` 或 `history <需求ID>`。
 - 已认领、待派或执行中的实现单用 `handoff <键>` 取 `handoffRevision`。同角色接收方用 `handoff <键> --revision <交接修订>` 校验并取得首次认领的角色约束、批准依据和本端文档路径；已持有全文的会话复核可再加 `--brief`。只读计算，不另存规格副本。新认领或本端规格变化后旧引用失效，核对变化与批准范围后再交接。`version` 仍用于并发控制，交接修订不替代版本锁、代码或外部附件的修订。
@@ -150,6 +152,8 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |
 
 新完整功能单用 `shared.md` 的 `Coverage: v1` 启用结构检查。升级不改已有需求和定制模板。使用自定义模板的新单也须按父层 `.agents/skills/matt-full-stack/references/coverage.md` 填三张表；如要迁移旧单，先核对范围与版本，不直接修改在途记录。`node .matt/runtime/tasks.mjs check <需求ID>` 检查分配和用例，`context <任务键>` 查看当前摘要与未就绪能力，`finalize <需求ID>` 查看实际覆盖与未登记键。校验不替代业务确认或真实联调。
+
+`check <需求ID> --session <ID>` 首次返回完整映射。仍持有已核对结果时加 `--if-revision <coverageRevision>`，每次重做结构检查，仅同会话同版且无结构错误时返回 `brief: true`、场景计数及全部未就绪依赖 `blocked`。修订覆盖本端与公共规格正文、`api.md` 及显式 `API-File`，不含交付日志，其他附件另核。变化、缺依据或 `reuseIssue` 时展开完整结果，结构错误仍以非零状态退出。需要完整结果直接去掉条件参数。
 
 ## 项目映射与工作流开关
 

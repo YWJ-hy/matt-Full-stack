@@ -12,8 +12,8 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 ## 读取本单角色约束
 
 - 新任务运行 `node .matt/runtime/tasks.mjs intake --role <角色>`，接需求加 `--pending`。主控 `matt`、调查 `architect`、原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。兼任时另取对应角色。Orca 用 bot 的合并接单回执，不重复运行。
-- 已登记的实现或修复由责任端用 `intake <任务键>`，沿用首次认领约束。遵循 `environment.roleConstraints` 的修订与正文，`content: null` 表示无附加约束，旧单缺快照沿用原交接。权限冲突先澄清。worker / reviewer 按[同版交接](references/claims.md#同版交接)取固定输入。
-- 有稳定会话 ID 时加 `--session <ID>`。同会话仍持有完整环境时可再加 `--if-revision <environmentRevision>`；仅 `reused: true` 沿用上次 `environment`，否则换用新结果。每次读最新 `task`、`pending`；换会话或上下文丢失时不传旧修订。
+- 已登记的实现或修复用 `intake <任务键>`，有交接引用必加 `--revision <handoffRevision>`，核对本次 `claimId`。遵循 `environment.roleConstraints` 的首次认领修订与正文，`content: null` 表示无附加约束，旧单缺快照沿用原交接。权限冲突先澄清。worker / reviewer 按[同版交接](references/claims.md#同版交接)取固定输入。
+- 有稳定会话 ID 时加 `--session <ID>`。同会话仍持有完整环境时可再加 `--if-revision <environmentRevision>`；仅 `reused: true` 沿用上次 `environment`。每次读最新 `task`；[待办增量](references/issues.md)另用 `--if-pending`。换会话或上下文丢失时重新取全量，交接修订仍须校验。
 - 用户明确要求长期改约束时，编辑指定角色返回的 `path`，按需新建，保留其他条目，交回可提交改动即停。单次要求只写入任务卡或规格。
 
 ## 先确定交付物

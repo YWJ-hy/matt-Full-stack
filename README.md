@@ -89,4 +89,6 @@ Matt 默认按一项需求处理。不同业务结果值得分批交付时才列
 
 开发：Node 22.12+。`npm test` 验证安装与升级，成功用例自动清理自己新建的 `.work/` 目录，失败保留现场；设置 `MATT_KEEP_WORK=1` 可全部保留。`npm run test:selftest` 验证隔离链路和接错后端的失败路径；`npm run test:browser` 回归业务验收运行器。两项浏览器测试仍保留 `.work/` 证据，首次安装依赖与 Chromium 需要网络。
 
+`npm run benchmark` 在临时双仓对照拆分与合并命令，覆盖轻量、普通、跨端完整、故障修复和历史续做。不启动实际 Agent；[基准口径与旧版对照](VALIDATION.md#工作流基准)说明如何附加宿主 Token 记录。
+
 初始化只在消费父目录注册 `matt-full-stack`。父会话可调用宿主提供的其他 mattpocock skill，例如 `research`、`prototype`、`pr`。插件入口不可用时，只有[随包收录的 8 个 skill](src/matt-skills.mjs) 可从 `vendor/mattpocock/` 读取；其他需宿主提供。[随包参考的上游修订](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823)

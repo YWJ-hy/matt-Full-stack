@@ -8,7 +8,7 @@ import { digest, encode, json, read, safePath } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { advance, deliveryReport, implementationSession, nextStep, taskSessions } from './task-flow.mjs';
 import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
-import { checkCoverage, checkStep, pendingInput, readiness, taskPlan } from './task-coverage.mjs';
+import { checkCoverage, checkStep, coverageReceipt, pendingInput, readiness, specificationSnapshot, taskPlan } from './task-coverage.mjs';
 import { briefReport, checkpoint, deliveryDocument, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
 import { syncIssue } from './github-issues.mjs';
 import { issueSettings, parseWorkflow, savedProvider, workflowPath, workflowPlan } from './workflow.mjs';
@@ -26,10 +26,10 @@ const reportCommands = new Set(['finalize', 'checkpoint', 'resume']);
 const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 'dispatch', 'begin', 'complete', 'approve', 'claim', 'sent', 'receipt',
   'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain']);
 const commands = {
-  intake: ['role', 'session', 'if-revision', 'pending', 'target-branch', ...reviewFlags],
-  pending: [], checkpoint: ['apply'], resume: [], issue: ['repo', 'apply', 'close'],
+  intake: ['role', 'session', 'if-revision', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
+  pending: [], checkpoint: ['apply', 'if-revision'], resume: [], issue: ['repo', 'apply', 'close'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
-  check: [], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
+  check: ['session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
@@ -183,11 +183,15 @@ function taskState(db, ref, options, workflow, layout) {
   const key = taskKey(db.tasks, ref);
   const task = findTask(db.tasks, key);
   if (!task) throw new Error(`任务未登记：${key}，请用 list 核对已有派单`);
-  const { history, designDecisions, verification, ...current } = inspect(db.tasks, detailedTask(db, task));
-  const outcome = task.status === 'delivered' ? summary(db.tasks, task, targetReader(options['target-branch'])) : {};
+  return currentState(db.tasks, detailedTask(db, task), options, workflow, layout);
+}
+
+function currentState(tasks, task, options, workflow, layout) {
+  const { history, designDecisions, verification, ...current } = inspect(tasks, task);
+  const outcome = task.status === 'delivered' ? summary(tasks, task, targetReader(options['target-branch'])) : {};
   const { e2e } = workflow ?? parseWorkflow(read(root, workflowPath));
   const scopeIssue = checkScope(task);
-  const state = { ...current, ...outcome, documents: taskDocuments(root, key, layout),
+  const state = { ...current, ...outcome, documents: taskDocuments(root, task.key, layout),
     next: nextStep(current, { ...outcome, e2e, scopeIssue }) };
   return { state, history, e2e };
 }
@@ -209,6 +213,8 @@ function intake(ref, options) {
   const role = required(options.role ?? ref?.split('/')[0], '--role 角色');
   if (host !== undefined && host !== 'orca') throw new Error('--host 仅支持 orca');
   if (ref !== undefined && !ref.startsWith(`${role}/`)) throw new Error('接单角色必须与任务责任端一致');
+  if (!ref && options.revision !== undefined) throw new Error('交接修订需要已有任务键');
+  if (options['if-pending'] !== undefined && (!session || !options.pending)) throw new Error('--if-pending 需要 --pending 和 --session');
   if (!ref && (options.dual || options.model !== undefined || options['target-branch'])) throw new Error('派审和目标分支选项需要已有任务键');
   if (previous !== undefined || session !== undefined) required(session, '--session 当前会话标识');
   if (previous !== undefined && !/^[a-f0-9]{64}$/.test(previous)) throw new Error('--if-revision 需要上次的 environmentRevision');
@@ -222,6 +228,7 @@ function intake(ref, options) {
   let task;
   if (ref !== undefined) {
     const { state, history } = taskState(db, ref, options, workflow, layout);
+    if (options.revision !== undefined) state.handoffRevision = handoff(state, options.revision).handoffRevision;
     const { roleConstraints: pinned, documents, ...live } = state;
     const claimed = history.some(event => event.command === 'claim');
     environment.roleConstraints = claimed ? pinned ?? null : roleConstraints(root, role, layout);
@@ -235,8 +242,12 @@ function intake(ref, options) {
   }
   const environmentRevision = digest(JSON.stringify([manifest.version, workspace, workflow, role, host, session, task?.key, environment]));
   const reused = previous === environmentRevision;
-  return { role, environmentRevision, reused, environment: reused ? undefined : environment, task,
-    pending: options.pending ? pendingRequirements(root, db.tasks) : undefined };
+  const result = { role, environmentRevision, reused, environment: reused ? undefined : environment, task };
+  if (options.pending) {
+    if (session) Object.assign(result, pendingRequirements(root, db.tasks, { role, environmentRevision, previous: options['if-pending'] }));
+    else result.pending = pendingRequirements(root, db.tasks);
+  }
+  return result;
 }
 
 function handoff(task, revision) {
@@ -513,7 +524,18 @@ function requirementAction(command, ref, values) {
   }
   const db = loadLedger();
   const report = requirementReport(db, id, records, document);
-  if (command === 'checkpoint') return checkpoint(root, report, document, records, !!values.apply);
+  if (command === 'checkpoint') {
+    const expected = values['if-revision'];
+    if (expected !== undefined && !values.apply) throw new Error('确认预览修订需要 --apply');
+    const keys = [...report.tasks.map(task => task.key), ...(report.coverage?.unregistered ?? []), `frontend/${id}`, `backend/${id}`];
+    const snapshotIssues = new Set();
+    const snapshot = specificationSnapshot(root, id, keys, snapshotIssues);
+    if (snapshotIssues.size) report.progress.snapshotIssues = [...snapshotIssues];
+    const previewRevision = digest(JSON.stringify([report, document, records.find(item => item.id === id), read(root, workflowPath), snapshot]));
+    if (expected !== undefined && expected !== previewRevision) throw new Error('阶段预览已变化，请重新预览并确认');
+    const result = checkpoint(root, report, document, records, !!values.apply);
+    return values.apply ? result : { ...report, ...result, previewRevision };
+  }
   if (command === 'issue') {
     const record = records.find(item => item.id === id);
     if (!record || !checkpoint(root, report, document, records, false).current) throw new Error('请先核对并保存当前阶段 checkpoint --apply');
@@ -588,9 +610,10 @@ function main() {
 function execute(command, positionals, values) {
   if (command === 'intake') return intake(positionals[0], values);
   if (command === 'check') {
+    if (values.session !== undefined || values['if-revision'] !== undefined) required(values.session, '--session 当前会话标识');
     const report = checkCoverage(root, required(positionals[0], '需求 ID'));
     if (report.issues.length) process.exitCode = 1;
-    return report;
+    return values.session ? coverageReceipt(root, report, values.session, values['if-revision']) : report;
   }
   if (command === 'context') return context(loadLedger(), positionals[0], values);
   if (command === 'handoff') return handoff(taskState(loadLedger(), positionals[0], values).state, values.revision);
@@ -601,7 +624,8 @@ function execute(command, positionals, values) {
   }
   if (reportCommands.has(command) || command === 'issue') {
     const action = () => requirementAction(command, positionals[0], values);
-    return values.apply ? withLock('requirements', action) : action();
+    if (!values.apply) return action();
+    return withLock('requirements', () => command === 'checkpoint' ? withLock('tasks', action) : action());
   }
   if (command === 'list' || command === 'summary') {
     const db = loadLedger();
@@ -628,11 +652,19 @@ function execute(command, positionals, values) {
     const key = command === 'migrate' ? null : taskKey(ledger.tasks, positionals[0]);
     const db = migrateLedger(ledger);
     if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };
-    const changed = updateTask(db, key, tasks => advance(command, values, tasks.find(task => task.key === key),
-      (action, options) => transition(tasks, action, key, options, receipt)));
+    let handoffRevision;
+    const changed = updateTask(db, key, tasks => {
+      const result = advance(command, values, tasks.find(task => task.key === key),
+        (action, options) => transition(tasks, action, key, options, receipt));
+      if (command === 'dispatch') {
+        const { state } = currentState(tasks, result, values);
+        if (state.roleConstraints) handoffRevision = handoff(state).handoffRevision;
+      }
+      return result;
+    });
     if (['dispatch', 'begin', 'complete'].includes(command)) {
       const { history, designDecisions, ...current } = inspect(db.tasks, changed);
-      return { ...current, next: nextStep(current, { integrationIssue: integrationIssue(root, changed) }) };
+      return { ...current, handoffRevision, next: nextStep(current, { integrationIssue: integrationIssue(root, changed) }) };
     }
     return inspect(db.tasks, changed);
   });

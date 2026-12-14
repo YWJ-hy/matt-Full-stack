@@ -9,7 +9,7 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 ## 先检查安装
 
-日常接单从自己的 bot home 执行 `node "<installer>" doctor --quick --intake --workspace "<workspaceRoot>" --json`，路径取自 `project.json`。新需求加 `--pending`，前后端接手或恢复本端实现加 `--task <键>`。有稳定会话标识时加 `--session <ID>`；仅同会话持有上次完整环境时加 `--if-revision <environmentRevision>`。仅 `reused: true` 复用环境，身份、责任仓和任务仍看本轮。无需重复执行父层接单命令。
+日常接单从自己的 bot home 执行 `node "<installer>" doctor --quick --intake --workspace "<workspaceRoot>" --json`，路径取自 `project.json`。新需求加 `--pending`，前后端接手或恢复本端实现加 `--task <键>`，收到交接引用必加 `--revision <handoffRevision>`。有稳定会话标识时加 `--session <ID>`；同会话持有完整环境或待办时分别按父层规则用 `--if-revision` 或 `--if-pending`。仅 `reused: true` 复用环境，身份、责任仓和任务仍看本轮。无需重复执行父层接单命令。
 
 安装、升级、配置变化、检查失败或团队就绪要求运行完整 `doctor --workspace "<workspaceRoot>" --json`，不带快速接单参数。缺本 bot 登记时按安装流程办理。冲突或映射错误交回具体缺项。派单仍须核对目标可用和真实回执。
 

@@ -38,6 +38,34 @@ function fixture() {
   return { root, path, template, shared, cases, card, pack, call, denied, start };
 }
 
+test('派单直接交回同版引用，接单复核引用且失败不留下半条派单', () => {
+  const { root, path, pack, call, denied } = fixture();
+  const key = 'backend/排班';
+  pack(path);
+  const dispatch = ['dispatch', key, ...dispatcher, ...approval, '--brief'];
+  put(root, '.matt/workflow.json', { e2e: { enabled: 'invalid' } });
+  assert.match(denied(...dispatch), /e2e.enabled/);
+  assert.deepEqual(call('list'), []);
+  put(root, '.matt/workflow.json', { e2e: { enabled: false } });
+  const claim = call(...dispatch);
+  assert.equal(claim.handoffRevision, call('handoff', key).handoffRevision);
+  const revision = ['--revision', claim.handoffRevision];
+  assert.match(denied('intake', '--role', 'backend', ...revision), /任务键/);
+  const args = ['intake', key, '--session', 'api', ...revision];
+  const first = call(...args);
+  assert.equal(first.task.handoffRevision, claim.handoffRevision);
+  assert.equal(first.task.basis, 'approved batch');
+  assert.equal(first.task.claimId, claim.claimId);
+  assert.deepEqual(first.environment.roleConstraints, call('handoff', key, ...revision).roleConstraints);
+  const again = [...args, '--if-revision', first.environmentRevision];
+  call('sent', key, ...dispatcher, '--at', '2', '--claim-id', claim.claimId, '--evidence', 'sent');
+  assert.equal(call(...again).task.version, 3);
+  put(path, 'backend.md', 'S1 变更行为');
+  assert.match(denied(...again), /交接修订/);
+  call('hold', key, '--at', '3', '--evidence', 'rework');
+  assert.match(denied(...args), /有效的认领/);
+});
+
 test('合并接单只复用同会话同角色同修订的环境，待办和任务保持实时', () => {
   const { root, call, denied } = fixture();
   const rolePath = 'api/rules/roles/backend.md';
@@ -90,6 +118,41 @@ test('合并接单只复用同会话同角色同修订的环境，待办和任�
   put(root, '.matt/workflow.json', { e2e: { enabled: 'bad' } });
   assert.match(denied(...resume), /e2e.enabled/);
   assert.match(denied('handoff', key), /e2e.enabled/);
+});
+
+test('待办增量保留连续版本变化、增删和阻塞；换会话、旧修订或基线损坏返回全量', () => {
+  const { path, root, call, denied } = fixture();
+  const args = ['intake', '--role', 'matt', '--pending', '--session', 'chat-A'];
+  const read = previous => call(...args, '--if-pending', previous.pendingRevision);
+  const add = id => {
+    put(join(path, '..', id), 'task.md', 'UX: none 原交互\n');
+    call('dispatch', `backend/${id}`, ...dispatcher, '--tier', 'fast', '--return-to', 'chat', '--basis', 'ok');
+  };
+  add('old');
+  add('active');
+  const first = call(...args);
+  assert.match(first.pendingRevision, /^[a-f0-9]{64}$/);
+  assert.deepEqual(first.pending, call('pending'));
+  assert.deepEqual(read(first).pendingDelta, { added: [], updated: [], removed: [] });
+  call('follow', 'backend/active', '--return-to', 'other');
+  add('new');
+  call('cancel', 'backend/old', '--at', '2', '--evidence', 'never sent');
+  call('checkpoint', 'old', '--apply');
+  const next = read(first);
+  assert.equal(next.pending, undefined);
+  assert.deepEqual(next.pendingDelta.removed, ['old']);
+  assert.deepEqual(next.pendingDelta.updated.map(item => item.id), ['active']);
+  assert.deepEqual(next.pendingDelta.added.map(item => item.id), ['new']);
+  const full = call('pending');
+  assert.deepEqual(read(first).pending, full);
+  assert.deepEqual(call(...args.slice(0, -1), 'chat-B', '--if-pending', next.pendingRevision).pending, full);
+  const current = call(...args);
+  put(root, '.matt/private/pending-matt.json', '{}');
+  assert.deepEqual(read(current).pending, full);
+  put(join(path, '..', 'new'), 'task.md', 'Pending: P1 | 上游 | 联调 | 真实版本 | 复验\n');
+  call('checkpoint', 'new', '--apply');
+  assert.deepEqual(read(current).pendingDelta.updated[0].waitingFor, ['上游']);
+  assert.match(denied('intake', '--role', 'matt', '--if-pending', first.pendingRevision), /pending/);
 });
 
 test('只读筛选任务和历史，按本键版本取增量，不隐藏跨范围依赖', () => {
@@ -221,6 +284,35 @@ test('阶段摘要保留阻塞、用例缺口、复验步骤与保存结果，�
   assert.match(denied('checkpoint', '排班', '--apply', '--brief'), /标记/);
 });
 
+test('存档预览合并同版汇总，预览后任务或文档变化须重新确认', () => {
+  const { path, pack, call, denied } = fixture();
+  pack(path);
+  const key = 'backend/排班';
+  call('dispatch', key, ...dispatcher, ...approval);
+  const preview = () => call('checkpoint', '排班', '--brief');
+  const apply = revision => ['checkpoint', '排班', '--apply', '--brief', '--if-revision', revision];
+  const first = preview();
+  const report = call('finalize', '排班', '--brief');
+  assert.deepEqual(first.tasks, report.tasks);
+  assert.deepEqual(first.progress, report.progress);
+  assert.match(first.previewRevision, /^[a-f0-9]{64}$/);
+  assert.equal(first.previewRevision, preview().previewRevision);
+  call('follow', key, '--return-to', 'other');
+  assert.match(denied(...apply(first.previewRevision)), /预览/);
+  assert.equal(existsSync(join(path, 'delivery.md')), false);
+  const second = preview();
+  put(path, 'backend.md', 'S1 更新实现约束');
+  assert.match(denied(...apply(second.previewRevision)), /预览/);
+  const edited = preview();
+  put(path, 'delivery.md', '额外的交付证据');
+  assert.match(denied(...apply(edited.previewRevision)), /预览/);
+  assert.equal(get(path, 'delivery.md'), '额外的交付证据');
+  const latest = preview();
+  assert.equal(call(...apply(latest.previewRevision)).readBack, true);
+  assert.ok(get(path, 'delivery.md').includes(latest.content));
+  assert.match(denied('checkpoint', '排班', '--if-revision', latest.previewRevision), /apply/);
+});
+
 test('完整单按模板检查所有场景、角色与用例，分包批准只约束本包', () => {
   const { root, path, shared, cases, pack, call, denied } = fixture();
   const key = 'backend/排班/T01';
@@ -256,6 +348,58 @@ test('完整单按模板检查所有场景、角色与用例，分包批准只�
   assert.match(denied('claim', key, ...dispatcher, '--at', '1'), /变化/);
   put(path, 'shared.md', shared.replace('Coverage: v1', ''));
   assert.match(denied('claim', key, ...dispatcher, '--at', '1'), /Coverage/);
+});
+
+test('同会话覆盖复核仍列出每个未就绪依赖，正文、引用或结构变化返回完整结果', () => {
+  const { path, shared, card, pack, call, denied } = fixture();
+  pack(path, card + '\nDependency: backend development roster contract\n');
+  put(path, 'architecture.md', '| 能力 ID | 提供方 | 状态 | 版本与证据 |\n|---|---|---|---|\n| roster | 目录 | missing | 待补 |');
+  put(path, 'api.md', 'API-Revision: 1\nAPI-File: design/orders.yaml\n');
+  put(path, 'design/orders.yaml', 'v1');
+  const check = ['check', '排班', '--session', 'first'];
+  const first = call(...check);
+  assert.deepEqual(first.packages, call('check', '排班').packages);
+  assert.match(first.coverageRevision, /^[a-f0-9]{64}$/);
+  const reuse = ['--if-revision', first.coverageRevision];
+  const summary = call(...check, ...reuse);
+  assert.equal(summary.brief, true);
+  assert.equal(summary.totalScenes, 1);
+  assert.equal(summary.assignedScenes, 1);
+  assert.equal(summary.packages, undefined);
+  assert.deepEqual(summary.blocked.map(input => [input.key, input.phase, input.status]),
+    [['backend/排班', 'development', 'missing'], ['backend/排班', 'integration', 'missing']]);
+  assert.deepEqual(call('check', '排班', '--session', 'other', ...reuse).packages, first.packages);
+  assert.match(denied('check', '排班', ...reuse), /session/);
+  for (const name of ['shared.md', 'backend.md', 'task.md', 'architecture.md', 'acceptance.md', 'api.md', 'design/orders.yaml']) {
+    const original = get(path, name);
+    put(path, name, original + '\n变更规则');
+    assert.equal(call(...check, ...reuse).packages.length, 1, name);
+    put(path, name, original);
+  }
+  put(path, 'shared.md', shared.replace('进入我的排班 |', '进入我的排班 |\n| S2 | 主管 | 分配 | 已分配 |'));
+  const failed = JSON.parse(denied(...check, ...reuse));
+  assert.deepEqual(failed.uncovered, ['S2']);
+  assert.equal(failed.packages.length, 1);
+  assert.ok(failed.issues.length);
+});
+
+test('契约附件待补时不复用覆盖结论，仍可存档阻塞；补齐后旧预览失效', () => {
+  const { path, pack, call, denied } = fixture();
+  pack(path);
+  put(path, 'api.md', 'API-Revision: 1\nAPI-File: design/missing.yaml\n');
+  put(path, 'delivery.md', 'Pending: P1 | - | 补附件 | 提供契约 | 核对契约\n');
+  const report = call('check', '排班', '--session', 'matt');
+  assert.match(report.reuseIssue, /missing.yaml/);
+  assert.equal(report.coverageRevision, undefined);
+  const preview = () => call('checkpoint', '排班', '--brief');
+  const apply = revision => ['checkpoint', '排班', '--apply', '--brief', '--if-revision', revision];
+  const draft = preview();
+  assert.equal(draft.progress.phase, '待解阻');
+  assert.match(draft.progress.snapshotIssues[0], /missing.yaml/);
+  assert.equal(call(...apply(draft.previewRevision)).readBack, true);
+  const saved = preview();
+  put(path, 'design/missing.yaml', 'v1');
+  assert.match(denied(...apply(saved.previewRevision)), /预览/);
 });
 
 test('外部能力区分开发、联调与验收，证据变化使通过记录失效', () => {

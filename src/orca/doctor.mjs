@@ -7,11 +7,13 @@ import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { digest, json, read } from './files.mjs';
 import { botRoot, buildPlan, checkBotHome, configuration, loadState, projectRepos, report, samePath, workspaceSettings } from './plan.mjs';
 
-function readIntake(root, role, { task, session, ifRevision, pending }) {
+function readIntake(root, role, { task, session, ifRevision, pending, ifPending, revision }) {
   const args = [join(root, '.matt/runtime/tasks.mjs'), 'intake', '--role', role, '--host', 'orca'];
   if (session !== undefined) args.push(`--session=${session}`);
   if (ifRevision !== undefined) args.push(`--if-revision=${ifRevision}`);
+  if (revision !== undefined) args.push(`--revision=${revision}`);
   if (pending) args.push('--pending');
+  if (ifPending !== undefined) args.push(`--if-pending=${ifPending}`);
   if (task !== undefined) args.push('--', task);
   try {
     const output = execFileSync(process.execPath, args, { cwd: root, encoding: 'utf8', env: systemEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -25,16 +25,38 @@ export function saveRequirements(root, records) {
 
 const versions = tasks => tasks.map(task => [task.key, task.version]);
 
-export function pendingRequirements(root, tasks) {
+export function pendingRequirements(root, tasks, reuse) {
   const records = new Map(requirements(root).map(item => [item.id, item]));
   const grouped = Map.groupBy(tasks, task => task.key.split('/')[1]);
   const ids = unique([...records.keys(), ...grouped.keys()]);
-  return ids.flatMap(id => {
+  const entries = [];
+  const pending = ids.flatMap(id => {
     const item = records.get(id);
-    const changed = !item || JSON.stringify(item.versions) !== JSON.stringify(versions(grouped.get(id) ?? []));
+    const current = versions(grouped.get(id) ?? []);
+    const changed = !item || JSON.stringify(item.versions) !== JSON.stringify(current);
     if (!changed && ['已验收', '已取消'].includes(item.phase)) return [];
+    if (reuse) entries.push([id, digest(JSON.stringify([item, current]))]);
     return [{ id, lastCheckpoint: item?.phase ?? null, changed, waitingFor: item?.waitingFor, capabilities: item?.capabilities }];
   });
+  if (!reuse) return pending;
+  const { role, environmentRevision, previous } = reuse;
+  const file = `.matt/private/pending-${role}.json`;
+  const revision = rows => digest(JSON.stringify([environmentRevision, rows]));
+  const pendingRevision = revision(entries);
+  let prior;
+  try {
+    const text = read(root, file);
+    if (previous && text) {
+      try { prior = JSON.parse(text); } catch { prior = null; }
+    }
+    write(root, file, JSON.stringify(entries), text, 0o600);
+  } catch { return { pending }; }
+  if (!Array.isArray(prior) || revision(prior) !== previous) return { pending, pendingRevision };
+  const before = new Map(prior), after = new Map(entries);
+  const added = pending.filter(item => !before.has(item.id));
+  const updated = pending.filter(item => before.has(item.id) && before.get(item.id) !== after.get(item.id));
+  const removed = [...before.keys()].filter(id => !after.has(id));
+  return { pendingRevision, pendingDelta: { added, updated, removed } };
 }
 
 export function deliveryDocument(root, id) {
@@ -147,7 +169,7 @@ export function progressReport(report, document, records) {
 }
 
 export function briefReport(report) {
-  const { requirement, document, steps, applied, changed, current, content, coverage } = report;
+  const { requirement, document, steps, applied, changed, current, content, coverage, previewRevision } = report;
   const { scenes, ...progress } = report.progress;
   const unpassedScenes = scenes.filter(item => !item.passed).map(item => item.scene);
   if (unpassedScenes.length) progress.unpassedScenes = unpassedScenes;
@@ -165,7 +187,7 @@ export function briefReport(report) {
   });
   return { brief: true, requirement, document, progress, tasks, steps,
     coverageIssues: coverage?.issues.length ? coverage.issues : undefined,
-    applied, changed, current, readBack: applied || undefined, content: applied ? undefined : content };
+    applied, changed, current, previewRevision, readBack: applied || undefined, content: applied ? undefined : content };
 }
 
 function markdown(report) {

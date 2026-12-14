@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { relative } from 'node:path';
 import { canonicalKey, packageId, specLocation, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { findTask } from './task-store.mjs';
 import { digest, read } from './workspace-files.mjs';
@@ -149,12 +150,51 @@ function contractVersion(root, key) {
     throw new Error('api.md 需要契约正文和唯一的 API-Revision: <修订>');
   }
   const { dir } = specLocation(root, key.split('/')[1]);
-  const files = (api.match(/^API-File:.*$/gm) ?? []).map(line => {
-    const name = line.slice('API-File:'.length).trim();
-    if (!name.startsWith('design/') || /[\\:]/.test(name)) throw new Error('API-File 必须指向需求根 design/ 下的本地契约文件');
-    return [name, digest(document(dir, name))];
-  });
+  const files = contractFiles(dir, api);
   return { revision, digest: digest(JSON.stringify([digest(api), files])) };
+}
+
+function contractFiles(dir, api, snapshotIssues) {
+  return (api.match(/^API-File:.*$/gm) ?? []).map(line => {
+    const name = line.slice('API-File:'.length).trim();
+    try {
+      if (!name.startsWith('design/') || /[\\:]/.test(name)) throw new Error('API-File 必须指向需求根 design/ 下的本地契约文件');
+      return [name, digest(document(dir, name))];
+    } catch (error) {
+      if (!snapshotIssues) throw error;
+      snapshotIssues.add(error.message);
+      return [name, null];
+    }
+  });
+}
+
+export function specificationSnapshot(root, id, keys, snapshotIssues) {
+  const { dir, specs } = specLocation(root, id);
+  const files = new Map();
+  for (const key of new Set(keys)) {
+    for (const [name, path] of Object.entries(taskDocuments(root, key)?.files ?? {})) {
+      if (name === 'delivery' || files.has(path)) continue;
+      const text = read(specs, relative(specs, path));
+      if (text === null) throw new Error(`规格已变化：${path}`);
+      files.set(path, [digest(text), name === 'api' ? contractFiles(dir, text, snapshotIssues) : undefined]);
+    }
+  }
+  return digest(JSON.stringify([...files]));
+}
+
+export function coverageReceipt(root, report, session, previous) {
+  if (report.issues.length) return report;
+  let snapshot;
+  try { snapshot = specificationSnapshot(root, report.requirement, report.packages.flatMap(plan => plan.keys)); }
+  catch (error) { return { ...report, reuseIssue: error.message }; }
+  const coverageRevision = digest(JSON.stringify([session, report, snapshot]));
+  if (previous !== coverageRevision) return { ...report, coverageRevision };
+  const assignedScenes = new Set(report.packages.flatMap(plan => plan.mapping.map(item => item.scene))).size;
+  const blocked = report.packages.flatMap(plan => plan.inputs.filter(input => !input.ready).map(input => ({
+    key: plan.keys.find(key => key.startsWith(`${input.role}/`)), ...input,
+  })));
+  return { brief: true, requirement: report.requirement, coverageRevision, totalScenes: assignedScenes + report.uncovered.length,
+    assignedScenes, uncovered: report.uncovered, issues: report.issues, blocked };
 }
 
 export function readiness(root, tasks, task) {

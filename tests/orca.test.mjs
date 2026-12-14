@@ -629,6 +629,13 @@ test('Orca 合并接单绑定当前 bot，命中环境修订也重新验证身�
   assert.equal(quick(again).reused, true);
   assert.deepEqual(team.calls, [['bot', 'list'], ['repo', 'list']]);
   assert.throws(() => quick({ task: 'backend/orders' }), /责任端/);
+  const task = 'frontend/orders';
+  const claim = JSON.parse(run(team.root, process.execPath, ['.matt/runtime/tasks.mjs', 'dispatch', task,
+    '--tier', 'fast', '--actor', 'matt', '--return-to', 'origin', '--basis', 'approved']));
+  assert.equal(quick({ task, revision: claim.handoffRevision }).task.claimId, claim.claimId);
+  assert.throws(() => quick({ task, revision: 'wrong' }), /交接修订/);
+  const { pendingRevision } = quick({ pending: true });
+  assert.deepEqual(quick({ pending: true, ifPending: pendingRevision }).pendingDelta.added, []);
   team.bots.find(bot => bot.id === 'bot-frontend').paused = true;
   assert.throws(() => quick(again), /暂停/);
 });
