@@ -10,10 +10,14 @@
 
 说明本任务可独立演示的业务路径和明确排除的相邻行为。为实际接单的端各填一行。前端入口为同包 `frontend.md`，后端入口为同包 `backend.md`。使用相对链接指向已写好的说明。
 
+接单端填 frontend 或 backend，每端一行，场景 ID 用空格分隔。双端默认交接契约；确无接口协作时独立写 `Contract: none <理由>`。
+
 | 接单端 | 场景 ID | 本端实施说明 |
 |---|---|---|
 
 ## 任务输入、依赖与验收
+
+外部能力引用需求根 architecture.md，按端独立写 `Dependency: <接单端> <development|integration|acceptance> <能力ID>`。只有契约即可开工时在 development 行末追加 contract。无外部依赖不填。
 
 列出本任务依赖的上游任务、具体产物、版本和适用阶段。引用同包的 [验收用例](acceptance.md)。批准后 Backend 交接口初版时引用 api.md。交付时在同包的 delivery.md 记录实际版本及验证结果。
 

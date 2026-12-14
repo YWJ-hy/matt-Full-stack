@@ -4,6 +4,7 @@
 
 | 我想查或修改什么 | 从哪里开始 |
 |---|---|
+| 待办、阶段交付、原需求续做、独立 GitHub 工单仓 | [需求进度与可选 GitHub Issues](#需求进度与可选-github-issues) · `.matt/workflow.json` 的 `issueTracker` |
 | 开关团队 GitHub 改库登记、设置登记仓库 | [Orca 团队与数据库](#orca-团队与数据库) · 业务后端仓根目录 `.github/db-changes.json` |
 | 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
 | 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
@@ -25,6 +26,46 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 ```
 
 **Git 归属。** 团队把 `.matt-docs.json` 和共享 Markdown 提交到各文件实际所在的仓。父目录本身也有 Git 时，可一起管理父层的项目配置、工作流文件和业务用例。只有两个子仓有 Git 时，克隆子仓只能取得仓内文件，父目录的配置需要另行分发或初始化。`.matt/private/` 和 `.matt/reports/` 由父层 `.gitignore` 忽略，留在本机。
+
+## 需求进度与可选 GitHub Issues
+
+**不用 GitHub 也能续做。** 在消费父目录运行 `node .matt/runtime/tasks.mjs pending` 查看本机待办索引，`resume <需求ID>` 只读汇总原交付、剩余事项和下一步。`finalize <需求ID>` 输出 `progress`，不改记录。`checkpoint <需求ID>` 预览，另加 `--apply` 保存根 `delivery.md` 或轻量/普通卡内的阶段报告与历史。业务说明、实际联调证据和 `Pending:`、`Provides:` 在受管块外维护。`progress.reminders` 依赖已有检查点；它只是候选，不自动派单或验收。
+
+`.matt/private/requirements.json` 存本地索引、随机标识和可选工单绑定。与 `tasks.json`、`task-history/` 一起私下备份恢复，不能提交。新聊天可用同一本机记录，不要把私有历史贴入共享规格。换机先恢复并核对账本，缺记录时以原文档查证，不重新创建或凭工单恢复写入权。`requirements.lock` 是阶段写入锁，确认进程已退出才处理残留锁。
+
+**可选镜像仅支持 GitHub.com 私有仓库。** 不涉及业务仓 remote、原始工单源、GitHub 改库登记或 Orca 的代码仓映射。确认有权对外发送元数据后，在工具包根目录运行（通用宿主省略 `--host orca`；首次安装可把参数加到原 `init` 命令）：
+
+```powershell
+node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-issues OWNER/REPO
+node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-issues OWNER/REPO --apply
+```
+
+省略开关保留原值，无配置表示关闭；用 `--github-issues off` 预览并加 `--apply` 停用，不删除历史或远端单。配置保存在父目录 `.matt/workflow.json`，不要将个人仓名随项目分发。`run.mjs plan` 和 Orca 完整 `doctor` 仅检查本地配置，不代表 GitHub 已登录。启用示例：
+
+```json
+{
+  "issueTracker": {
+    "enabled": true,
+    "provider": "github",
+    "repository": "owner/repo",
+    "syncMode": "metadata-only",
+    "checkDependenciesOnDelivery": true,
+    "autoClose": false
+  }
+}
+```
+
+`checkDependenciesOnDelivery: false` 跳过远端下游查询，保留本地提醒。只支持 `metadata-only` 和 `autoClose: false`。不在配置中保存令牌。使用已登录 `github.com` 的 `gh`（支持 `api --paginate --slurp`，有目标仓读取权限，写入还需 Issues 写权限）。只有 `issue` 子命令联网；首次按随机标识查询所有状态的工单，之后核对仓库、作者、编号和受管正文。由同一 GitHub 账号维护，人工说明放评论。
+
+```powershell
+node .matt/runtime/tasks.mjs checkpoint orders                 # 在消费父目录先预览
+node .matt/runtime/tasks.mjs checkpoint orders --apply         # 仅保存本地
+node .matt/runtime/tasks.mjs issue orders                      # 联网只读，核对 payload 和依赖
+node .matt/runtime/tasks.mjs issue orders --repo OWNER/REPO --apply
+node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已绑定的原需求
+```
+
+只发随机标识、固定阶段、数量及获准的同仓依赖关系，不发需求名称、场景文本、路径或证据。不要外发命令的完整返回值。关单需单独授权和当前验收通过；先 `issue orders --close` 预览，再加 `--repo OWNER/REPO --apply`。联网失败、状态不明先读回远端，不影响本地进度。操作细则见消费父目录 `.agents/skills/matt-full-stack/references/issues.md`。
 
 ## 共享文档与角色约束
 
@@ -71,10 +112,13 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 | 文件 | 记录什么 |
 |---|---|
 | 需求根的 `shared.md`、`tasks.md` | `shared.md` 记录共用规则、场景和批准范围；多任务或分阶段时，`tasks.md` 列包入口、依赖和获批批次。 |
+| 需求根的 `architecture.md`（按需） | 模块职责、协作、外部能力的版本和证据。`task.md` 按端和阶段引用；不是运行日志。 |
 | 需求根的 `data-model.md`、`design/`（按需） | 架构师在 `shared.md` 登记数据影响和采用的版本。提供的 ER 图可从 `design/` 直接引用，需要补建实体关系时写 `data-model.md`，供 Backend 实现及 Quality 设计用例。 |
 | 包内 `task.md`、`frontend.md`、`backend.md` | 轻量卡记录原行为、目标和验收预期。普通单用 `standard.md` 模板写一张 `task.md`，含分端职责、业务用例、UX 判定和交付记录。完整单从 `task.md` 链接到每个接单端的实施说明。 |
 | 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护变化的接口契约。完整单由 Quality 在评审前维护 `acceptance.md`，交付时在 `delivery.md` 记录版本、结果和证据位置。普通单可按需另用 `delivery.md`。 |
 | `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |
+
+新完整功能单用 `shared.md` 的 `Coverage: v1` 启用结构检查。升级不改已有需求和定制模板。使用自定义模板的新单也须按父层 `.agents/skills/matt-full-stack/references/coverage.md` 填三张表；如要迁移旧单，先核对范围与版本，不直接修改在途记录。`node .matt/runtime/tasks.mjs check <需求ID>` 检查分配和用例，`context <任务键>` 查看当前摘要与未就绪能力，`finalize <需求ID>` 查看实际覆盖与未登记键。校验不替代业务确认或真实联调。
 
 ## 项目映射与工作流开关
 

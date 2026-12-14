@@ -801,6 +801,14 @@ test('六个 bot 和 doctor 使用同一后端文档目录，规则缺失指出�
   const ready = doctor(f.options());
   assert.equal(ready.status, 'ready');
   assert.equal(ready.documents.specs, join(f.backend, 'requirements'));
+  assert.deepEqual(ready.issueTracker, { enabled: false });
+  const workflow = JSON.parse(get(f.root, '.matt/workflow.json'));
+  workflow.issueTracker = { enabled: true, provider: 'github', repository: 'team/planning' };
+  put(f.root, '.matt/workflow.json', workflow);
+  const configured = doctor(f.options());
+  assert.equal(configured.status, 'ready');
+  assert.equal(configured.issueTracker.repository, 'team/planning');
+  assert.match(get(homes.matt, 'skills/matt-orca/role.md'), /progress\.reminders/);
   for (const [role, home] of Object.entries(homes)) {
     const project = JSON.parse(get(home, 'skills/matt-orca/project.json'));
     assert.deepEqual(project.documents, ready.documents);

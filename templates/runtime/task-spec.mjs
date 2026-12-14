@@ -65,8 +65,9 @@ export function taskDocuments(root, key) {
     folder = matches.length ? safePath(dir, matches[0].name, { directory: true }) : null;
   }
   const files = {};
-  for (const name of ['shared', 'tasks', 'task', role, 'api', 'acceptance', 'delivery']) {
-    const base = ['shared', 'tasks'].includes(name) ? dir : folder;
+  const common = ['shared', 'tasks', 'architecture', 'data-model'];
+  for (const name of [...common, 'task', role, 'api', 'acceptance', 'delivery']) {
+    const base = common.includes(name) ? dir : folder;
     if (!base || !existsSync(base)) continue;
     const path = safePath(base, `${name}.md`);
     if (existsSync(path)) files[name] = path;

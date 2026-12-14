@@ -5,6 +5,24 @@ export function validateProvider(value) {
   return value;
 }
 
+export function issueSettings(value) {
+  if (value === undefined) return { enabled: false };
+  const fields = ['enabled', 'provider', 'repository', 'syncMode', 'autoClose', 'checkDependenciesOnDelivery'];
+  if (typeof value?.enabled !== 'boolean' || Object.keys(value).some(key => !fields.includes(key))) {
+    throw new Error('issueTracker 需要布尔 enabled，仅接受工单配置字段，不能保存凭据');
+  }
+  const { enabled, provider, repository, syncMode = 'metadata-only', autoClose = false, checkDependenciesOnDelivery = true } = value;
+  if ((provider !== undefined && provider !== 'github') || syncMode !== 'metadata-only' || autoClose !== false || typeof checkDependenciesOnDelivery !== 'boolean') {
+    throw new Error('issueTracker 仅支持 github、metadata-only、autoClose: false 和布尔 checkDependenciesOnDelivery');
+  }
+  if (enabled || repository !== undefined) {
+    if (provider !== 'github' || typeof repository !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i.test(repository) || /\.git$/i.test(repository)) {
+      throw new Error('issueTracker 请明确指定 github 和独立工单仓 owner/repo，不接受地址、凭据或 .git 后缀');
+    }
+  }
+  return enabled ? { enabled, provider, repository: repository.toLowerCase(), syncMode, checkDependenciesOnDelivery, autoClose } : { enabled: false };
+}
+
 export function validateFrontendDesign(value) {
   if (value === undefined) return value;
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('frontendDesign 需要对象');
@@ -23,6 +41,7 @@ export function parseWorkflow(text) {
   if (typeof config?.e2e?.enabled !== 'boolean') throw new Error(`${workflowPath} 的 e2e.enabled 必须为布尔值 true 或 false`);
   validateProvider(config.e2e.provider);
   validateFrontendDesign(config.frontendDesign);
+  issueSettings(config.issueTracker);
   return config;
 }
 

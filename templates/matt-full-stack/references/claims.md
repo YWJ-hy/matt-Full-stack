@@ -10,6 +10,8 @@
 
 ## 日常派单
 
+新完整功能单先按[场景检查与交接](coverage.md)执行 `check <需求ID>`。`Coverage: v1` 同包双端自动互列组合依赖，只为额外依赖传 `--integration`。Backend 先派，双方分别用 `progress --contract <readiness.contract.digest>` 发布或核对同版契约，保留 `--actor`、`--at`、`--evidence`。非派单条件按端、阶段查看 `readiness.dependencies`；`finalize` 的 `coverage.unregistered` 也可能是尚未获批的后续批次，不能据此自行派发。
+
 优先用下列命令。每次只操作一个任务键，复用原状态机和版本锁，成功后用返回的 `version` 续接。命令只登记实际动作，不发送消息、建树、启动 worker 或代替用户审批。
 
 1. **派发者**：`dispatch <键> --tier standard --basis "v1 S1 获批依据" --return-to <原会话> --actor <派发会话>`。档位按[分流规则](tasks.md)选 `fast`、`standard` 或 `full`。已有批准且可开工时一次登记 `approve` 和 `claim`；任一步不通过都不写入。普通单从卡内分端职责自动登记对端，不代为派单；完整单或额外组合依赖用 `--integration <键>`。必须等待的交付用 `--needs`；暂不可开工先单独 `approve --tier <档位>`，就绪后只 `claim`。按下文第 2 步发消息并登记真实 `sent` 或 `receipt`。
@@ -20,6 +22,8 @@
 **可选统计。** 在已有 `progress` 回执上附 `--stage test`、`--stage review` 或 `--stage implementation` 表示进入该阶段。返修暂停用 `hold --reason rework`，普通阻塞用 `--reason blocked`。`dispatch`、`approve`、`progress`、`verify` 可重复附 `--agent <实际ID>` 补记调查、设计和验收等参与者。`finalize` 的 `stageMs` 仅累加两次阶段切换之间的墙钟毫秒，含等待，未结束区间不计；`metrics.recordedAgents` 按 worker、reviewer 和补记 ID 去重，`reworks` 只计明确标注的返修。未登记的数据不推算，零不代表没有成本。
 
 ## 分步操作与恢复
+
+需求级进度、`pending`、`checkpoint`、`resume` 和可选 GitHub 同步见[阶段交付与续做](issues.md)。这些操作不代替批准、认领、验收或合回。`finalize` 只读，结果中的 `progress` 不会自动落盘。
 
 1. **登记批准。** `approve <键> --tier <档位> --basis "<获批修订、场景和用户确认引用>" --return-to <原会话>`。只登记本批获批的端和任务。局部修复的 basis 可以是原症状、预期和用户明确修复的消息引用。重复 `--needs <责任端/任务键>` 表示开工需要相应交付，重复 `--integration <责任端/任务键>` 表示组合验收才需要它。可引用尚未登记的任务；确认批次缺少硬依赖时报告给用户。契约、阶段证据和测试环境等非派单条件由派发者核实并记录。
 2. **认领后派发。** 核对 `list [<键>]` 的批准来源与证据。派发者执行 `claim <键> --actor <派发会话> --at <版本>`；成功后才发送一次，附键、返回地址和结果中的 `claimId`。成功送达后用 `sent <键> --actor <派发会话> --claim-id <本次标识> --at <版本> --evidence <消息回执>` 标为已派发。结果不明时用 `receipt <键> --actor <派发会话> --claim-id <本次标识> --at <版本> --evidence "<消息 ID 或发送结果不明>"` 登记结果。遇到超时、发送后进程退出或只有认领记录时，先对照原消息和 Orca 状态；确认未送达才可重新安排。直收且亲自执行的任务可在同一会话认领、开工。

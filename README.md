@@ -6,6 +6,10 @@
 
 打开[工作流配置与文件位置](WORKFLOW_CONFIG.md)，可按要修改的事项查找配置文件、默认值、生效时机和 Git 归属。项目初始化或升级后，也可以直接打开父目录的 `.matt/WORKFLOW_CONFIG.md`。
 
+**阶段交付和续做**。Matt 将当前可用范围、遗留事项、恢复条件及历史写回交付文档，交付上游能力时提醒可能恢复的需求。直接问「还有哪些待办」或「继续 <需求ID>」。只缺联调的原需求不用重建，替身通过不算真实验收。[检查点与续做规则](templates/matt-full-stack/references/issues.md)
+
+**可选 GitHub Issues**。默认仅本地跟踪。获准后可在 `init` 或 `update` 使用 `--github-issues OWNER/REPO` 指定独立私有工单仓，不要求业务代码托管在 GitHub。每个需求一张匿名进度单，支持关联阻塞、查看下游及「继续 #42」。安装不联网同步，远端写入需单独授权，`--github-issues off` 可关闭。见[配置和使用](WORKFLOW_CONFIG.md#需求进度与可选-github-issues)。
+
 **首次接入**：在前后端的共同父目录单开环境会话：「请按 [AI_SETUP.md](AI_SETUP.md) 初始化，仅开发。」`matt init` 安装派单工具；随后在**同一父目录**按提示显式运行一次 `$mattpocock-skills:setup-matt-pocock-skills`，确认两端共用的工单和领域文档约定。已有父层配置直接复用，不在子仓重复初始化。
 
 **可选 E2E**。通用安装首次未指定模式时会询问一次。Orca 团队首次安装默认关闭 E2E，预设原生浏览器。选择保存在 `.matt/workflow.json`。已有 Midscene 项目继续执行原 YAML，可用 `--e2e-provider orca|midscene` 显式选择。以后可用 `update --e2e on|off --apply` 切换。
@@ -35,6 +39,8 @@
 ```
 
 **按风险派单**。你只需描述目标，Matt 按[分流规则](templates/matt-full-stack/references/tasks.md)说明选择理由。跨端不自动走完整流程。
+
+**按输入补设计**。可以只给业务目标、产品稿，也可给现成技术设计。新完整单会区分本次职责与外部依赖，按需补方案，不代建上游功能。`node .matt/runtime/tasks.mjs check <需求ID>` 只读检查场景、任务和用例的对应关系；`context` 显示外部能力和契约交接状态。见[完整单的覆盖与契约检查](templates/matt-full-stack/references/coverage.md)。轻量单、普通单和未启用检查的旧规格不需要补表。
 
 | 档位 | 例子 | 开工与审查 |
 |---|---|---|

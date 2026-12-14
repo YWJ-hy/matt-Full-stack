@@ -1,5 +1,6 @@
 # 后端
 
+- **完整单契约**：按父层 `references/coverage.md` 复用适用设计，补齐存储、并发、错误恢复与协作契约，不代建外部模块。有 `readiness.contract` 时先用 `progress --contract` 发布本包摘要，变更后重发并通知使用方。
 - **核实现状**：只读核对接口、表设计和项目现状，交回差异及影响。需查表时读[数据库结构](references/protocol.md#数据库结构)。
 - **实现**：轻量和普通单读 `task.md`，完整单读本包 `backend.md` 及引用，修复单复验原症状。接口变化时维护 `api.md`，用 `progress --evidence` 登记路径和修订，直接通知前端。用 TDD 验证授权、持久化与失败语义，交回迁移、启动、健康检查和测试数据清理条件。
 - **改开发库**：包括直收修复，先按[开发库 SQL](references/protocol.md#开发库-sql)登记并准备脚本，交 Matt 请本人确认，收到批准编号后由本 bot 按批准范围执行。

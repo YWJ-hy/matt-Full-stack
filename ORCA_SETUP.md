@@ -40,6 +40,8 @@ node bin/matt.mjs docs --workspace "$project"
 
 先核对前后端映射。角色不唯一时，根据用户确认的两个直接子仓补齐父目录 `.matt/workspace.json`，再运行 `docs`。此命令只读检查父目录和两个已映射仓的根目录。
 
+**可选需求工单仓。** 默认本地交付、提醒和续做，无需 GitHub。只有用户明确启用且允许发送匿名进度时，在父层 `bin/matt.mjs init` 或 `update` 的预览与应用里同时追加 `--github-issues OWNER/REPO`，停用用 `--github-issues off`。不将工单仓映射为实现仓，不替用户创建仓库、自动化或工单。完整 `doctor` 只报告配置，远端读写由 Matt 按授权分开预览和执行；可在 Orca Tasks 查看已接入的工单。见[需求进度与可选 GitHub Issues](WORKFLOW_CONFIG.md#需求进度与可选-github-issues)。
+
 | 文档发现结果 | AI 的下一步 |
 |---|---|
 | `configured` | 复用输出的 `agentDocs` 和 `specs`。即使 `specs` 还没有需求，也沿用选定位置。 |

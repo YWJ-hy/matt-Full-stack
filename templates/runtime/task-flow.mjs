@@ -1,4 +1,5 @@
 import { sessionPlan } from './sessions.mjs';
+import { pendingInput } from './task-coverage.mjs';
 
 function evidence(value, field) {
   if (typeof value !== 'string' || !value.trim() || value.trim() !== value) throw new Error(`需要 ${field}`);
@@ -27,19 +28,35 @@ export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e }
   if (task.cleanup?.state === 'removed' || task.status === 'canceled') return next('stop', '停止执行，核对遗留事项和回报会话');
   if (task.designDecision) return next('design-answer', '等待原用户会话确认当前方案修订');
   if (task.status === 'held') return next('resolve-hold', '核实暂停原因，按授权重新批准后续接原树');
-  if (scopeIssue || integrationIssue) return next('resolve-scope', scopeIssue ?? integrationIssue);
+  const state = task.readiness;
+  if (scopeIssue || state?.issue) return next('resolve-scope', scopeIssue ?? state.issue);
+  const missing = pendingInput(state, 'development');
+  if (missing) return next('wait-development', `等待开发所需能力：${missing}`);
   if (task.developmentBlockedBy.length) return next('wait-development', '等待开发依赖交付，换版后核对原派单');
+  if (task.status !== 'delivered' && task.key.startsWith('frontend/') && state?.contract && !state.contract.published) {
+    return next('wait-contract', '等待后端发布本包同版接口契约');
+  }
   if (task.status === 'approved') return next('claim', '由派发会话认领，成功后再派发');
   if (task.status === 'claimed') return next('confirm-dispatch', '先核对消息，登记 sent 或 receipt；直收亲自执行用 start');
   if (task.status === 'sent') return next('begin', '接单方核对 claimId，使用 worker 时先 begin，亲自执行用 start');
   if (task.status === 'accepted' || task.status === 'working') {
     if (task.isolated && !task.tree) return next('record-tree', '核对实际工作树后，接单时用 begin，已开工用 progress 登记');
     if (task.status === 'accepted') return next('record-start', '取得 worker 实际启动回执后用 begin 登记');
+    if (state?.contract && !state.contract.current) {
+      return next(task.key.startsWith('backend/') ? 'publish-contract' : 'confirm-contract',
+        state.contract.issue ?? '核对 api.md 后以 progress --contract 登记当前摘要和证据');
+    }
     return task.tier ? next('complete', '实现、测试和独立两轴审查通过后登记同版证据') : next('deliver', '按原交接约定核实本端交付');
   }
+  if (state?.contract?.current === false) return next('resolve-scope', '交付契约已失效，请先核实换版影响并按原键返修');
   if (task.integrationBlockedBy.length) return next('wait-integration', '等待组合依赖，不能单端登记验收通过');
+  for (const phase of ['integration', 'acceptance']) {
+    const capability = pendingInput(state, phase);
+    if (capability) return next(`wait-${phase}`, `等待外部能力：${capability}`);
+  }
+  if (integrationIssue) return next('resolve-scope', integrationIssue);
   if (acceptance === 'failed' || acceptance === 'unverified') return next('resolve-verification', '核实失败或未验证项，按授权返修或复验');
-  if (!acceptance || ['unrecorded', 'stale'].includes(acceptance)) {
+  if (!acceptance || ['unrecorded', 'stale'].includes(acceptance) || (acceptance === 'not-run' && e2e?.enabled)) {
     return next('verify', e2e?.enabled === false ? 'E2E 已关闭，派发者核对组合后登记 not-run' : '核对当前候选，由派发者登记实际验收结果');
   }
   if (!task.mergeEvidence) return next('confirm-merge', '向用户报告验收情况，按授权合回并登记实际回执');

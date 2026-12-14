@@ -7,7 +7,7 @@ import { readRegistryConfig } from '../../skills/github-db-changes/scripts/confi
 import { skillSources } from '../matt-skills.mjs';
 import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { documentLocations } from '../../templates/runtime/docs.mjs';
-import { parseWorkflow, savedFrontendDesign, savedProvider } from '../../templates/runtime/workflow.mjs';
+import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider } from '../../templates/runtime/workflow.mjs';
 import { inspectImpeccable } from '../../templates/runtime/frontend-design.mjs';
 import { digest, encode, json, read, soulSection } from './files.mjs';
 import { inventory } from './cli.mjs';
@@ -183,7 +183,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       if (!existsSync(documents.agentDocs) || !read(documents.agentDocs, name)?.trim()) pending.push({ kind: 'conventions', detail: `缺少共享约定：${join(documents.agentDocs, name)}；请核对分支和已选路径` });
     }
   } else if (!/^## Agent skills\s*$/m.test(conventions)) pending.push({ kind: 'conventions', detail: '父目录尚未登记 Agent skills 共享约定，请按 AI_SETUP.md 完成环境接入' });
-  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-flow.mjs', '.matt/runtime/task-spec.mjs', '.matt/runtime/task-store.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/ux-review.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.matt/runtime/adr.mjs', '.matt/runtime/worktree-codegraph.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'ux', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
+  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-flow.mjs', '.matt/runtime/task-spec.mjs', '.matt/runtime/task-coverage.mjs', '.matt/runtime/task-progress.mjs', '.matt/runtime/github-issues.mjs', '.matt/runtime/task-store.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/ux-review.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.matt/runtime/adr.mjs', '.matt/runtime/worktree-codegraph.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...['dispatch', 'review', 'frontend-design', 'ux', 'worktrees', 'issues', 'acceptance', 'tasks', 'claims', 'coverage'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`)]) {
     if (!read(root, path)?.trim()) pending.push({ kind: 'workspace-assets', detail: `父层工作流文件缺失或为空：${path}；请用 matt update 修复` });
   }
   for (const [role, repo] of Object.entries(repos)) if (!repo.selector) pending.push({ kind: 'repo', role, detail: `apply 将注册 ${repo.checkout}` });
@@ -239,7 +239,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   }
   const database = planDatabase(root, bots, state, client, changes, conflicts, pending);
   database.githubRegistry = readRegistryConfig(repos.backend.checkout);
-  return { root, config, database, state, documents, e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: savedFrontendDesign(workflow.frontendDesign), impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config) };
+  return { root, config, database, state, documents, issueTracker: issueSettings(workflow.issueTracker), e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: savedFrontendDesign(workflow.frontendDesign), impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config) };
 }
 
 function relativeRepo(root, checkout) {
@@ -248,5 +248,5 @@ function relativeRepo(root, checkout) {
 }
 
 export function report(plan) {
-  return { workspaceRoot: plan.root, projectId: plan.config.projectId, database: plan.database, documents: plan.documents, e2e: plan.e2e, e2eProvider: plan.e2eProvider, frontendDesign: plan.frontendDesign, impeccable: plan.impeccable, config: plan.config, repos: plan.repos, sessions: plan.sessions, callerRole: plan.callerRole, bots: plan.bots.map(({ files, ...bot }) => bot), changes: plan.changes.map(({ root, path, action, role }) => ({ path: join(root, path), action, ...(role ? { role } : {}) })), conflicts: plan.conflicts, pending: plan.pending, bootstrap: plan.bootstrap };
+  return { workspaceRoot: plan.root, projectId: plan.config.projectId, database: plan.database, documents: plan.documents, issueTracker: plan.issueTracker, e2e: plan.e2e, e2eProvider: plan.e2eProvider, frontendDesign: plan.frontendDesign, impeccable: plan.impeccable, config: plan.config, repos: plan.repos, sessions: plan.sessions, callerRole: plan.callerRole, bots: plan.bots.map(({ files, ...bot }) => bot), changes: plan.changes.map(({ root, path, action, role }) => ({ path: join(root, path), action, ...(role ? { role } : {}) })), conflicts: plan.conflicts, pending: plan.pending, bootstrap: plan.bootstrap };
 }

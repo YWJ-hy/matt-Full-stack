@@ -7,8 +7,11 @@ import { parseArgs } from 'node:util';
 import { encode, json, read, safePath } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { advance, deliveryReport, nextStep, taskSessions } from './task-flow.mjs';
-import { canonicalKey, integrationIssue, taskDocuments } from './task-spec.mjs';
-import { parseWorkflow, savedProvider, workflowPath } from './workflow.mjs';
+import { canonicalKey, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { checkCoverage, checkStep, pendingInput, readiness, taskPlan } from './task-coverage.mjs';
+import { checkpoint, deliveryDocument, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
+import { syncIssue } from './github-issues.mjs';
+import { issueSettings, parseWorkflow, savedProvider, workflowPath } from './workflow.mjs';
 import { dispatchScope } from './ux-review.mjs';
 import { verifyAnswer } from './design-answer.mjs';
 import { roleConstraints } from './docs.mjs';
@@ -18,12 +21,13 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
 const reviewFlags = ['dual', 'host', 'model', 'models'];
 const commands = {
-  list: [], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], history: [], migrate: [], approve: approvalFlags,
+  pending: [], checkpoint: ['apply'], resume: [], issue: ['repo', 'apply', 'close'],
+  list: [], check: [], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], history: [], migrate: [], approve: approvalFlags,
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
-  progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent'], deliver: ['at', 'actor', 'evidence'],
+  progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract'], deliver: ['at', 'actor', 'evidence'],
   verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch', 'agent'], merged: ['at', 'actor', 'evidence'],
   cancel: ['at', 'evidence'], hold: ['at', 'evidence', 'reason'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
   'design-hold': ['at', 'revision', 'question', 'option', 'recommendation', 'impact'],
@@ -49,7 +53,9 @@ function blockers(tasks, refs, inputs) {
     if (task?.status !== 'delivered' || (versions && versions[key] !== task.deliveryVersion)) return false;
     if (!verified.has(task)) {
       verified.set(task, false);
-      verified.set(task, task.needs.every(dep => delivered(dep, task.inputs)));
+      const state = readiness(root, tasks, task);
+      verified.set(task, !state?.issue && !pendingInput(state, 'development') && state?.contract?.current !== false &&
+        task.needs.every(dep => delivered(dep, task.inputs)));
     }
     return verified.get(task);
   }
@@ -58,7 +64,9 @@ function blockers(tasks, refs, inputs) {
 
 function inspect(tasks, task) {
   const constraints = task.history?.find(event => event.command === 'claim')?.roleConstraints;
+  const state = readiness(root, tasks, task);
   return { ...task, ...(constraints && { roleConstraints: constraints }),
+    ...(state && { readiness: state }),
     developmentBlockedBy: blockers(tasks, task.needs, task.inputs), integrationBlockedBy: blockers(tasks, task.integration) };
 }
 
@@ -108,10 +116,19 @@ function targetReader(flags = []) {
 }
 
 function summary(tasks, task, targetsFor) {
-  const { developmentBlockedBy, integrationBlockedBy } = inspect(tasks, task);
-  const issue = integrationIssue(root, task);
+  const { developmentBlockedBy, integrationBlockedBy, readiness: state } = inspect(tasks, task);
+  let issue = integrationIssue(root, task);
   const pair = task.integration.map(key => [key, findTask(tasks, key)?.deliveryVersion ?? null]);
   const inputs = [task.key, task.deliveryVersion, pair, developmentBlockedBy, integrationBlockedBy];
+  for (const member of [task, ...task.integration.map(key => findTask(tasks, key))]) {
+    if (!member?.coverage) continue;
+    const checks = member === task ? state : readiness(root, tasks, member);
+    inputs.push([member.key, checks]);
+    const missing = checks.dependencies.find(input => !input.ready);
+    if (checks.issue) issue ??= `${member.key}：${checks.issue}`;
+    if (missing) issue ??= `${member.key}：${missing.phase} 所需能力未就绪：${missing.name}`;
+    if (member.status === 'delivered' && checks.contract?.current === false) issue ??= `${member.key}：交付契约已失效，需核实后返修`;
+  }
   const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const targets = task.status === 'delivered' ? targetsFor(task) : null;
   const candidate = targets ? hash([...inputs, targets]) : null;
@@ -123,9 +140,16 @@ function summary(tasks, task, targetsFor) {
   return {
     key: task.key, ...(task.tier && { tier: task.tier }), implementation: task.status, reviewRequester: task.owner ?? null, candidate, targets,
     deliveryEvidence: candidate ? task.deliveryEvidence ?? task.history?.findLast(event => event.command === 'deliver')?.evidence ?? null : null,
-    developmentBlockedBy, integrationBlockedBy, ...(issue && { integrationIssue: issue }), acceptance, acceptanceEvidence: task.verification?.evidence ?? null,
+    developmentBlockedBy, integrationBlockedBy, ...(state && { readiness: state }), ...(issue && { integrationIssue: issue }), acceptance, acceptanceEvidence: task.verification?.evidence ?? null,
     merge: task.mergeEvidence ? 'merged' : 'unrecorded', mergeEvidence: task.mergeEvidence ?? null,
   };
+}
+
+function checkScope(task) {
+  if (['approved', 'claimed', 'sent', 'accepted'].includes(task.status)) {
+    try { dispatchScope(root, task.key, task.ux, false, undefined, task.tier); }
+    catch (error) { return error.message; }
+  }
 }
 
 function context(db, ref, options) {
@@ -135,11 +159,7 @@ function context(db, ref, options) {
   const { history, designDecisions, verification, ...current } = inspect(db.tasks, detailedTask(db, task));
   const outcome = task.status === 'delivered' ? summary(db.tasks, task, targetReader(options['target-branch'])) : {};
   const { e2e } = parseWorkflow(read(root, workflowPath));
-  let scopeIssue;
-  if (['approved', 'claimed', 'sent', 'accepted'].includes(task.status)) {
-    try { dispatchScope(root, key, task.ux, false, undefined, task.tier); }
-    catch (error) { scopeIssue = error.message; }
-  }
+  const scopeIssue = checkScope(task);
   const receipt = history.findLast(event => event.evidence);
   const start = history.findLast(event => ['start', 'approve'].includes(event.command));
   return { ...current, ...outcome, documents: taskDocuments(root, key), ...taskSessions(task, options),
@@ -313,9 +333,18 @@ function transition(tasks, command, key, options, receipt) {
     task.status = decision.resumeStatus;
     delete task.designDecision;
   } else if (command === 'approve') {
-    const { ux, integration } = dispatchScope(root, key, task?.ux, true, options['return-to'], options.tier ?? task?.tier);
+    const tier = options.tier ?? task?.tier;
+    const { ux, integration } = dispatchScope(root, key, task?.ux, true, options['return-to'], tier);
+    const plan = taskPlan(root, key, Boolean(task?.coverage));
+    if (plan && tier !== 'full') throw new Error('启用场景覆盖的任务需要 --tier full');
+    if (plan) integration.push(...plan.keys.filter(other => other !== canonicalKey(key)));
     if (integration.length) options = { ...options, integration: [...new Set([...integration, ...(options.integration ?? [])])] };
     task = approve(tasks, task, key, options);
+    if (plan) {
+      task.coverage = plan.scope;
+      delete task.contract;
+      options = { ...options, coverage: plan.scope };
+    }
     if (ux) task.ux = ux;
     else delete task.ux;
   } else if (command === 'verify' || command === 'merged') {
@@ -338,6 +367,10 @@ function transition(tasks, command, key, options, receipt) {
     required(options.evidence, '原执行者停止写入的证据');
     task.owner = required(actor, '接替的执行会话');
   } else {
+    if (['claim', 'accept', 'start', 'deliver'].includes(command) || options.contract !== undefined) {
+      if (options.contract !== undefined && task.status !== 'working') throw new Error('开工后由执行方交接契约');
+      checkStep(root, tasks, task, command, options);
+    }
     dispatch(tasks, task, command, options);
   }
   const event = { command, ...options, time: new Date().toISOString() };
@@ -349,19 +382,123 @@ function transition(tasks, command, key, options, receipt) {
   return task;
 }
 
+function requirementReport(db, id, records, document) {
+  const targetsFor = targetReader();
+  const report = deliveryReport(db.tasks, id, timeline(db, id), task => summary(db.tasks, task, targetsFor));
+  if (document?.covered || report.tasks.some(task => task.readiness)) {
+    try {
+      const coverage = checkCoverage(root, id);
+      const registered = new Set(report.tasks.map(task => canonicalKey(task.key)));
+      report.coverage = { ...coverage, unregistered: coverage.packages.flatMap(plan => plan.keys).filter(key => !registered.has(key)) };
+    } catch (error) { report.coverage = { issues: [error.message] }; }
+  }
+  report.progress = progressReport(report, document, records);
+  return report;
+}
+
+function requirementAction(command, ref, values) {
+  let id = required(ref, '需求 ID，例如 ticket-claim');
+  if (command === 'finalize') {
+    let document, records;
+    try {
+      records = requirements(root);
+      document = validDirectoryId(id) ? deliveryDocument(root, id) : null;
+    } catch (error) {
+      const report = requirementReport(loadLedger(), id, [], null);
+      report.progress = { ...report.progress, phase: '待核对交付记录', issue: error.message };
+      return report;
+    }
+    return requirementReport(loadLedger(), id, records, document);
+  }
+  const records = requirements(root);
+  let tracker;
+  if (command === 'issue' || command === 'resume' && /^#\d+$/.test(id)) {
+    tracker = issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker);
+    if (!tracker.enabled) throw new Error('未启用 GitHub Issues，使用本地需求 ID 续接');
+    if (command === 'resume') {
+      const matches = records.filter(item => item.issue?.repository === tracker.repository && `#${item.issue.number}` === id);
+      if (matches.length !== 1) throw new Error('本项目没有唯一的工单绑定，请核对工单仓和原需求');
+      id = matches[0].id;
+    }
+  }
+  const document = validDirectoryId(id) ? deliveryDocument(root, id) : null;
+  if (command === 'resume' && tracker && document?.token !== records.find(item => item.id === id)?.token) {
+    throw new Error('当前规格与工单绑定不一致，请核对原交付文档及标识');
+  }
+  const db = loadLedger();
+  const report = requirementReport(db, id, records, document);
+  if (command === 'checkpoint') return checkpoint(root, report, document, records, !!values.apply);
+  if (command === 'issue') {
+    const record = records.find(item => item.id === id);
+    if (!record || !checkpoint(root, report, document, records, false).current) throw new Error('请先核对并保存当前阶段 checkpoint --apply');
+    const beforeWrite = () => {
+      const latest = deliveryDocument(root, id);
+      const snapshot = requirementReport(loadLedger(), id, records, latest);
+      if (JSON.stringify(issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker)) !== JSON.stringify(tracker) ||
+          !checkpoint(root, snapshot, latest, records, false).current) throw new Error('同步过程中配置或交付版本已变化，请重新核对');
+    };
+    const { binding, ...result } = syncIssue(tracker, record, records, report.progress, { ...values, beforeWrite });
+    if (binding) {
+      record.issue = binding;
+      saveRequirements(root, records);
+    }
+    return result;
+  }
+  if (command === 'resume') {
+    if (!document && !report.tasks.length) throw new Error('找不到原需求，请核对需求 ID 和规格目录');
+    const { e2e } = parseWorkflow(read(root, workflowPath));
+    report.document = document && resolve(document.dir, document.name);
+    report.steps = report.tasks.map(row => {
+      const task = findTask(db.tasks, row.key);
+      const step = nextStep({ ...task, ...row, cleanup: task.cleanup }, { ...row, e2e, scopeIssue: checkScope(task) });
+      const unresolved = report.progress.pending.length || report.progress.integration.some(item => item.result !== 'real');
+      if (unresolved && ['confirm-merge', 'finalize'].includes(step.action)) {
+        return { key: row.key, version: row.version, action: 'resolve-pending', hint: '先核实本需求遗留事项和真实联调结果' };
+      }
+      return { key: row.key, version: row.version, ...step };
+    });
+  }
+  return report;
+}
+
+function withLock(name, operation) {
+  const lock = safePath(root, `.matt/private/${name}.lock`);
+  mkdirSync(dirname(lock), { recursive: true });
+  let fd;
+  try { fd = openSync(lock, 'wx', 0o600); }
+  catch (error) {
+    if (error.code === 'EEXIST') throw new Error(`派单记录正在写入，请 list 后重试；持续占用时核对 ${name}.lock 的 PID`);
+    throw error;
+  }
+  try {
+    writeFileSync(fd, String(process.pid));
+    return operation();
+  } finally {
+    closeSync(fd);
+    unlinkSync(lock);
+  }
+}
+
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const flags = commands[command].map(name => [name, { type: name === 'dual' ? 'boolean' : 'string', multiple: ['needs', 'integration', 'option', 'target-branch', 'agent', 'reviewer'].includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close'].includes(name) ? 'boolean' : 'string', multiple: ['needs', 'integration', 'option', 'target-branch', 'agent', 'reviewer'].includes(name) }]);
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
+  if (command === 'check') {
+    const report = checkCoverage(root, required(positionals[0], '需求 ID'));
+    if (report.issues.length) process.exitCode = 1;
+    return report;
+  }
   if (command === 'context') return context(loadLedger(), positionals[0], values);
   if (command === 'history') return timeline(loadLedger(), required(positionals[0], '需求 ID，例如 ticket-claim'));
-  if (command === 'finalize') {
-    const db = loadLedger();
-    const requirement = required(positionals[0], '需求 ID，例如 ticket-claim');
-    const targetsFor = targetReader();
-    return deliveryReport(db.tasks, requirement, timeline(db, requirement), task => summary(db.tasks, task, targetsFor));
+  if (command === 'pending') {
+    if (positionals.length) throw new Error('pending 读取本地待办索引，不需要任务键');
+    return pendingRequirements(root, loadLedger().tasks);
+  }
+  if (['finalize', 'checkpoint', 'resume', 'issue'].includes(command)) {
+    const action = () => requirementAction(command, positionals[0], values);
+    return values.apply ? withLock('requirements', action) : action();
   }
   if (command === 'list' || command === 'summary') {
     const db = loadLedger();
@@ -384,16 +521,7 @@ function main() {
     if (!decision || task.status !== 'held' || String(task.version) !== values.at || decision.id !== values.id || decision.revision !== values.revision) throw new Error('核对待用户确认的问题 ID、任务版本和方案修订');
     receipt = verifyAnswer(decision, values.via); // Never hold the shared task lock while the person answers.
   }
-  const lock = safePath(root, '.matt/private/tasks.lock');
-  mkdirSync(dirname(lock), { recursive: true });
-  let fd;
-  try { fd = openSync(lock, 'wx', 0o600); }
-  catch (error) {
-    if (error.code === 'EEXIST') throw new Error('派单记录正在写入，请 list 后重试；持续占用时核对 tasks.lock 的 PID');
-    throw error;
-  }
-  try {
-    writeFileSync(fd, String(process.pid));
+  return withLock('tasks', () => {
     const ledger = loadLedger();
     const key = command === 'migrate' ? null : taskKey(ledger.tasks, positionals[0]);
     const db = migrateLedger(ledger);
@@ -405,10 +533,7 @@ function main() {
       return { ...current, next: nextStep(current, { integrationIssue: integrationIssue(root, changed) }) };
     }
     return inspect(db.tasks, changed);
-  } finally {
-    closeSync(fd);
-    unlinkSync(lock);
-  }
+  });
 }
 
 try { console.log(encode(main()).trimEnd()); }

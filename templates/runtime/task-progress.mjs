@@ -1,0 +1,200 @@
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { canonicalKey, specLocation, validDirectoryId } from './task-spec.mjs';
+import { digest, encode, json, read, write } from './workspace-files.mjs';
+
+const indexFile = '.matt/private/requirements.json';
+const unique = values => [...new Set(values)];
+const localId = /^[\p{L}\p{N}_.-]+$/u;
+const end = '<!-- /matt:progress -->';
+const marker = /<!-- matt:progress ([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}) -->/g;
+
+export function requirements(root) {
+  const index = json(root, indexFile, { version: 1, records: [] });
+  if (index?.version !== 1 || !Array.isArray(index.records) || index.records.some(item => !validDirectoryId(item?.id)) ||
+      ['id', 'token'].some(key => unique(index.records.map(item => item[key])).length !== index.records.length)) {
+    throw new Error(`请核对 ${indexFile} 的版本、需求 ID 和跟踪标识`);
+  }
+  return index.records;
+}
+
+export function saveRequirements(root, records) {
+  write(root, indexFile, encode({ version: 1, records }), undefined, 0o600);
+}
+
+const versions = tasks => tasks.map(task => [task.key, task.version]);
+
+export function pendingRequirements(root, tasks) {
+  const records = new Map(requirements(root).map(item => [item.id, item]));
+  const grouped = Map.groupBy(tasks, task => task.key.split('/')[1]);
+  const ids = unique([...records.keys(), ...grouped.keys()]);
+  return ids.flatMap(id => {
+    const item = records.get(id);
+    const changed = !item || JSON.stringify(item.versions) !== JSON.stringify(versions(grouped.get(id) ?? []));
+    if (!changed && ['已验收', '已取消'].includes(item.phase)) return [];
+    return [{ id, lastCheckpoint: item?.phase ?? null, changed, waitingFor: item?.waitingFor, capabilities: item?.capabilities }];
+  });
+}
+
+export function deliveryDocument(root, id) {
+  const { dir } = specLocation(root, id);
+  if (!existsSync(dir)) return null;
+  const shared = read(dir, 'shared.md');
+  const delivery = read(dir, 'delivery.md');
+  const name = delivery === null && shared === null ? 'task.md' : 'delivery.md';
+  const text = name === 'task.md' ? read(dir, name) : delivery;
+  if (text === null && shared === null) return null;
+  const matches = [...(text ?? '').matchAll(marker)];
+  const token = matches[0]?.[1];
+  if ((text?.match(/<!-- matt:progress/g)?.length ?? 0) !== matches.length || matches.length > 1 ||
+      (text?.split(end).length ?? 1) !== matches.length + 1 || (token && text.indexOf(end) < matches[0].index)) {
+    throw new Error(`${name} 的阶段记录标记重复或不完整，请核对`);
+  }
+  const start = matches[0]?.index;
+  const block = token ? text.slice(start, text.indexOf(end) + end.length) : '';
+  const notes = block ? text.replace(block, '') : text ?? '';
+  const provides = [], pending = [], integration = [];
+  for (const line of notes.split(/\r?\n/)) {
+    if (line.startsWith('Provides:')) {
+      const capability = line.slice(9).trim();
+      if (!localId.test(capability)) throw new Error(`${name} 的 Provides: 需要一个能力 ID`);
+      provides.push(capability);
+    }
+    if (line.startsWith('Integration:')) {
+      const [key, result, evidence, extra] = line.slice(12).split('|').map(value => value.trim());
+      if (!localId.test(key) || integration.some(item => item.key === key) ||
+          !['real', 'mock', 'failed', 'unverified'].includes(result) || !evidence || extra !== undefined) {
+        throw new Error(`${name} 请核对 Integration: 唯一用例 ID | real、mock、failed 或 unverified | 版本与证据或缺口`);
+      }
+      integration.push({ key, result, evidence });
+    }
+    if (!line.startsWith('Pending:')) continue;
+    const [key, upstream, remaining, condition, next, extra] = line.slice(8).split('|').map(value => value.trim());
+    if (!localId.test(key) || pending.some(item => item.key === key) || !validDirectoryId(upstream) || upstream === id ||
+        !remaining || !condition || !next || extra !== undefined) {
+      throw new Error(`${name} 请核对 Pending: 唯一编号 | 上游需求 ID 或 - | 遗留事项 | 恢复条件 | 下一步`);
+    }
+    pending.push({ key, upstream: upstream === '-' ? null : upstream, remaining, condition, next });
+  }
+  return { dir, name, text, block, token, pending, integration, provides: unique(provides), covered: /^Coverage:/m.test(shared ?? '') };
+}
+
+function sceneProgress(coverage, rows) {
+  const scenes = new Map();
+  for (const plan of coverage?.packages ?? []) {
+    for (const { scene, roles, cases } of plan.mapping) {
+      const keys = plan.keys.filter(key => roles.includes(key.split('/')[0]));
+      const item = scenes.get(scene) ?? { scene, keys: [], cases: [] };
+      item.keys.push(...keys);
+      item.cases.push({ task: plan.keys[0].slice(plan.keys[0].indexOf('/') + 1), ids: cases });
+      scenes.set(scene, item);
+    }
+  }
+  for (const scene of coverage?.uncovered ?? []) scenes.set(scene, { scene, keys: [], cases: [] });
+  return [...scenes.values()].map(item => {
+    const members = item.keys.map(key => rows.get(key));
+    const delivered = members.length > 0 && members.every(task => task?.implementation === 'delivered');
+    return { ...item, delivered, passed: delivered && members.every(task => task.acceptance === 'passed') };
+  });
+}
+
+export function progressReport(report, document, records) {
+  const { tasks, coverage, requirement } = report;
+  const rows = new Map(tasks.map(task => [canonicalKey(task.key), task]));
+  const missing = unique([...(coverage?.unregistered ?? []), ...tasks.flatMap(task => [...task.integrationBlockedBy, ...task.developmentBlockedBy])
+    .filter(key => key.split('/')[1] === requirement).map(canonicalKey).filter(key => !rows.has(key))]);
+  const scenes = sceneProgress(coverage, rows);
+  const pending = document?.pending ?? [];
+  const integration = document?.integration ?? [];
+  const provides = document?.provides ?? [];
+  const active = tasks.filter(task => task.implementation !== 'canceled');
+  const planned = (coverage?.packages ?? []).flatMap(plan => plan.inputs.filter(input =>
+    plan.keys.some(key => key.startsWith(`${input.role}/`) && !rows.has(key))));
+  const dependencies = [...planned, ...active.flatMap(task => task.readiness?.dependencies ?? [])].filter(item => !item.ready);
+  const capabilities = unique(dependencies.map(item => item.name));
+  const waitingFor = unique([...pending.map(item => item.upstream).filter(Boolean), ...active
+    .flatMap(task => [...task.developmentBlockedBy, ...task.integrationBlockedBy]).map(key => key.split('/')[1]).filter(id => id !== requirement)]);
+  const total = tasks.length + missing.length;
+  const delivered = active.filter(task => task.implementation === 'delivered').length;
+  const passed = active.filter(task => task.implementation === 'delivered' && task.acceptance === 'passed').length;
+  const notRun = active.filter(task => task.acceptance === 'not-run').length;
+  const blocked = pending.length || dependencies.length || active.some(task => task.developmentBlockedBy.length || task.integrationBlockedBy.length || task.implementation === 'held');
+  function phase() {
+    if (tasks.length && !active.length && !missing.length && !pending.length) return '已取消';
+    if (coverage?.issues.length || active.some(task => task.readiness?.issue || task.readiness?.contract?.current === false && task.implementation === 'delivered')) return '待核对规格';
+    if (integration.some(item => item.result === 'failed')) return '联调失败';
+    if (active.some(task => task.acceptance === 'failed')) return '验收失败';
+    if (blocked) return delivered ? '部分交付，等待依赖或遗留处理' : '待解阻';
+    if (!tasks.length) return '待派单';
+    if (delivered !== total) return delivered ? '部分交付' : '开发中';
+    if (integration.some(item => item.result !== 'real')) return '待真实联调';
+    if (active.some(task => task.integrationIssue || task.delivery?.unchecked && task.acceptance !== 'passed')) return '待核实';
+    if (active.some(task => task.acceptance === 'stale')) return '待复验';
+    if (passed === total) return '已验收';
+    if (notRun === total) return '已交付，E2E 未执行';
+    return '待验收';
+  }
+  const reminders = [];
+  if (delivered) {
+    for (const record of records) {
+      if (record.id === requirement || ['已取消', '已验收'].includes(record.phase)) continue;
+      const matches = record.capabilities.filter(name => provides.includes(name));
+      if (record.waitingFor.includes(requirement) || matches.length) reminders.push({ requirement: record.id, capabilities: matches, action: '核实实际版本和恢复条件，询问是否续做' });
+    }
+  }
+  return { phase: phase(), total, delivered, passed, notRun, scenes, missing, integration, pending, provides, waitingFor, capabilities, reminders };
+}
+
+function markdown(report) {
+  const progress = report.progress;
+  const lines = [`### 阶段进度：${progress.phase}`, '', progress.total
+    ? `任务端交付 ${progress.delivered}/${progress.total}；组合验收通过 ${progress.passed}/${progress.total}；E2E 未执行 ${progress.notRun}。`
+    : '尚无已登记或明确分配的任务。', ''];
+  const results = { real: '真实通过', mock: '仅替身', failed: '失败', unverified: '未验证' };
+  if (progress.integration.length) lines.push(`- 联调记录：${progress.integration.map(item => `${item.key} ${results[item.result]}`).join('、')}`);
+  const literal = text => String(text).replace(/[\x00-\x1f`<>]/g, ' ');
+  for (const task of report.tasks) {
+    const waits = [...task.developmentBlockedBy, ...task.integrationBlockedBy, ...(task.readiness?.dependencies ?? [])
+      .filter(item => !item.ready).map(item => `${item.phase}: ${item.name} (${item.status})`)];
+    lines.push(`- \`${literal(task.key)}\`：${task.implementation} / ${task.acceptance}${waits.length ? `；等待 \`${literal(waits.join('、'))}\`` : ''}${task.delivery?.unchecked ? '；核对原未验证项' : ''}`);
+  }
+  for (const key of progress.missing) lines.push(`- \`${literal(key)}\`：尚未登记`);
+  for (const item of progress.scenes) lines.push(`- 场景 ${item.scene}：${item.delivered ? '本端已交付' : '交付未齐'}；${item.passed ? '相关任务组合通过' : '未全部通过'}（${item.cases.flatMap(group => group.ids).join('、')}）`);
+  if (progress.pending.length) lines.push(`- 待续事项：${progress.pending.map(item => item.key).join('、')}，见 Pending 记录。`);
+  return lines.join('\n');
+}
+
+export function checkpoint(root, report, document, records, apply) {
+  if (!document) throw new Error('请先建立需求目录和 shared.md、task.md 或 delivery.md');
+  const { dir, name, block, text } = document;
+  const { requirement: id, progress } = report;
+  const prior = records.find(item => item.id === id);
+  if (prior?.versions.some(([key, version]) => !report.tasks.some(task => task.key === key && task.version >= version))) {
+    throw new Error('原任务版本缺失或回退，请核对并恢复本地账本后再保存');
+  }
+  if (prior && document.token !== prior.token || records.some(item => item.id !== id && item.token === document.token)) {
+    throw new Error('阶段标识丢失、变化或被其他需求占用，请核对原交付文档和本地索引');
+  }
+  const token = document.token ?? randomUUID();
+  const content = markdown(report);
+  const previous = block.replaceAll('\r\n', '\n').split('\n');
+  const history = previous.filter(line => /^- \d{4}-\d\d-\d\dT/.test(line));
+  const previousContent = previous.slice(1, previous.indexOf('#### 阶段历史') - 1).join('\n');
+  if (content !== previousContent) history.push(`- ${new Date().toISOString()} ${progress.phase}，交付 ${progress.delivered}/${progress.total}，验收 ${progress.passed}/${progress.total}`);
+  const newline = text?.includes('\r\n') ? '\r\n' : '\n';
+  const nextBlock = [`<!-- matt:progress ${token} -->`, content, '', '#### 阶段历史', ...history, end].join('\n').replaceAll('\n', newline);
+  const lastHeading = text?.match(/^##? .+$/gm)?.at(-1)?.trim();
+  const heading = name === 'task.md' && lastHeading !== '## 交付记录' ? `## 交付记录${newline}${newline}` : '';
+  const next = block ? text.replace(block, () => nextBlock) : `${text ?? '# 交接与验收'}${newline}${newline}${heading}${nextBlock}${newline}`;
+  const { phase, waitingFor, capabilities, provides } = progress;
+  const record = { ...prior, id, token, phase, waitingFor, capabilities, provides, versions: versions(report.tasks), snapshot: digest(next) };
+  const current = !!prior && next === text && JSON.stringify(record) === JSON.stringify(prior);
+  if (apply) {
+    write(dir, name, next, text);
+    if (prior) Object.assign(prior, record);
+    else records.push(record);
+    saveRequirements(root, records);
+  }
+  return { document: join(dir, name), applied: apply, changed: next !== text, progress, content, current: apply || current };
+}
