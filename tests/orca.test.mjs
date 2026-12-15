@@ -776,6 +776,104 @@ test('完整单 E2E 固定候选、用例和证据，配置变更只影响新批
   assert.match(denied('e2e-summary', batch), /受验候选/);
 });
 
+async function modelSyncFixture() {
+  const team = launchFixture();
+  const homes = installAll(team, ['matt', 'quality']);
+  const initial = get(team.root, statePath);
+  const command = [join(source, 'bin/matt.mjs'), 'update', '--host', 'orca'];
+  run(team.root, process.execPath, [...command, '--apply']);
+  assert.match(run(team.root, process.execPath, command), /changes=0/);
+  assert.equal(get(team.root, statePath), initial);
+  const { syncModels } = await import(pathToFileURL(join(team.root, '.matt/orca/sync-models.mjs')));
+  const logs = [];
+  const sync = (apply = true) => syncModels({ ...team.options(), apply, log: line => logs.push(line) });
+  team.calls.length = 0;
+  return { ...team, homesByRole: homes, initial, sync, logs };
+}
+
+test('双击同步沿用旧项目绑定，只下发显式变更，暂停、未登记角色和本地文件保持原样', async () => {
+  const team = await modelSyncFixture();
+  const { root, initial, sync, homesByRole } = team;
+  sync();
+  assert.deepEqual(team.calls, []);
+  assert.equal(get(root, statePath), initial);
+  assert.match(get(root, '.matt/sync-orca-models.cmd'), /node\.exe "%~dp0orca\\sync-models\.mjs" --apply\r\n/);
+  if (process.platform === 'win32') {
+    const launch = status => run(team.backend, 'cmd.exe', ['/d', '/c', '..\\.matt\\sync-orca-models.cmd'], status);
+    assert.match(launch(0), /无需同步/);
+    put(root, configPath, { ...team.config, botSettings: { matt: { model: '@missing' } } });
+    assert.match(launch(1), /models.json/);
+  }
+  team.bots[0].paused = true;
+  team.config.botSettings = { matt: { agent: 'codex', model: '@lead', effort: 'high' } };
+  put(root, configPath, team.config);
+  put(root, '.matt/private/models.json', { lead: 'lead-one' });
+  put(root, '.matt/sessions.json', { version: 1, roles: { matt: { effort: 'medium' } } });
+  put(homesByRole.matt, 'skills/matt-orca/role.md', 'local');
+  sync(false);
+  assert.equal(team.updates.length, 0);
+  assert.equal(get(root, statePath), initial);
+  assert.match(team.logs.join('\n'), /--model lead-one --effort high/);
+  sync();
+  sync();
+  assert.deepEqual(team.updates, [['bot', 'set', '--bot', 'bot-matt', '--model', 'lead-one', '--effort', 'high']]);
+  put(root, '.matt/private/models.json', { lead: 'lead-two' });
+  delete team.config.botSettings.matt.effort;
+  put(root, configPath, team.config);
+  sync();
+  assert.deepEqual(team.updates[1], ['bot', 'set', '--bot', 'bot-matt', '--model', 'lead-two']);
+  assert.deepEqual(JSON.parse(get(root, statePath)).bots.matt.synced, { model: 'lead-two' });
+  delete team.config.botSettings;
+  put(root, configPath, team.config);
+  assert.throws(sync, /--effort/);
+  put(root, '.matt/sessions.json', { version: 1, roles: {} });
+  sync();
+  assert.equal(team.updates.length, 2);
+  assert.equal(get(root, statePath), initial);
+  assert.equal(get(homesByRole.matt, 'skills/matt-orca/role.md'), 'local');
+  assert.ok(team.bots[0].paused);
+  assert.ok(team.calls.every(args => ['agent-context', 'bot list'].includes(args.join(' '))));
+});
+
+test('双击同步先核对整批身份和派单配置，遇到锁或回执异常立即停止', async () => {
+  const team = await modelSyncFixture();
+  const { root, initial, sync, homesByRole } = team;
+  const settings = team.config.botSettings = { matt: { model: 'first' }, quality: { agent: 'codex', model: 'second' } };
+  put(root, configPath, team.config);
+  assert.throws(sync, /工具仅在创建时指定/);
+  settings.quality.agent = 'claude';
+  put(root, configPath, team.config);
+  const lock = '.matt/private/orca-install.lock';
+  put(root, lock, 'held');
+  assert.throws(sync, { code: 'EEXIST' });
+  assert.equal(get(root, lock), 'held');
+  unlinkSync(join(root, lock));
+  const marker = get(homesByRole.quality, markerPath);
+  put(homesByRole.quality, markerPath, '{}');
+  assert.throws(sync, /已绑定其他项目/);
+  put(homesByRole.quality, markerPath, marker);
+  team.bots[1].server = 'remote';
+  assert.throws(sync, /本机身份/);
+  delete team.bots[1].server;
+  put(root, '.matt/sessions.json', { version: 1, roles: { spec: { model: '@missing' } } });
+  assert.throws(sync, /models.json/);
+  put(root, '.matt/sessions.json', { version: 1, roles: {} });
+  assert.equal(get(root, statePath), initial);
+  assert.deepEqual(team.updates, []);
+  const original = team.client.run;
+  team.client.run = args => {
+    const result = original(args);
+    if (result.bot?.id === 'bot-quality') result.bot.id = 'other';
+    return result;
+  };
+  assert.throws(sync, /bot set 回执/);
+  const saved = JSON.parse(get(root, statePath));
+  assert.deepEqual(saved.bots.matt.synced, { model: 'first' });
+  assert.equal(saved.bots.quality.synced, undefined);
+  assert.equal(team.updates.length, 2);
+  assert.ok(!existsSync(join(root, lock)));
+});
+
 test('按角色创建 Orca 卡片，只向已核实的本机 bot 同步变动，工具不符不重建', () => {
   const team = launchFixture();
   const settings = team.config.botSettings = {

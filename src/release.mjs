@@ -19,6 +19,10 @@ export const managed = {
   '.agents/skills/matt-full-stack/SKILL.md': 'templates/matt-full-stack/SKILL.md',
   ...Object.fromEntries(workflowGuides.map(path => [path, path.replace('.agents/skills/', 'templates/')])),
 };
+export const orcaManaged = {
+  '.matt/sync-orca-models.cmd': 'templates/orca/sync-orca-models.cmd',
+  ...Object.fromEntries(['bindings.mjs', 'cli.mjs', 'launch.mjs', 'sync-models.mjs', 'team.json'].map(name => [`.matt/orca/${name}`, `templates/orca/${name}`])),
+};
 export const e2eManaged = {
   ...runtimeFiles(['package.json', 'package-lock.json', 'project.mjs', 'selftest/environment.yaml', 'selftest/config.mjs']),
   '.matt/model.env.example': 'templates/model.env.example',

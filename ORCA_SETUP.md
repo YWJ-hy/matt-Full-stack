@@ -223,6 +223,10 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 
 ### 常驻 Bot：创建时选工具，apply 同步模型
 
+**Windows 一键同步。** 保持本机 Orca 运行，保存 `.matt/orca.json` 的 `botSettings` 或 `.matt/private/models.json` 的别名后，双击同一项目的 `.matt/sync-orca-models.cmd`。窗口列出变更和结果，按任意键关闭。已有项目用 `matt.mjs update --host orca --apply` 取得脚本，无需重建 Bot。
+
+从共同父目录运行 `node .matt/orca/sync-models.mjs` 可只读预览，加 `--apply` 与双击相同。脚本先核对本机绑定、工具和派单配置，只同步已登记 Bot 相比上次回执变化的 `model` 和 `effort`。删除字段只停止管理。逐个核实并保存回执，出错时停止，已完成项保留。脚本不恢复暂停的 Bot、不启动 Worker、不更新技能和数据库绑定。只修改 `.matt/sessions.json` 时，新派发的 Worker 和 Reviewer 自动读取新值。
+
 把以下 `botSettings` 字段合并到消费父目录 `.matt/orca.json` 的顶层，键名对应 `bots` 中已有的角色。没有配置的角色和字段不受管理。
 
 ```json

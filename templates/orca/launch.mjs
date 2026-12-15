@@ -1,8 +1,9 @@
-import { checkLaunch, launchArgs, launchKeys, resolveModel } from '../../templates/runtime/launch.mjs';
-import { json } from './files.mjs';
+import { checkLaunch, launchArgs, launchKeys, resolveModel } from '../runtime/launch.mjs';
+import { json } from '../runtime/workspace-files.mjs';
 
 export function botSettings(root, config) {
   const settings = {};
+  let aliases;
   for (const [role, choices] of Object.entries(config.botSettings ?? {})) {
     const label = `botSettings.${role}`;
     if (!Object.hasOwn(config.bots, role)) throw new Error(`${label} 没有对应的 bots.${role}`);
@@ -13,7 +14,7 @@ export function botSettings(root, config) {
     const resolved = { ...choices };
     if (choices.model) {
       if (['inherit', 'bot-default'].includes(choices.model)) throw new Error(`${label} 请省略 model 以保留 Orca 默认模型`);
-      resolved.model = resolveModel(choices.model, label, () => json(root, '.matt/private/models.json'));
+      resolved.model = resolveModel(choices.model, label, () => aliases ??= json(root, '.matt/private/models.json'));
     }
     settings[role] = resolved;
   }
@@ -70,11 +71,18 @@ export function planLaunches({ bots, settings, state, commands, sessions, pendin
   if (missing.length) throw new Error(`本机 Orca 未检测到工具：${missing.join('、')}，请核对 orca agent installed`);
 }
 
-export function syncBot(bot, client) {
+export function unmanageSettings(binding, settings) {
+  if (!binding.synced) return;
+  for (const key of ['model', 'effort']) if (!settings?.[key]) delete binding.synced[key];
+  if (!Object.keys(binding.synced).length) delete binding.synced;
+}
+
+export function syncBot(bot, client, binding) {
   const { bot: updated } = client.run(['bot', 'set', '--bot', bot.id, ...launchArgs(bot.sync)]);
   if (updated?.id !== bot.id || updated.agent !== bot.agent || updated.name?.toLowerCase() !== bot.name ||
       (bot.sync.model && updated.launch?.model !== bot.sync.model) ||
       (bot.sync.effort && updated.launch?.options?.effort !== bot.sync.effort)) {
     throw new Error(`${bot.name} 的 bot set 回执与身份或设置不符，请在 Orca 核实；未自动重试`);
   }
+  binding.synced = { ...binding.synced, ...bot.sync };
 }

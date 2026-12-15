@@ -115,7 +115,7 @@ function worktreeBase(role, options) {
   return { checkout, branch, sha, dirty, startSha, targetBranch, targetSha };
 }
 
-export function sessionPlan(args) {
+export function sessionPlan(args, botBindings) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     models: { type: 'string' }, model: { type: 'string' }, agent: { type: 'string' }, effort: { type: 'string' },
     host: { type: 'string' }, repo: { type: 'string' }, 'worktree-base': { type: 'boolean' },
@@ -142,7 +142,7 @@ export function sessionPlan(args) {
   if (config.version !== 1) throw new Error('需要 sessions.json version 1');
   object(config.roles, 'roles', orcaRoles);
   for (const [role, settings] of Object.entries(config.roles)) roleSettings(settings, role, repoRoles.includes(role));
-  const bindings = values.host === 'orca' ? json(workspace, '.matt/private/orca-install.json', {}).bots : undefined;
+  const bindings = values.host === 'orca' ? botBindings ?? json(workspace, '.matt/private/orca-install.json', {}).bots : undefined;
   let aliases;
   if (values.models !== undefined) aliases = object(load(values.models), '模型映射');
   const loadAliases = () => aliases ??= object(load('.matt/private/models.json'), '模型映射');

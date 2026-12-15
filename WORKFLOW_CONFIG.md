@@ -203,6 +203,8 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 **先选配置位置。** Orca 常驻 Bot 的默认模型写在 `.matt/orca.json` 的 `botSettings.<角色>.model`。新派发的 Worker 和 Reviewer 用 `.matt/sessions.json` 的 `roles.<角色>.model`。例如 `botSettings.frontend.model` 管前端 Bot，`roles.frontend.model` 管它新建的实现会话。通用宿主只配置后者中的 `frontend`、`backend`、`standards`、`spec` 四个角色。
 
+**Windows 快捷入口。** 保存常驻 Bot 的模型、推理强度或别名后，保持 Orca 运行，双击 `.matt/sync-orca-models.cmd`。从共同父目录运行 `node .matt/orca/sync-models.mjs` 可先只读预览。只改 Worker 或 Reviewer 配置时，新派单自动生效。[同步范围与说明](ORCA_SETUP.md#4-模型规则)
+
 ### 示例：Quality 设计用例，轻量模型执行
 
 以下示例适用于 Orca。把字段合并到已有文件，保留其他角色、仓库和工作树设置。假设 Quality 和执行 worker 使用同一工具。

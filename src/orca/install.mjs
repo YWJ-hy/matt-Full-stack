@@ -1,22 +1,17 @@
-import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
 import { version } from '../release.mjs';
 import { launchArgs } from '../../templates/runtime/launch.mjs';
-import { encode, read, safePath, write } from './files.mjs';
-import { buildPlan, installerCommand, report, statePath, team } from './plan.mjs';
-import { syncBot } from './launch.mjs';
+import { write } from './files.mjs';
+import { buildPlan, installerCommand, report, team } from './plan.mjs';
+import { stateWriter, withOrcaLock } from '../../templates/orca/bindings.mjs';
+import { syncBot, unmanageSettings } from '../../templates/orca/launch.mjs';
 import { installDatabaseDependencies, syncDatabaseBinding } from './database.mjs';
 
 export function apply(options) {
   // Validate destinations and all conflicts before registering projects or proposing bots.
   let plan = buildPlan(options);
   if (plan.conflicts.length) return { ...report(plan), status: 'conflict', applied: [] };
-  const lockPath = safePath(plan.root, '.matt/private/orca-install.lock');
-  mkdirSync(dirname(lockPath), { recursive: true });
-  const lock = openSync(lockPath, 'wx');
-  const applied = [];
-  try {
-    writeFileSync(lock, String(process.pid));
+  return withOrcaLock(plan.root, () => {
+    const applied = [];
     plan = buildPlan(options);
     if (plan.conflicts.length) return { ...report(plan), status: 'conflict', applied };
     for (const [role, repo] of Object.entries(plan.repos)) {
@@ -41,23 +36,13 @@ export function apply(options) {
       const binding = state.bots[bot.role] ??= {};
       if (binding.agent !== bot.agent) delete binding.synced;
       Object.assign(binding, { id: bot.id, home: bot.home, files: bot.files, agent: bot.agent });
-      if (binding.synced) {
-        for (const key of ['model', 'effort']) if (!bot.settings?.[key]) delete binding.synced[key];
-        if (!Object.keys(binding.synced).length) delete binding.synced;
-      }
+      unmanageSettings(binding, bot.settings);
       delete state.offers[bot.role];
     }
-    let previousState = read(plan.root, statePath);
-    const save = () => {
-      const next = encode(state);
-      write(plan.root, statePath, next, previousState);
-      previousState = next;
-    };
+    const save = stateWriter(plan.root, state);
     save();
     for (const bot of plan.bots.filter(bot => bot.sync)) {
-      syncBot(bot, options.client);
-      const binding = state.bots[bot.role];
-      binding.synced = { ...binding.synced, ...bot.sync };
+      syncBot(bot, options.client, state.bots[bot.role]);
       save();
       applied.push({ action: 'bot-set', role: bot.role, name: bot.name, settings: bot.sync });
     }
@@ -90,5 +75,5 @@ export function apply(options) {
     const final = buildPlan(options);
     const result = report(final);
     return { ...result, status: final.conflicts.length ? 'conflict' : final.pending.length || final.changes.length ? 'pending' : 'ready', applied };
-  } finally { closeSync(lock); unlinkSync(lockPath); }
+  });
 }

@@ -3,7 +3,7 @@ import { isUtf8 } from 'node:buffer';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import { blocks, e2eManaged, e2eSeeds, managed, seeds, source, specTemplates, version } from './release.mjs';
+import { blocks, e2eManaged, e2eSeeds, managed, orcaManaged, seeds, source, specTemplates, version } from './release.mjs';
 import { discover } from './discover.mjs';
 import { skillSources } from './matt-skills.mjs';
 import { askE2e } from './e2e-option.mjs';
@@ -159,13 +159,14 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   console.log(`e2e.enabled=${enabled}（${enabled ? '开发 + E2E' : '仅开发'}） e2e.provider=${provider ?? '未选择'} frontendDesign.provider=${frontendDesign.provider}`);
   const files = {};
   let conflicts = 0;
-  for (const [name, src] of Object.entries({ ...managed, ...e2eManaged, ...blocks })) {
+  const useOrca = host === 'orca' || state.files['.matt/sync-orca-models.cmd'] || existsSync(safePath(root, '.matt/orca.json'));
+  for (const [name, src] of Object.entries({ ...managed, ...(useOrca ? orcaManaged : {}), ...e2eManaged, ...blocks })) {
     if (!useMidscene && Object.hasOwn(e2eManaged, name)) {
       if (state.files[name]) files[name] = state.files[name];
       continue;
     }
     const old = read(root, name);
-    const body = template(src);
+    const body = name.endsWith('.cmd') ? template(src).replaceAll('\n', '\r\n') : template(src);
     const { current, fresh, next } = Object.hasOwn(blocks, name) ? section(name, old, body) : { current: old, fresh: body, next: body };
     const local = digest(current);
     const upstream = digest(fresh);
