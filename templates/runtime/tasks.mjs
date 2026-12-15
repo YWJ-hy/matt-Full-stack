@@ -17,6 +17,8 @@ import { dispatchScope } from './ux-review.mjs';
 import { verifyAnswer } from './design-answer.mjs';
 import { documentLocations, roleConstraints } from './docs.mjs';
 import { systemEnv } from './system-env.mjs';
+import { commandHelp, guideTask, leanOutput, taskView } from './task-cli.mjs';
+import { prepareTask, startReceipt } from './task-prepare.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
@@ -31,9 +33,10 @@ const commands = {
   pending: [], checkpoint: ['apply', 'if-revision'], resume: [], issue: ['repo', 'apply', 'close'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
-  check: ['session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
-  dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence'],
-  complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', ...reviewFlags], finalize: [],
+  check: ['session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
+  prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', ...reviewFlags],
+  dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
+  complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
   progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract'], deliver: ['at', 'actor', 'evidence'],
@@ -210,10 +213,11 @@ function latestReceipts(history, host) {
 function context(db, ref, options) {
   const { state, history, e2e } = taskState(db, ref, options);
   const receipts = latestReceipts(history, options.host);
-  return { ...state, ...taskSessions(state, options, receipts.worker), e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...receipts };
+  const sessions = options.view === 'verify' ? {} : taskSessions(state, options, receipts.worker);
+  return { ...state, ...sessions, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...receipts };
 }
 
-function intake(ref, options) {
+function intake(ref, options, lean) {
   const { session, host, 'if-revision': previous } = options;
   const role = required(options.role ?? ref?.split('/')[0], '--role 角色');
   if (host !== undefined && host !== 'orca') throw new Error('--host 仅支持 orca');
@@ -246,8 +250,9 @@ function intake(ref, options) {
       environment.session = implementationSession(role, options);
     }
   }
-  const environmentRevision = digest(JSON.stringify([manifest.version, workspace, workflow, role, host, session, task?.key, environment]));
+  const environmentRevision = digest(JSON.stringify([manifest.version, workspace, workflow, role, host, session, task?.key, environment, ...lean ? ['lean'] : []]));
   const reused = previous === environmentRevision;
+  if (lean && reused && task?.documents) task.documents.specs = layout.specs;
   const result = { role, environmentRevision, reused, environment: reused ? undefined : environment, task };
   if (options.pending) {
     if (session) Object.assign(result, pendingRequirements(root, db.tasks, { role, environmentRevision, previous: options['if-pending'] }));
@@ -602,21 +607,30 @@ function briefTask(task) {
 
 function main() {
   const [command, ...args] = process.argv.slice(2);
+  if (command === '--help') return `tasks.mjs <命令> --help\n${Object.keys(commands).join(' ')}`;
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
   const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer'];
   if (!commands[command].includes('host')) multiple.push('agent');
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
-  const { positionals, values: { brief, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
+  if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
+  if (['intake', 'context', 'dispatch', 'begin'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
+  if (args.includes('--help')) return commandHelp(command, flags);
+  const { positionals, values: { brief, lean, guide, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
-  const result = execute(command, positionals, values);
+  if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
+  const result = execute(command, positionals, values, lean);
+  if (command === 'prepare' || values['dry-run']) return JSON.stringify(result);
+  if (guide) guideTask(command === 'intake' ? result.task : result, values);
+  if (values.view) return JSON.stringify(taskView(result, values.view));
+  if (lean) return JSON.stringify(leanOutput(command, result));
   if (!brief) return encode(result).trimEnd();
   if (reportCommands.has(command)) return JSON.stringify(briefReport(result));
   return JSON.stringify(command === 'list' ? result.map(briefTask) : briefTask(result));
 }
 
-function execute(command, positionals, values) {
-  if (command === 'intake') return intake(positionals[0], values);
+function execute(command, positionals, values, lean) {
+  if (command === 'intake') return intake(positionals[0], values, lean);
   if (command === 'split') return splitReview(root, required(positionals[0], '需求 ID'), values);
   if (command === 'check') {
     if (values.session !== undefined || values['if-revision'] !== undefined) required(values.session, '--session 当前会话标识');
@@ -624,8 +638,33 @@ function execute(command, positionals, values) {
     if (report.issues.length) process.exitCode = 1;
     return values.session ? coverageReceipt(root, report, values.session, values['if-revision']) : report;
   }
-  if (command === 'context') return context(loadLedger(), positionals[0], values);
+  if (['context', 'prepare'].includes(command)) {
+    if (values.host !== undefined && values.host !== 'orca') throw new Error('--host 仅支持 orca');
+    const view = command === 'prepare' ? values.for : values.view;
+    if (view !== undefined && view !== 'review' && ['agent', 'model', 'effort', 'dual'].some(flag => values[flag] !== undefined)) {
+      throw new Error('任务工具、模型、强度和双审选项仅覆盖派审；临时指定实现工具请用 sessions.mjs');
+    }
+  }
+  if (command === 'context') {
+    if (values.view !== undefined && !['verify', 'worker', 'review'].includes(values.view)) throw new Error('--view 使用 verify|worker|review');
+    return context(loadLedger(), positionals[0], values);
+  }
   if (command === 'handoff') return handoff(taskState(loadLedger(), positionals[0], values).state, values.revision);
+  if (command === 'prepare') {
+    if (!['dispatch', 'worker', 'review'].includes(values.for)) throw new Error('--for 使用 dispatch|worker|review');
+    const { state, history } = taskState(loadLedger(), positionals[0], values);
+    const packet = handoff(state, required(values.revision, '--revision 本次交接修订'));
+    return prepareTask(root, state, latestReceipts(history, values.host).worker, packet, values);
+  }
+  if (command === 'complete' && values['dry-run']) {
+    const db = loadLedger();
+    const key = taskKey(db.tasks, positionals[0]);
+    const tasks = db.tasks.map(task => task.key === key ? detailedTask(db, task) : task);
+    const current = findTask(tasks, key);
+    const { 'dry-run': dryRun, ...options } = values;
+    advance(command, options, current, (action, next) => transition(tasks, action, key, next));
+    return { dryRun, key, version: Number(values.at), revision: options.revision, checked: ['delivery', 'reviewers'], recorded: false };
+  }
   if (command === 'history') return taskHistory(loadLedger(), positionals[0], values);
   if (command === 'pending') {
     if (positionals.length) throw new Error('pending 读取本地待办索引，不需要任务键');
@@ -663,7 +702,10 @@ function execute(command, positionals, values) {
     if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };
     let handoffRevision;
     const changed = updateTask(db, key, tasks => {
-      const result = advance(command, values, tasks.find(task => task.key === key),
+      const current = tasks.find(task => task.key === key);
+      const options = command === 'begin' && values.receipt !== undefined && current
+        ? startReceipt(root, current, latestReceipts(current.history, 'orca').worker, values) : values;
+      const result = advance(command, options, current,
         (action, options) => transition(tasks, action, key, options, receipt));
       if (command === 'dispatch') {
         const { state } = currentState(tasks, result, values);
@@ -680,4 +722,14 @@ function execute(command, positionals, values) {
 }
 
 try { console.log(main()); }
-catch (error) { console.error(error.message); process.exitCode = 1; }
+catch (error) {
+  const command = process.argv[2];
+  const help = Object.hasOwn(commands, command) ? ` ${command}` : '';
+  const usage = `tasks.mjs${help} --help`;
+  if (process.argv.includes('--guide')) {
+    const code = String(error.code ?? 'TASK_BLOCKED');
+    const hint = code.startsWith('ERR_PARSE_ARGS') ? '按帮助修正参数' : '核对当前状态、授权和原回执；不自动重发';
+    console.error(JSON.stringify({ code, message: error.message, hint, usage }));
+  } else console.error(`${error.message}\n参数：${usage}`);
+  process.exitCode = 1;
+}

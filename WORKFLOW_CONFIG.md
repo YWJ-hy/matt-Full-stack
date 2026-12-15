@@ -123,6 +123,13 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 ### 精简回执与同版交接
 
+1.40 起无需新增配置，旧命令、默认输出、交接修订和已有账本继续有效。工具参数从对应子命令 `--help` 获取，日常不读 `.matt/runtime/` 的实现。以下简写从共同父目录运行，以 `node .matt/runtime/tasks.mjs` 开头。
+
+- `intake`、`handoff`、`check`、`context`、`summary` 可加 `--lean`。保留固定角色正文与业务依据；`relativeFiles` 相对 `specs`，`roleScenes` 按端列场景，`sceneCases` 按场景列用例，空依赖列表可能省略。精简和完整环境的复用修订分开。需要原字段时去掉开关，不与 `--brief` 混用。
+- `context <键> --view worker|review|verify` 只查本步启动、派审或验收组合，Orca 派发加 `--host orca`。不代替接单或首次交接。`intake`、`context`、`dispatch`、`begin` 可加 `--guide` 取 `next.args` 与 `next.requires`，用真实值补齐参数，版本冲突先重查，不自动执行或重试。
+- `prepare <键> --for dispatch|worker|review` 按父层 `references/claims.md` 准备同版材料，不派发。`begin --receipt` 校验已有 Orca 启动回执再登记；`complete --dry-run` 复用交付检查但不更新版本。检查不代表验收、批准或测试。
+- `node .matt/runtime/review.mjs <prepare|check|worktree|merge> --help` 分别给出补丁制备、同版复核、隔离树与合并预检入参。仅处理明确指定的文件，路径用仓内相对路径和 `/`，补丁留在 `.matt/private/reviews/`。合并检查依赖 Git 的 `merge-tree --write-tree`，不支持时使用隔离试合并。不合回、不清理用户工作树。
+
 在共同父目录用 `node .matt/runtime/tasks.mjs` 执行以下子命令。旧索引可继续使用，原命令默认输出不变。
 
 - `finalize <需求ID> --brief` 和 `resume <需求ID> --brief` 查看各端状态、未验证项、阻塞、联调结果和提醒，续做另列 `steps`。`progress.unpassedScenes` 只列未通过的映射场景。摘要标记 `brief: true`，需要完整场景、候选 SHA、审查或验收证据时去掉 `--brief`；摘要本身不是交付凭据。

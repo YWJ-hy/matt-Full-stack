@@ -6,7 +6,7 @@ import { source } from '../src/release.mjs';
 import { get, put, repo, run, snapshot, temp } from '../tests/helpers.mjs';
 
 const names = ['fast', 'standard', 'full', 'repair', 'resume'];
-const { values } = parseArgs({ options: { usage: { type: 'string' }, baseline: { type: 'string' } } });
+const { values } = parseArgs({ options: { usage: { type: 'string' }, baseline: { type: 'string' }, 'same-flow': { type: 'boolean' } } });
 const usage = values.usage ? JSON.parse(readFileSync(values.usage, 'utf8')) : {};
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 if (!object(usage) || Object.entries(usage).some(([mode, items]) => !['baseline', 'optimized'].includes(mode) ||
@@ -44,41 +44,50 @@ function deliver(call, id, role, optimized) {
   const revision = optimized ? claim.handoffRevision : call('handoff', key).handoffRevision;
   const identity = ['--claim-id', claim.claimId];
   call('sent', key, '--actor', 'matt', ...identity, '--at', String(claim.version), '--evidence', 'message', '--brief');
-  const intake = call('intake', key, ...optimized ? ['--revision', revision] : []);
+  const ownerCall = (...args) => call.as(role, ...args);
+  const intake = ownerCall('intake', key, ...optimized ? ['--revision', revision] : []);
   if (optimized) assert.equal(intake.task.handoffRevision, revision);
-  else call('handoff', key, '--revision', revision, '--brief');
+  else ownerCall('handoff', key, '--revision', revision, '--brief');
   const owner = ['--actor', role, '--brief'];
-  const accepted = call('begin', key, ...owner, ...identity, '--at', String(intake.task.version));
-  let state = call('begin', key, ...owner, ...identity, '--at', String(accepted.version), '--tree', `tree-${key}`,
+  const accepted = ownerCall('begin', key, ...owner, ...identity, '--at', String(intake.task.version));
+  let state = ownerCall('begin', key, ...owner, ...identity, '--at', String(accepted.version), '--tree', `tree-${key}`,
     '--tree-evidence', 'checkout', '--worker', `worker-${key}`, '--evidence', 'start');
-  const worker = call('handoff', key, '--revision', revision);
+  const worker = call.as('worker', 'handoff', key, '--revision', revision);
   if (tier === 'full') {
-    state = call('progress', key, ...owner, '--at', String(state.version), '--contract', worker.readiness.contract.digest, '--evidence', 'contract v1');
+    state = ownerCall('progress', key, ...owner, '--at', String(state.version), '--contract', worker.readiness.contract.digest, '--evidence', 'contract v1');
   }
-  if (id === 'repair') state = call('progress', key, ...owner, '--at', String(state.version), '--stage', 'test', '--evidence', 'reproduced; regression and original case');
+  if (id === 'repair') state = ownerCall('progress', key, ...owner, '--at', String(state.version), '--stage', 'test', '--evidence', 'reproduced; regression and original case');
   const axes = tier === 'full' ? ['standards', 'spec'] : ['standards,spec'];
-  for (const axis of axes) assert.equal(call('handoff', key, '--revision', revision).version, state.version, axis);
+  for (const axis of axes) assert.equal(call.as('reviewer', 'handoff', key, '--revision', revision).version, state.version, axis);
   const reviewers = axes.flatMap((axis, index) => ['--reviewer', `review-${key}-${index}:${axis}`]);
-  const receipt = call('complete', key, ...owner, '--at', String(state.version), ...reviewers, '--revision', `patch-${role}`,
+  const receipt = ownerCall('complete', key, ...owner, '--at', String(state.version), ...reviewers, '--revision', `patch-${role}`,
     '--tests', 'fixture tests', '--standards', 'fixture standards', '--spec', 'fixture spec', '--evidence', 'fixture delivery');
   assert.equal(receipt.status, 'delivered');
   return key;
 }
 
 function measure(mode, toolkit) {
-  const optimized = mode === 'optimized';
+  const lean = mode === 'optimized';
+  const optimized = lean || values['same-flow'];
   const root = temp('benchmark-');
   const raw = (...args) => run(root, process.execPath, ['.matt/runtime/tasks.mjs', ...args]).trim();
   const scenarios = {};
+  const byCommand = {}, byRole = {};
   try {
     prepare(root, toolkit);
     let previous;
     for (const name of names) {
       const metrics = { commands: 0, outputChars: 0, launchedAgents: 0, hostTokens: usage[mode]?.[name] ?? null };
-      const call = (...args) => {
+      const call = (...args) => call.as('matt', ...args);
+      call.as = (role, ...args) => {
+        if (lean && ['intake', 'check', 'handoff'].includes(args[0])) args.push('--lean');
+        if (lean && args[0] === 'context') args.push('--view', 'verify');
         const output = raw(...args);
-        metrics.commands++;
-        metrics.outputChars += [...output].length;
+        const size = [...output].length;
+        for (const row of [metrics, byCommand[args[0]] ??= { commands: 0, outputChars: 0 }, byRole[role] ??= { commands: 0, outputChars: 0 }]) {
+          row.commands++;
+          row.outputChars += size;
+        }
         return JSON.parse(output);
       };
       const environment = previous ? ['--if-revision', previous.environmentRevision] : [];
@@ -117,7 +126,7 @@ function measure(mode, toolkit) {
     const counts = Object.values(scenarios).map(item => item[field]);
     total[field] = counts.includes(null) ? null : counts.reduce((sum, value) => sum + value, 0);
   }
-  return { version: JSON.parse(get(toolkit, 'package.json')).version, scenarios, total };
+  return { version: JSON.parse(get(toolkit, 'package.json')).version, scenarios, total, byCommand, byRole };
 }
 
 console.log(JSON.stringify({ baseline: measure('baseline', resolve(values.baseline ?? source)), optimized: measure('optimized', source) }, null, 2));

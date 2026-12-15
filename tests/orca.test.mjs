@@ -804,6 +804,69 @@ test('Orca 合并接单和交付使用同一派审参数，返修续接原 worke
   assert.equal(call(...complete, ...override).status, 'delivered');
 });
 
+test('工作流按子命令查帮助不触发写入，精简交接、启动核验和交付预检沿用实际任务门禁', () => {
+  const { root, frontend } = fixture();
+  snapshot(frontend);
+  const base = run(frontend, 'git', ['rev-parse', 'HEAD']).trim();
+  const entry = '.matt/runtime/tasks.mjs';
+  const raw = (...args) => run(root, process.execPath, [entry, ...args]);
+  const call = (...args) => JSON.parse(raw(...args));
+  const denied = (...args) => run(root, process.execPath, [entry, ...args], 1);
+  const key = 'frontend/change';
+  for (const name of raw('--help').trim().split('\n')[1].split(' ')) {
+    const help = raw(name, '--help');
+    assert.ok(help.startsWith(`tasks.mjs ${name}`));
+    assert.doesNotMatch(help, /undefined/);
+  }
+  assert.match(raw('dispatch', key, '--help'), /必填 --tier[\s\S]+必填 --actor/);
+  assert.ok(!existsSync(join(root, '.matt/private/tasks.json')));
+  put(root, 'spec/change/task.md', 'UX: none 沿用现状\n按钮改为保存');
+  put(root, 'docs/agents/roles/frontend.md', '使用团队组件');
+  put(root, '.matt/sessions.json', { version: 1, roles: { frontend: { agent: 'codex', model: 'test', effort: 'high' } } });
+  const claimed = call('dispatch', key, '--tier', 'fast', '--actor', 'matt', '--basis', 'approved', '--return-to', 'chat', '--brief', '--guide');
+  const revision = ['--revision', claimed.handoffRevision];
+  const prepare = ['prepare', key, ...revision, '--checkout', frontend, '--base', base, '--scope', 'S1', '--tests', 'unit', '--host', 'orca', '--for'];
+  assert.equal(call(...prepare, 'dispatch').claimId, claimed.claimId);
+  assert.match(denied(...prepare, 'worker'), /接单/);
+  assert.equal(call(...claimed.next.args, '--evidence', 'sent').status, 'sent');
+  const intake = call('intake', key, ...revision, '--host', 'orca', '--session', 'owner', '--lean', '--guide');
+  assert.deepEqual(intake.task.next.requires, ['actor']);
+  assert.equal(JSON.parse(denied('intake', key, '--revision', 'old', '--guide')).code, 'TASK_BLOCKED');
+  assert.match(denied(...prepare, 'worker', '--agent', 'claude'), /仅覆盖派审/);
+  const accepted = call(...intake.task.next.args, '--actor', 'owner', '--guide');
+  assert.equal(accepted.next.action, 'record-start');
+  const job = call(...prepare, 'worker');
+  assert.deepEqual(job.session.workerArgs, ['--agent', 'codex', '--model', 'test', '--effort', 'high']);
+  put(root, 'docs/agents/roles/frontend.md', '新约束');
+  const packet = JSON.parse(run(frontend, process.execPath, job.read));
+  assert.equal(packet.roleConstraints.content, '使用团队组件');
+  assert.equal(join(packet.documents.specs, packet.documents.relativeFiles.task), join(root, 'spec/change/task.md'));
+  assert.match(denied('handoff', key, '--revision', 'old', '--lean'), /交接修订/);
+  const receipt = '.matt/private/receipt.json';
+  const start = [...accepted.next.args, '--receipt', receipt];
+  const actual = { key, claimId: claimed.claimId, worker: 'worker', evidence: 'run/1', agent: 'codex', model: 'test', effort: 'high' };
+  put(root, receipt, { ...actual, model: 'wrong' });
+  assert.match(denied(...start), /model/);
+  put(root, receipt, actual);
+  assert.equal(call(...start).status, 'working');
+  assert.match(denied(...start), /接单状态/);
+  assert.equal(call(...prepare, 'worker').session.resumeWorker, 'worker');
+  assert.equal(call(...prepare, 'review', '--input', base).reviewers[0].access, 'read-only');
+  const context = call('context', key, '--view', 'review', '--guide', '--host', 'orca');
+  assert.equal(context.session, undefined);
+  const complete = [...context.next.args, '--revision', 'patch', '--tests', 'unit', '--standards', 'report-A', '--spec', 'report-B', '--evidence', 'delivery'];
+  const index = get(root, '.matt/private/tasks.json');
+  assert.match(denied(...complete, '--reviewer', 'worker:standards,spec', '--dry-run'), /独立/);
+  complete.push('--reviewer', 'other:standards,spec');
+  assert.equal(call(...complete, '--dry-run').recorded, false);
+  assert.equal(get(root, '.matt/private/tasks.json'), index);
+  assert.equal(call(...complete).status, 'delivered');
+  const verify = call('context', key, '--view', 'verify', '--guide');
+  assert.equal(verify.candidate, call('context', key).candidate);
+  assert.equal(verify.reviewers, undefined);
+  assert.equal(call(...verify.next.args, '--result', 'not-run', '--evidence', 'off').status, 'delivered');
+});
+
 test('Orca 合并接单绑定当前 bot，命中环境修订也重新验证身份与仓库', () => {
   const team = fixture(), homes = installAll(team);
   const quick = extra => doctor({ ...team.options('frontend', homes.frontend), quick: true, intake: true, session: 'chat', ...extra });
@@ -820,6 +883,10 @@ test('Orca 合并接单绑定当前 bot，命中环境修订也重新验证身�
   const claim = JSON.parse(run(team.root, process.execPath, ['.matt/runtime/tasks.mjs', 'dispatch', task,
     '--tier', 'fast', '--actor', 'matt', '--return-to', 'origin', '--basis', 'approved']));
   assert.equal(quick({ task, revision: claim.handoffRevision }).task.claimId, claim.claimId);
+  const lean = quick({ task, revision: claim.handoffRevision, lean: true, guide: true });
+  assert.equal(lean.task.next.args[0], 'sent');
+  assert.equal(quick({ task, lean: true, ifRevision: lean.environmentRevision }).reused, true);
+  assert.equal(quick({ task, ifRevision: lean.environmentRevision }).reused, false);
   assert.throws(() => quick({ task, revision: 'wrong' }), /交接修订/);
   const { pendingRevision } = quick({ pending: true });
   assert.deepEqual(quick({ pending: true, ifPending: pendingRevision }).pendingDelta.added, []);

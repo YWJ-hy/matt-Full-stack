@@ -10,6 +10,56 @@ import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
 
 const cli = (cwd, args, status = 0, release = source) => run(cwd, process.execPath, [join(release, 'bin/matt.mjs'), ...args], status);
 
+test('按清单制备和复核补丁，隔离检查工作树与合并冲突，不改实际索引、目标或用户文件', () => {
+  const root = temp('review-'), ui = repo(root, 'ui', true), api = repo(root, 'api', false);
+  put(ui, 'delete.md', 'old');
+  snapshot(ui); snapshot(api);
+  cli(root, ['init', '--apply', '--e2e', 'off']);
+  const git = (...args) => run(ui, 'git', args).trim();
+  const base = git('rev-parse', 'HEAD');
+  const target = git('branch', '--show-current');
+  const tree = join(root, 'ui-task');
+  git('worktree', 'add', '-qb', 'task', tree, base);
+  const review = (command, args, status = 0) => run(root, process.execPath, ['.matt/runtime/review.mjs', command, 'frontend', ...args], status);
+  const inputs = ['--checkout', tree, '--base', base, '--target', target, '--branch', 'task'];
+  assert.equal(JSON.parse(review('worktree', inputs)).isolated, true);
+  assert.match(review('worktree', ['--checkout', api, '--base', base, '--target', target], 1), /本端仓库/);
+  put(tree, 'README.md', 'branch change'); snapshot(tree);
+  const candidate = run(tree, 'git', ['rev-parse', 'HEAD']).trim();
+  assert.match(review('worktree', inputs, 1), /HEAD/);
+  const merge = ['--target', target, '--head', candidate, '--base', base];
+  assert.equal(JSON.parse(review('merge', merge)).conflicts, false);
+  put(ui, 'README.md', 'target change'); snapshot(ui);
+  assert.match(review('merge', merge, 1), /前移/);
+  assert.equal(JSON.parse(review('merge', merge.slice(0, 4), 2)).conflicts, true);
+  const targetSha = git('rev-parse', 'HEAD');
+  put(ui, 'README.md', 'staged'); git('add', 'README.md'); put(ui, 'README.md', 'final');
+  unlinkSync(join(ui, 'delete.md'));
+  put(ui, '新增 文件.txt', 'new file'); put(ui, 'unrelated.txt', 'excluded'); put(ui, '.env', 'excluded');
+  const before = git('status', '--porcelain');
+  const start = ['--checkout', ui, '--base', base];
+  const args = [...start, '--file', 'README.md', '--file', 'delete.md', '--file', '新增 文件.txt'];
+  const packet = JSON.parse(review('prepare', args));
+  assert.match(get(root, relativePath(packet.patch)), /\+final/);
+  assert.doesNotMatch(get(root, relativePath(packet.patch)), /excluded|\+staged/);
+  assert.equal(JSON.parse(review('check', [...args, '--revision', packet.revision])).sha256, packet.sha256);
+  const committed = JSON.parse(review('prepare', [...start, '--head', targetSha, '--file', 'README.md']));
+  assert.match(get(root, relativePath(committed.patch)), /\+target change/);
+  assert.match(review('prepare', [...start, '--file', '.env'], 1), /私有/);
+  assert.match(review('prepare', [...start, '--file', '../api/README.md'], 1), /路径/);
+  assert.match(review('prepare', [...args, '--file', 'missing.txt'], 1), /清单/);
+  assert.equal(git('status', '--porcelain'), before);
+  assert.equal(git('show', ':README.md'), 'staged');
+  assert.equal(git('rev-parse', 'HEAD'), targetSha);
+  put(ui, 'README.md', 'rework');
+  assert.match(review('check', [...args, '--revision', packet.revision], 1), /变化/);
+
+  function relativePath(path) {
+    assert.ok(path.startsWith(join(root, '.matt/private/reviews')));
+    return path.slice(root.length + 1);
+  }
+});
+
 test('团队首次选择后端，新同事克隆后按相对路径复用文档，初始化不写入子仓', () => {
   const work = temp('team-docs-'), ui = repo(work, 'ui', true), api = repo(work, 'api', false);
   put(ui, 'spec/example.test.js', '// test directory'); snapshot(ui);

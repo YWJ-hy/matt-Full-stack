@@ -59,6 +59,10 @@ function versions(workspace) {
 }
 
 async function main() {
+  if (process.argv.includes('--help')) {
+    console.log('run.mjs plan 查 E2E 配置；Midscene 用 setup|selftest <前端端口> <后端端口>、chromium|model-config|model|doctor 或 nodes|test [e2e/cases/文件.yaml]。');
+    return 0;
+  }
   if (relative(root, resolve(runtime, '../..')) || !existsSync('.matt/manifest.json')) throw new Error('请从已初始化的共同父目录运行');
   const workflow = parseWorkflow(readFileSync(workflowPath, 'utf8'));
   const { e2e } = workflow;

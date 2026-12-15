@@ -7,7 +7,7 @@
 1. 从消费父目录运行 `node .matt/runtime/sessions.mjs <frontend|backend> --worktree-base`（Orca 追加 `--host orca`）。记录本端原 checkout、branch、sha、dirty 及最终目标 targetBranch、targetSha。默认目标是本端当前分支，指定其他已约定的本地目标用 `--target-branch <分支>`。本端处于 detached HEAD、尚无提交或目录无法核实时，须先确认基线。
 2. 实际开工点为 startSha。独立任务默认从目标提交开始。依赖前序代码时追加 `--requires-sha <前序交付的本仓完整提交>`，多项可重复。需要组合起点时追加 `--start-sha <已核实提交>`，解析器核对它包含每项指定依赖。核对起点到目标的差异，排除无关的未合入工作。依赖只有补丁、未提交的本地改动或属于另一仓时，分别等待同仓提交或登记为跨仓交付条件。
 3. Orca 接单方按[派单记录](claims.md)先 accept，再选择本仓，从 startSha 创建独立任务分支，使用 `--setup inherit`，由 Orca 执行仓库 `orca.yaml` 的策略。成功回执对应的一次初始化供所有阶段复用。创建结果不明时先用任务分支、工作树 ID 及原运行回执查找；钩子仍在运行则等待，失败则记录具体步骤。其他宿主优先复用成功的创建钩子，剩余初始化按仓库约定完成。
-4. 在新会话核对原、新 checkout 的 `git rev-parse --path-format=absolute --git-common-dir` 指向同一仓，实际根目录独立，任务分支有名且不同于目标，`git rev-parse HEAD` 等于 startSha。不能原生绑定则记为待派。保持同事的工作区、未提交改动与无关 PR 完整。
+4. 运行 `node .matt/runtime/review.mjs worktree <frontend|backend> --checkout <新树根> --base <startSha> --target <最终目标分支> --branch <任务分支>` 核对同仓、隔离、分支和 HEAD。对照实际建树及初始化回执；不能绑定则记为待派。保留他人工作区和未提交改动。
 5. 宿主 setup 完成后，接单方在实际任务树根目录执行第 1 步返回的 `worktreeSetup.argv`，把输出与工作树 ID 一起记入 `progress --evidence`。worker 启动后用 `start` 登记启动回执。返修或续接时核对原树和回执，在原树再次执行该命令。
 
 **CodeGraph 按仓识别。** 本端原 checkout 或任务树根目录有 `.codegraph/`（支持 `CODEGRAPH_DIR`）或 `codegraph.json` 时，运行器在任务树内执行 `codegraph status --json .`。缺索引时执行 `codegraph init --yes .`，有待索引改动时执行 `codegraph sync .`，宿主钩子已准备好最新索引时直接复用。两端分别判断，未启用的一端返回 `skipped`。CLI 缺失或索引失败时，把错误记入回执，查询改用源码和 `rg`。工作树身份不符时先纠正绑定。派单补丁只包含业务改动，CodeGraph 生成的本地文件留在各自的树中。
@@ -15,6 +15,8 @@
 只读 reviewer 按[审查指南](review.md)绑定待审提交或基线加核实过的完整补丁，并记录实际输入。只读审查工作树没有待合回的实现分支。可使用与待审内容一致的现成索引，其余情况直接读取源码和补丁。
 
 ## 与同事的改动试合并
+
+获取最新上游后可用 `node .matt/runtime/review.mjs merge <frontend|backend> --target <本地目标分支> --base <预期目标SHA> --head <候选SHA>` 预检。核对 `targetSha`、`upstreamSha`，冲突退出 2，错误退出 1；不抓取、不合并，不替代真实组合测试或授权。
 
 1. 按实际依赖排序。核对记录中的本地目标，读取该分支配置的 upstream（`git branch -vv`）。如有共享远端，先 fetch 对应远端，核对实际跟踪分支、是否仍存在及双方提交。用 `git rev-list --left-right --count <本地目标SHA>...<上游SHA>` 判断前移或分叉。记下本地、上游及项目约定的实际落地目标 SHA。存在分叉时明确两侧应纳入的变更；仅在本任务明确依赖时纳入尚未合入的同事分支。
 2. 由宿主准备隔离的试合并工作树，在核实的目标上合入本批选定的任务提交，记录各输入及试合并结果 SHA。已有提交可用快进；存在分叉时保留双方意图。只有补丁时先按[审查指南](review.md)验证完整性，形成可合并提交需有相应授权。在试合并及测试期间，目标分支保持原位。

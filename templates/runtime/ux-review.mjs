@@ -188,7 +188,12 @@ function choose(root, id, data, command, values) {
 function main(root, argv) {
   const [command, id, ...args] = argv;
   const flags = { choose: ['return-to'], 'record-choice': ['id', 'via', 'event', 'quote'], prepare: ['return-to', 'revision'], confirm: ['id', 'via'] };
-  if (!Object.hasOwn(flags, command)) throw new Error('ux-review.mjs choose|record-choice|prepare|confirm <需求ID> [选项]');
+  if (command !== '--help' && !Object.hasOwn(flags, command)) throw new Error('ux-review.mjs choose|record-choice|prepare|confirm <需求ID> [选项]');
+  if (argv.includes('--help')) {
+    const inputs = { 'return-to': '原用户会话', id: '问题ID', via: 'orca|codex|desktop', event: '已有用户消息ID', quote: '原话', revision: '方案修订' };
+    const commands = command === '--help' ? Object.keys(flags) : [command];
+    return commands.map(name => `ux-review.mjs ${name} <需求ID> ${flags[name].map(flag => `--${flag} <${inputs[flag]}>`).join(' ')}`).join('\n') + '\n已有选择才附 --event 和 --quote；新方案送审才需 --revision。';
+  }
   const { values } = parseArgs({ args, options: Object.fromEntries(flags[command].map(f => [f, { type: 'string' }])) });
   const data = requirement(root, id);
   if (command === 'choose' || command === 'record-choice') return choose(root, id, data, command, values);
@@ -227,6 +232,9 @@ function main(root, argv) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { console.log(encode(main(fileURLToPath(new URL('../../', import.meta.url)), process.argv.slice(2))).trimEnd()); }
+  try {
+    const result = main(fileURLToPath(new URL('../../', import.meta.url)), process.argv.slice(2));
+    console.log(typeof result === 'string' ? result : encode(result).trimEnd());
+  }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

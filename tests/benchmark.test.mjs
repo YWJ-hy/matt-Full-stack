@@ -22,6 +22,11 @@ test('工作流基准区分 CLI 输出、模拟回执与宿主用量，五类场
     assert.ok(current.outputChars > 0);
   }
   assert.ok(results.optimized.total.outputChars < results.baseline.total.outputChars);
+  for (const breakdown of [results.optimized.byRole, results.optimized.byCommand]) {
+    assert.equal(Object.values(breakdown).reduce((sum, row) => sum + row.outputChars, 0), results.optimized.total.outputChars);
+  }
+  assert.equal(results.optimized.byRole.reviewer.commands, 8);
+  assert.equal(results.optimized.byRole.worker.commands, 6);
   put(dir, 'usage.json', { optimized: { fast: -1 } });
   assert.match(run(dir, process.execPath, command, 1), /Token/);
 });

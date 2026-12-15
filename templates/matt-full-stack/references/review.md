@@ -20,7 +20,9 @@ Orca 按仓派审。Matt 派单和责任端直收都由接单的 Frontend 或 Ba
 
 **提交审查。** 若审查范围是已提交的改动，确认 `git diff <起始SHA>...<待审SHA>` 非空且恰好覆盖该范围，核对 reviewer 的 HEAD 等于待审 SHA。轻量单审在这份差异上直接完成两项检查。双审可调用 `$mattpocock-skills:code-review` 组织两路，以起始 SHA 为固定点。若只审其中部分文件，改用 `git diff --binary --no-ext-diff --no-textconv <起始SHA> <待审SHA> -- <限定路径…>` 生成限定范围的补丁，按下方核对、派审；不混入工作树。指定范围没有差异则报告无待审改动。
 
-**补丁审查。** 只要本单还有未提交内容，就交付从起始 SHA 到本次最终文件状态的一份完整补丁，不调用只读 `...HEAD` 的原版入口。在仓库根目录用以下 Git 命令生成，路径换成本单逐一确认的文件，补丁保存在 checkout 外的本地私有位置：
+**补丁审查。** 还有未提交内容时，不用 `...HEAD`。从共同父目录执行 `node .matt/runtime/review.mjs prepare <frontend|backend> --checkout <根目录> --base <起始SHA> --file <本单相对文件>`，逐一重复 `--file`，重命名列新旧两项。只审提交的部分文件才追加 `--head <待审SHA>`。先排除凭据、他人改动和私有材料。核对 `files`，将同一 `patch`、`sha256` 和基线交给每位 reviewer。交付前将 `prepare` 换为 `check`，保留原参数加 `--revision <补丁回执revision>`，不一致则复审。此检查不证明清单无遗漏或审查通过。
+
+### 旧工具手动制备（新命令成功则跳过）
 
 - 已跟踪路径（含删除）：`git diff --binary --no-ext-diff --no-textconv <起始SHA> -- <本单路径…>`。这里刻意不用 `--cached` 或 `...HEAD`，以包含已提交、已暂存及未暂存的最终差异。
 - 未跟踪的新文件：逐个追加 `git diff --no-index --binary --no-ext-diff --no-textconv -- /dev/null <新文件>` 的输出；此命令退出 1 表示有差异。只收本单文件，不附私钥、凭据或私有报告。
@@ -30,7 +32,7 @@ Orca 按仓派审。Matt 派单和责任端直收都由接单的 Frontend 或 Ba
 
 调查线索仅供定位。每位 reviewer 都要独立核实本人负责范围的源码、调用方与固定差异，不得采信调查者或实现者的结论代替检查。调查 SHA 不等于审查基线。
 
-有实现单时按[同版交接](claims.md#同版交接)复核原引用，向每位 reviewer 传 `handoff <键> --revision <交接修订>` 的读取命令和固定审查输入。每人独立取得首次认领的 `roleConstraints` 全文和同版依据，报告检查适用条目；不可访问时由派审方核实后附同版全文。独立的只审查请求在接单时用 `docs.mjs --role <frontend|backend>` 读取目标仓角色约束，两轴共用这份输入。
+有实现单时向每位 reviewer 传 `handoff <键> --revision <交接修订> --lean` 和固定审查输入。各自核对 `roleConstraints` 全文和同版依据；无法访问才由派审方核实后附全文。只审查请求用 `docs.mjs --role <frontend|backend>` 取同一份约束。工作流参数查子命令 `--help`，不读工具源码猜用法；业务代码照常核实。
 
 前端明确启用 Impeccable 时，前端 reviewer（双审时由 Standards）从共同父目录运行 `node .matt/runtime/design.mjs review --sha <待审SHA> --target <文件或目录>`。多个目标重复传 `--target`。补丁模式使用**起始 SHA**，追加 `--patch <完整补丁绝对路径> --patch-sha256 <已核对的摘要>`。工具在临时目录还原候选并扫描。记录输入版本、目标、配置和报告位置。退出 0 的 `clean` 表示该次扫描无发现，`skipped` 表示按配置跳过，退出 2 表示有发现，退出 1 记作未扫描。将 Frontend 收尾检查另列。两轴审查与业务验收按各自依据出结论。
 

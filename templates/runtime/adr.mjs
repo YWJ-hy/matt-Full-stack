@@ -30,10 +30,12 @@ function record(path, text) {
   } finally { unlinkSync(temp); }
 }
 
-try {
+const usage = '用法：adr.mjs record <已授权的 ADR 绝对路径> [UTF-8 草稿文件，默认读标准输入] 或 adr.mjs read <ADR 绝对路径>';
+if (process.argv.includes('--help')) console.log(usage);
+else try {
   const [operation, target, draft, ...rest] = process.argv.slice(2);
   if (!target || rest.length || !['record', 'read'].includes(operation) || (operation === 'read' && draft)) {
-    throw new Error('用法：adr.mjs record <已授权的 ADR 绝对路径> [UTF-8 草稿文件，默认读标准输入] 或 adr.mjs read <ADR 绝对路径>');
+    throw new Error(usage);
   }
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const path = projectMarkdownPath(root, json(root, '.matt/workspace.json'), target);

@@ -1,0 +1,154 @@
+import { relative } from 'node:path';
+
+const help = {
+  intake: ['合并接单 → environment、task；无键须传 --role，有交接须传 --revision'],
+  pending: ['查询待续需求'], checkpoint: ['预览进度 → previewRevision；确认存档用 --apply --if-revision'],
+  resume: ['按需求 ID 或已绑定的 #编号续查'], issue: ['预览工单同步，获授权后才 --apply'],
+  list: ['查重或按键、状态、责任端筛选'], history: ['读取需求事件；--since-version 配合 --task'],
+  split: ['查询拆分预案；--return-to 发起，--id + --via 核实答复，不授权开工'],
+  check: ['检查场景、用例和依赖 → packages、issues'], summary: ['按键查询验收组合 → candidate、targets'],
+  context: ['查询状态和下一步 → version、next；--view 按用途精简'],
+  handoff: ['取交接修订；传 --revision 取得同版依据和角色约束全文'],
+  migrate: ['迁移旧任务索引，不需要任务键'], approve: ['登记批准；旧单修订须 --at', 'basis return-to'],
+  dispatch: ['批准并认领 → claimId、version、handoffRevision、next；不发送消息', 'tier basis return-to actor'],
+  prepare: ['生成同版派单正文或启动计划，不发送、不启动。review 需 --input；工具覆盖仅派审', 'for revision scope tests checkout base'],
+  begin: ['先接单；建树后加 --tree + --tree-evidence；启动后加 --worker + --evidence 或 --receipt', 'at actor claim-id'],
+  complete: ['登记同版交付；双审分别传两位独立 reviewer；--dry-run 只校验', 'at actor revision tests standards spec reviewer evidence'],
+  finalize: ['只读汇总交付、验收和未决项'], claim: ['认领已批准任务', 'at actor'],
+  sent: ['登记已核实送达', 'at actor claim-id evidence'], receipt: ['登记送达不明，先核对再续接', 'at actor claim-id evidence'],
+  accept: ['接单，不登记启动', 'at actor claim-id'], start: ['登记开工，已接单须附启动证据', 'at actor claim-id'],
+  progress: ['登记阶段进展、实际树或契约', 'at actor evidence'], deliver: ['仅旧未分档任务交付', 'at actor evidence'],
+  verify: ['登记受验组合实际结果，不执行验收', 'at actor candidate result evidence'], merged: ['登记已获授权且已合入的结果', 'at actor evidence'],
+  hold: ['暂停或返修', 'at evidence'], cancel: ['核实停写后取消', 'at evidence'], follow: ['追加回报会话，不重派', 'return-to'],
+  transfer: ['确认原执行者停写后转给新会话', 'at actor evidence'],
+  'design-hold': ['暂停等待交互选择', 'at revision question option recommendation impact'],
+  'design-answer': ['核验原会话答复', 'at id revision via'],
+  use: ['登记目录使用者', 'at actor'], release: ['释放目录占用', 'at actor'], cleanup: ['锁定已授权的清理，不删除目录', 'at actor evidence'],
+  removed: ['记录目录移除回执', 'at actor evidence'], retain: ['记录保留原因', 'at actor evidence'],
+};
+
+const descriptions = {
+  basis: '批准范围、修订和来源', 'return-to': '原用户会话 ID', needs: '开工依赖键', integration: '组合依赖键',
+  at: '当前 version', tier: 'fast|standard|full', actor: '实际操作会话 ID', 'claim-id': '本次 claimId',
+  brief: '摘要，不含完整交接材料', lean: '精简 JSON；relativeFiles 相对 specs，sceneCases 按场景列用例',
+  guide: '附下一步 args 和待补参数 requires，不授权或执行', view: 'worker|review|verify',
+  role: 'matt|architect|ux|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
+  pending: '含待办', 'if-pending': '同会话 pendingRevision', 'target-branch': 'frontend=分支 或 backend=分支',
+  host: 'orca，其他宿主省略', dual: '强制双审', models: '模型别名文件', model: '模型或别名', effort: '推理强度',
+  agent: '参与者 ID', apply: '实际写入', close: '关闭已获准的工单', repo: '工单仓 owner/repo',
+  requirement: '需求 ID', status: '任务状态', active: '仅在途', task: '任务键', stage: 'implementation|test|review',
+  'since-version': '只看此版本后', id: '问题 ID', via: 'orca|codex|desktop', tree: '实际树 ID', 'tree-evidence': '建树回执',
+  worker: '实际 worker ID', evidence: '真实回执或证据引用', revision: '交接修订 handoffRevision', contract: 'readiness.contract.digest',
+  tests: '测试结果引用', standards: '规范结论引用', spec: '需求结论引用', reviewer: 'ID:standards,spec 或 ID:单轴', unchecked: '未验证项',
+  candidate: '受验时的 candidate', result: 'passed|failed|unverified|not-run', reason: 'rework|blocked', question: '原问题',
+  option: '可选答复', recommendation: '推荐及理由', impact: '影响范围', for: 'dispatch|worker|review',
+  scope: '本次职责与范围', checkout: '实际工作树根路径', base: '起始完整 SHA', input: '固定待审 SHA 或补丁摘要及路径',
+  receipt: 'Orca 启动回执 JSON 相对路径：key、claimId、worker、evidence、agent；隔离时 tree，指定时 model、effort', 'dry-run': '仅预检，不写记录',
+};
+
+export function commandHelp(command, flags) {
+  const [purpose, required = ''] = help[command];
+  const subject = ['pending', 'migrate'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
+    ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'finalize'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
+  const labels = { ...descriptions };
+  if (flags.some(([name]) => name === 'host')) labels.agent = '工具名（派审覆盖）';
+  if (command === 'complete') labels.revision = '交付 SHA 或补丁摘要';
+  if (command.startsWith('design-')) labels.revision = '方案修订';
+  if (command === 'prepare') labels.tests = '本单测试边界';
+  if (command === 'list') labels.role = 'frontend|backend';
+  if (command === 'checkpoint') labels['if-revision'] = '本次 previewRevision';
+  return [`tasks.mjs ${command}${subject}：${purpose}`, ...flags.map(([name, option]) =>
+    `${required.split(' ').includes(name) ? '必填' : '可选'} --${name}${option.multiple ? '（可重复）' : ''} ${labels[name]}`)].join('\n');
+}
+
+export function guideTask(task, options) {
+  if (!task?.next) return;
+  const { next, key, version, claimId, owner, dispatcher, readiness } = task;
+  function suggest(command, known, requires) {
+    next.args = [command, key, '--at', String(version), '--brief'];
+    for (const [name, value] of Object.entries(known)) {
+      if (value === true) next.args.push(`--${name}`);
+      else if (value !== undefined) for (const item of [value].flat()) next.args.push(`--${name}`, item);
+    }
+    next.requires = requires;
+  }
+  const claim = { 'claim-id': claimId };
+  switch (next.action) {
+    case 'claim': return suggest('claim', {}, ['actor']);
+    case 'confirm-dispatch': return suggest('sent', { ...claim, actor: dispatcher }, ['evidence']);
+    case 'begin': return suggest('begin', claim, ['actor']);
+    case 'record-tree': return task.status === 'accepted'
+      ? suggest('begin', { ...claim, actor: owner }, ['tree', 'tree-evidence']) : suggest('progress', { actor: owner }, ['tree', 'evidence']);
+    case 'record-start': return suggest('begin', { ...claim, actor: owner }, ['worker', 'evidence']);
+    case 'publish-contract': case 'confirm-contract':
+      if (readiness.contract.digest) suggest('progress', { actor: owner, contract: readiness.contract.digest }, ['evidence']);
+      return;
+    case 'complete': {
+      const { host, agent, model, effort, models, dual } = options;
+      suggest('complete', { actor: owner, host, agent: host ? agent : undefined, model, effort, models, dual }, ['revision', 'tests', 'standards', 'spec', 'reviewer', 'evidence']);
+      return;
+    }
+    case 'verify':
+      if (task.candidate) suggest('verify', { actor: dispatcher, candidate: task.candidate, 'target-branch': options['target-branch'] }, ['result', 'evidence']);
+  }
+}
+
+function leanMapping(state) {
+  if (!state?.mapping) return state;
+  const { mapping, ...rest } = state;
+  const sceneCases = Object.fromEntries(mapping.map(item => [item.scene, item.cases]));
+  const roleScenes = {};
+  for (const { scene, roles } of mapping) for (const role of roles) (roleScenes[role] ??= []).push(scene);
+  return { ...rest, sceneCases, roleScenes };
+}
+
+function documents(layout, specs = layout?.specs) {
+  if (!layout?.files || !specs) return layout;
+  const { files, folder, ...rest } = layout;
+  const relativeFiles = Object.fromEntries(Object.entries(files).map(([name, path]) => [name, relative(specs, path)]));
+  return { ...rest, relativeFiles };
+}
+
+function leanSession(session) {
+  if (!session) return session;
+  const { workerModelArgs, workspaceRoot, ...launch } = session;
+  return launch;
+}
+
+function leanTask(task, specs) {
+  if (!task) return task;
+  const { historyFile, implementation, reviewRequester, coverage, contract, ...result } = task;
+  if (result.documents) result.documents = documents(result.documents, specs);
+  if (result.readiness) result.readiness = leanMapping(result.readiness);
+  if (result.session) result.session = leanSession(result.session);
+  if (result.reviewers) result.reviewers = result.reviewers.map(leanSession);
+  for (const name of ['needs', 'integration', 'developmentBlockedBy', 'integrationBlockedBy', 'users']) {
+    if (result[name]?.length === 0) delete result[name];
+  }
+  return result;
+}
+
+export function leanOutput(command, result) {
+  if (command === 'summary') return result.map(row => ({ ...row, readiness: leanMapping(row.readiness) }));
+  if (command === 'check') return { ...result, packages: result.packages?.map(leanMapping) };
+  if (command !== 'intake') return leanTask(result);
+  const { environment, task } = result;
+  if (environment) {
+    const { status, specs, agentDocs, fallbackTemplates } = environment.documents;
+    environment.documents = { status, specs, agentDocs, fallbackTemplates };
+    environment.session = leanSession(environment.session);
+    environment.reviewers = environment.reviewers?.map(leanSession);
+  }
+  return { ...result, task: leanTask(task, environment?.documents.specs) };
+}
+
+export function taskView(task, view) {
+  const { key, version, status, tier, next, readiness, developmentBlockedBy, integrationBlockedBy, integrationIssue } = task;
+  const common = { key, version, status, tier, next, readiness: leanMapping(readiness), developmentBlockedBy, integrationBlockedBy, integrationIssue };
+  if (view === 'verify') {
+    const { candidate, targets, acceptance, dispatcher, deliveryEvidence, e2e, integration } = task;
+    return { ...common, candidate, targets, acceptance, dispatcher, deliveryEvidence, e2e, integration };
+  }
+  const { claimId, tree, owner, worker } = task;
+  return { ...common, claimId, tree, owner, worker, ...view === 'worker' ? { session: leanSession(task.session) } : { reviewers: task.reviewers.map(leanSession) } };
+}

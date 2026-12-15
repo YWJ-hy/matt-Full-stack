@@ -2,7 +2,7 @@
 
 ## 评审前委派
 
-新完整功能单遵循父层 `references/coverage.md`。交给架构师的是业务目标、资料及明确排除项，不要求用户补技术稿。交给 Quality 的是本版场景、各端职责与相关协作约束；Matt 收回用例后在共同父目录运行 `node .matt/runtime/tasks.mjs check <需求ID>` 再提交业务评审。
+新完整功能单遵循父层 `references/coverage.md`。交给架构师的是业务目标、资料及明确排除项，不要求用户补技术稿。交给 Quality 的是本版场景、各端职责与相关协作约束；Matt 收回用例后在共同父目录运行 `node .matt/runtime/tasks.mjs check <需求ID> --lean` 再提交业务评审。
 
 普通单由 Matt 直接整理 `task.md`。仅需补专业意见时按下方命令委派对应角色，限定卡内可写范围或只读取证，复用同一张卡。完整单按以下顺序委派。
 
@@ -46,13 +46,15 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 ## 实现派单与回执
 
-同任务、同版本且接收方已有可读依据时，中途按「键与版本｜新增结果及证据位置｜未验证项与阻塞｜下一步或需谁决定」回报，不逐层转贴对话、日志或已知规格。无变化不重复发送进度；原消息仍须按协议答复。换版、换人或引用失效先补齐依据，失败、授权变化与阻塞及时上报。增量消息不能代替实际回执、独立报告和下文完成条件。
+同人同版只报「键与版本｜变化及证据位置｜未验证项与阻塞｜下一步」。无变化不重复发送；原消息仍须答复。换版或换人补齐依据。增量消息不能代替实际回执、独立报告和完成条件。
 
-阶段交付、依赖提醒和原需求续做遵循父层 `references/issues.md`。各端只交回本端范围、实际版本、替身限制、未完场景及恢复条件。Matt 汇总后写入根交付记录，逐项告诉用户哪些可用、哪些仍需验证。只有 Matt 按显式配置同步需求 Issue；工单仓不作为业务工作树来源，不替代下方独立的改库登记。Orca Tasks 仅辅助查看，聊天、卡片和远端状态均不能代替本地证据。
+阶段交付和续做按 `references/issues.md`。各端交回范围、实际版本、替身限制、未完场景和恢复条件，Matt 写入根交付记录并向用户说明。仅 Matt 按显式配置同步需求 Issue；工单仓不作业务工作树来源，不替代改库登记。Orca Tasks、聊天和远端状态不代替本地证据。
 
-业务批准及本任务适用的交互手续齐备后，Matt 派单与前后端直收共用父层 `references/claims.md`。用 `dispatch` 同取 claim 和 `handoffRevision`，正文携带任务键、claimId、批准范围、回报会话与交接修订。接收方在合并接单时用 `--revision` 校验引用并读取固定输入，不重复抄送全文。核实送达后登记 `sent`。有 worker 时由接单方用 `begin` 先接单，再依据实际回执登记工作树与启动。交付用 `complete`。上述登记加 `--brief`，主控存档用 `checkpoint` 同取汇总。直收亲自执行、分步操作与中断恢复按父层 `references/recovery.md` 办理。返修定向续接原会话，已有运行先核对回执。
+业务批准和适用交互手续齐备后，按父层 `references/claims.md` 的日常派单步骤操作：`dispatch` → 核实送达 `sent` → 合并接单校验 `--revision` → `begin` 接单及登记真实建树、启动回执 → `complete`。登记加 `--brief`。直收亲自执行或中断按 `references/recovery.md`。返修续原会话，先核实已有运行。
 
-交接附档位、修订、场景、仓库、checkout、起始 SHA、授权与测试边界、模型解析结果和返回地址。轻量或普通单传已授权 `task.md`，普通单注明本端职责和适用契约。完整单从任务入口选取收件端的实施说明，附共用规则、用例和适用的接口修订。派审沿用同一组输入。使用 `project.json` 的 `documents.specs` 下对应文件的绝对路径和获批修订，用 `documents.agentDocs` 下的工单与领域规则。完整指南在父目录 `.agents/skills/matt-full-stack/references/`。
+生成交接正文用父层 `references/claims.md` 的 `prepare --for dispatch|worker|review`，带 `--host orca`。补上相关场景、契约及附件引用。worker 与 reviewer 各执行一次 `read` 参数数组，`relativeFiles` 相对 `specs`，无需层层复制。新会话无法读取才附同版正文。只传当前职责的约束和证据，不转发项目私有配置。
+
+已取得可核验的 Orca 启动回执文件时，在接单后的 `begin` 用 `--receipt .matt/private/<回执>.json` 替代 `--worker` 和 `--evidence`。文件需含本次 `key`、`claimId`、实际 `worker`、`agent`、启动证据引用 `evidence`，隔离时加 `tree`，配置了模型或强度时加实际 `model`、`effort`。核对宿主原始记录，不从计划填造回执。无此格式或临时指定实现参数时，核对后用原手工登记方式。
 
 需要结果回到派发者时，按当前 `orca-cli` 指南向目标 `bot:<name>` 使用 `--type question`。首次派发用 `--chat new`，续接用 `--chat <原聊天ID>`。正文通过 `--body-file` 传入，子 bot 按消息 ID `reply`。完整所有权交接才用 `handoff`。普通消息送达不表示开工或完成。登记返回的消息 ID；运行时 ID 和进度写入父目录的私有任务记录，最终证据写入任务卡或 `delivery.md`。
 

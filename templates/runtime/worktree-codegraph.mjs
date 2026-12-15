@@ -75,5 +75,6 @@ function prepare(role) {
   return action;
 }
 
-try { console.log(JSON.stringify({ checkout: tree, codegraph: prepare(process.argv[2]) })); }
+if (process.argv.includes('--help')) console.log('worktree-codegraph.mjs <frontend|backend>：从本端任务工作树根目录运行，返回索引检查和初始化回执。');
+else try { console.log(JSON.stringify({ checkout: tree, codegraph: prepare(process.argv[2]) })); }
 catch (error) { console.error(`CodeGraph：${error.message}`); process.exitCode = 1; }

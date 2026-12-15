@@ -62,6 +62,8 @@
 
 日常查重、查状态和[登记回执](templates/matt-full-stack/references/claims.md#日常派单)用 `--brief`，例如 `node .matt/runtime/tasks.mjs context frontend/filters --brief`。不加参数仍返回原有详情。同角色 worker 和 reviewer 用[交接修订](templates/matt-full-stack/references/claims.md#同版交接)核对固定输入，不必在消息里重复粘贴全文。指南按当前阶段读取，无需配置新开关。
 
+**直接调用工作流工具**：例如 `node .matt/runtime/tasks.mjs dispatch --help` 只查本步参数，不读脚本实现。接单与交接用 `--lean`，派审或验收只查 `context <键> --view review` 或 `--view verify`，需要下一步参数才加 `--guide`。`prepare` 可生成同版交接，`review.mjs` 可制备并复核补丁、检查工作树和合并冲突。详见[命令与兼容说明](WORKFLOW_CONFIG.md#精简回执与同版交接)。
+
 在消费父目录运行 `node .matt/runtime/tasks.mjs finalize ticket-claim --brief` 查看阶段摘要。`resume`、`checkpoint` 也支持 `--brief`，去掉它可看详情。保存自动进度不再使轻量单和普通单的交接引用失效。工具结果可以分批展开，不能从截断内容推断检查通过；同版进度只报变化和未决事项，最终交付仍须提供完整依据。
 
 `node .matt/runtime/tasks.mjs finalize ticket-claim` 只读汇总交付、验收、合回与已记录的阶段耗时、Agent 数和返修次数。不会自动合并或清理。

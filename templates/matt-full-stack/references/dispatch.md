@@ -18,13 +18,13 @@
 
 **Orca bot 团队适配。** 实现会话解析命令 `sessions.mjs <角色>` 追加 `--host orca`，本次覆盖可加 `--agent <工具>`、`--model <模型或别名>`、`--effort <强度>`。按 `matt-orca` skill 传 `workerArgs`；有 `resumeWorker` 就续接原会话，不传新启动参数。下文的 `inherit` 约定适用于其他宿主。
 
-用本轮同键接单回执的 `environment.session`、`task.documents.files` 和 `environment.reviewers`；缺项时在共同父目录用 `node .matt/runtime/tasks.mjs context <键>`。未登记且无配置或另指定实现模型时用 `node .matt/runtime/sessions.mjs <角色>`。首次派单使用独立上下文的 subagent 或会话，只发本单；`inherit` 继承模型而非对话。`worktree: true` 时按[工作树指南](worktrees.md)固定起始提交和最终目标，由宿主创建并绑定工作树，随单传核对基线和初始化要求；`false` 复用指定 checkout。记录会话引用、模型来源和宿主已报告的实际模型（如有）、实际目录和 HEAD；无法满足时输出待派提示词。
+复用本轮 `environment.session`、`environment.reviewers` 与 `task.documents.relativeFiles`（相对 `environment.documents.specs`；旧输出 `files` 为绝对路径）。首次派单只发本单，`inherit` 继承模型而非对话。`worktree: true` 按[工作树指南](worktrees.md)固定起点和目标，由宿主创建并绑定；否则复用指定 checkout。记录会话、实际模型、目录、HEAD；不能绑定则交回待派提示词。
 
 > 你的工作目录是 `<本端 checkout 绝对路径>`，基线是 `<本端起始 SHA>`。遵循本仓指令，只编辑本单涉及的实现和测试。交付依据是 `<本端实施说明、获批任务包入口、验收用例、适用接口、整组修订与场景 ID，或轻量卡上的具名预期、修复单中的原症状与预期>`。技术接口变更时更新契约，通过 `api.md` 同步修订给使用端。用户可见行为或范围有变时，交 Matt 澄清后继续受影响的工作。自动派单直接按下面的 TDD、测试和审查步骤工作，无需用户再触发实现技能。
 >
 > 从交接的 `documents` 取得目录，缺项再从共同父目录 `<workspaceRoot>` 运行 `node .matt/runtime/docs.mjs`。随单交付本地任务包、共用规则、领域约定及所需术语表/ADR 的可读路径，涉及 triage 时附标签规则。派审时沿用相同约定和交付依据。独立 worktree 无权读取时，由派发者附所需的本地规格和约定正文。
 >
-> 按[同版交接](claims.md#同版交接)运行 `node "<tasks.mjs 绝对路径>" handoff <键> --revision <交接修订>`，核对 `claimId`、批准依据和适用文件。实现与返修遵循首次认领的 `roleConstraints` 全文；`content: null` 表示无附加约束。引用失效先停下核实，不自行采用新版。无法访问时由派发者核实后附上同版材料。
+> 直接执行 `node "<tasks.mjs 绝对路径>" handoff <键> --revision <交接修订> --lean`，已执行同版 `read` 不重复。核对 `claimId`、批准依据、`relativeFiles`（相对 `specs`）和 `roleConstraints` 全文；`content: null` 表示无附加约束。失效停下核实。工作流参数只查对应 `--help`，不读脚本源码；工具故障诊断无解时例外。
 >
 > **CodeGraph 优先。** 在本端实际 checkout 根目录查代码。独立工作树看 `worktreeSetup.argv` 的执行回执，`initialized`、`synced`、`reused` 表示本树索引可用。共享 checkout 或无回执时，仅在本仓有 `.codegraph/`、`CODEGRAPH_DIR` 指定的目录或 `codegraph.json` 时运行 `codegraph status --json .`，确认索引已就绪且属于当前目录。
 >

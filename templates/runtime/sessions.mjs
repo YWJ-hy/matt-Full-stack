@@ -179,6 +179,9 @@ export function sessionPlan(args) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try { console.log(JSON.stringify(sessionPlan(process.argv.slice(2)), null, 2)); }
+  const args = process.argv.slice(2);
+  if (args.includes('--help')) {
+    console.log('sessions.mjs [frontend|backend|standards|spec|review|matt|architect|ux|quality] [--models 映射文件]\nOrca：--host orca [--agent 工具] [--model 模型或别名] [--effort 强度]；审查另需 --repo frontend|backend。\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
+  } else try { console.log(JSON.stringify(sessionPlan(args), null, 2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

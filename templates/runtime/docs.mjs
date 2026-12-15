@@ -123,7 +123,8 @@ export function roleConstraints(root, role, layout = documentLocations(root, jso
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {
+  if (process.argv.includes('--help')) console.log('docs.mjs [--role matt|architect|ux|frontend|backend|quality]：查共享目录；指定角色返回其约束路径、修订和正文。');
+  else try {
     const root = fileURLToPath(new URL('../../', import.meta.url));
     const { values } = parseArgs({ options: { role: { type: 'string' } } });
     const result = values.role === undefined ? documentLocations(root, json(root, '.matt/workspace.json')) : roleConstraints(root, values.role);

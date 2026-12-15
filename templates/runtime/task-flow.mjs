@@ -25,11 +25,12 @@ export function implementationSession(role, options) {
 }
 
 export function taskSessions(task, options, worker) {
+  if (options.view === 'review') return { reviewers: reviewPlan(task, options) };
   const role = task.key.split('/')[0];
   const session = options.host === 'orca' && worker
     ? { role, botRole: role, repository: role, access: 'implementation', worktree: task.isolated, freshContext: false, resumeWorker: worker, workerArgs: [], workerModelArgs: [] }
     : implementationSession(role, options);
-  return { session, reviewers: reviewPlan(task, options) };
+  return options.view === 'worker' ? { session } : { session, reviewers: reviewPlan(task, options) };
 }
 
 export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e } = {}) {

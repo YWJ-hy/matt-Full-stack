@@ -96,7 +96,8 @@ function review(workspace, state, sha, args) {
 }
 
 const [command, ...argv] = process.argv.slice(2);
-try {
+if (process.argv.includes('--help')) console.log('design.mjs context|review --sha <完整SHA> --target <仓内路径> [--checkout 根目录]：context 必传 checkout 且只传一个目标；review 可重复 --target，补丁用基线 SHA 加 --patch <绝对路径> --patch-sha256 <摘要>。');
+else try {
   const { values } = parseArgs({ args: argv, options: { checkout: { type: 'string' }, sha: { type: 'string' }, target: { type: 'string', multiple: true },
     patch: { type: 'string' }, 'patch-sha256': { type: 'string' } } });
   if (!['context', 'review'].includes(command)) throw new Error('design.mjs context|review --sha <完整SHA> --target <项目内路径>');
