@@ -778,7 +778,7 @@ test('完整单 E2E 固定候选、用例和证据，配置变更只影响新批
 
 async function modelSyncFixture() {
   const team = launchFixture();
-  const homes = installAll(team, ['matt', 'quality']);
+  const homes = installAll(team, ['architect', 'quality']);
   const initial = get(team.root, statePath);
   const command = [join(source, 'bin/matt.mjs'), 'update', '--host', 'orca'];
   run(team.root, process.execPath, [...command, '--apply']);
@@ -801,28 +801,28 @@ test('双击同步沿用旧项目绑定，只下发显式变更，暂停、未�
   if (process.platform === 'win32') {
     const launch = status => run(team.backend, 'cmd.exe', ['/d', '/c', '..\\.matt\\sync-orca-models.cmd'], status);
     assert.match(launch(0), /无需同步/);
-    put(root, configPath, { ...team.config, botSettings: { matt: { model: '@missing' } } });
+    put(root, configPath, { ...team.config, botSettings: { architect: { model: '@missing' } } });
     assert.match(launch(1), /models.json/);
   }
   team.bots[0].paused = true;
-  team.config.botSettings = { matt: { agent: 'codex', model: '@lead', effort: 'high' } };
+  team.config.botSettings = { architect: { agent: 'codex', model: '@lead', effort: 'high' } };
   put(root, configPath, team.config);
   put(root, '.matt/private/models.json', { lead: 'lead-one' });
-  put(root, '.matt/sessions.json', { version: 1, roles: { matt: { effort: 'medium' } } });
-  put(homesByRole.matt, 'skills/matt-orca/role.md', 'local');
+  put(root, '.matt/sessions.json', { version: 1, roles: { architect: { effort: 'medium' } } });
+  put(homesByRole.architect, 'skills/matt-orca/role.md', 'local');
   sync(false);
   assert.equal(team.updates.length, 0);
   assert.equal(get(root, statePath), initial);
   assert.match(team.logs.join('\n'), /--model lead-one --effort high/);
   sync();
   sync();
-  assert.deepEqual(team.updates, [['bot', 'set', '--bot', 'bot-matt', '--model', 'lead-one', '--effort', 'high']]);
+  assert.deepEqual(team.updates, [['bot', 'set', '--bot', 'bot-architect', '--model', 'lead-one', '--effort', 'high']]);
   put(root, '.matt/private/models.json', { lead: 'lead-two' });
-  delete team.config.botSettings.matt.effort;
+  delete team.config.botSettings.architect.effort;
   put(root, configPath, team.config);
   sync();
-  assert.deepEqual(team.updates[1], ['bot', 'set', '--bot', 'bot-matt', '--model', 'lead-two']);
-  assert.deepEqual(JSON.parse(get(root, statePath)).bots.matt.synced, { model: 'lead-two' });
+  assert.deepEqual(team.updates[1], ['bot', 'set', '--bot', 'bot-architect', '--model', 'lead-two']);
+  assert.deepEqual(JSON.parse(get(root, statePath)).bots.architect.synced, { model: 'lead-two' });
   delete team.config.botSettings;
   put(root, configPath, team.config);
   assert.throws(sync, /--effort/);
@@ -830,7 +830,7 @@ test('双击同步沿用旧项目绑定，只下发显式变更，暂停、未�
   sync();
   assert.equal(team.updates.length, 2);
   assert.equal(get(root, statePath), initial);
-  assert.equal(get(homesByRole.matt, 'skills/matt-orca/role.md'), 'local');
+  assert.equal(get(homesByRole.architect, 'skills/matt-orca/role.md'), 'local');
   assert.ok(team.bots[0].paused);
   assert.ok(team.calls.every(args => ['agent-context', 'bot list'].includes(args.join(' '))));
 });
@@ -838,7 +838,7 @@ test('双击同步沿用旧项目绑定，只下发显式变更，暂停、未�
 test('双击同步先核对整批身份和派单配置，遇到锁或回执异常立即停止', async () => {
   const team = await modelSyncFixture();
   const { root, initial, sync, homesByRole } = team;
-  const settings = team.config.botSettings = { matt: { model: 'first' }, quality: { agent: 'codex', model: 'second' } };
+  const settings = team.config.botSettings = { architect: { model: 'first' }, quality: { agent: 'codex', model: 'second' } };
   put(root, configPath, team.config);
   assert.throws(sync, /工具仅在创建时指定/);
   settings.quality.agent = 'claude';
@@ -868,7 +868,7 @@ test('双击同步先核对整批身份和派单配置，遇到锁或回执异�
   };
   assert.throws(sync, /bot set 回执/);
   const saved = JSON.parse(get(root, statePath));
-  assert.deepEqual(saved.bots.matt.synced, { model: 'first' });
+  assert.deepEqual(saved.bots.architect.synced, { model: 'first' });
   assert.equal(saved.bots.quality.synced, undefined);
   assert.equal(team.updates.length, 2);
   assert.ok(!existsSync(join(root, lock)));
@@ -877,7 +877,7 @@ test('双击同步先核对整批身份和派单配置，遇到锁或回执异�
 test('按角色创建 Orca 卡片，只向已核实的本机 bot 同步变动，工具不符不重建', () => {
   const team = launchFixture();
   const settings = team.config.botSettings = {
-    matt: { agent: 'codex', model: '@lead', effort: 'high' },
+    architect: { agent: 'codex', model: '@lead', effort: 'high' },
     quality: { agent: 'claude', model: 'quality-model', effort: 'medium' },
     backend: { agent: 'claude', model: 'wrong-provider' },
   };
@@ -886,13 +886,13 @@ test('按角色创建 Orca 卡片，只向已核实的本机 bot 同步变动，
   const preview = doctor(team.options());
   assert.match(preview.bootstrap, /--agent codex --model lead-one --effort high/);
   assert.equal(team.updates.length, 0);
-  const home = team.accept('matt');
-  apply(team.options('matt', home));
+  const home = team.accept('architect');
+  apply(team.options('architect', home));
   const cards = team.calls.filter(args => args[1] === 'create');
-  assert.equal(cards.length, 5);
+  assert.equal(cards.length, 4);
   assert.deepEqual(cards.find(args => args.includes('tickets-quality')).slice(-6), ['--agent', 'claude', '--model', 'quality-model', '--effort', 'medium']);
   assert.ok(!cards.find(args => args.includes('tickets-frontend')).includes('--agent'));
-  assert.deepEqual(team.updates, [['bot', 'set', '--bot', 'bot-matt', '--model', 'lead-one', '--effort', 'high']]);
+  assert.deepEqual(team.updates, [['bot', 'set', '--bot', 'bot-architect', '--model', 'lead-one', '--effort', 'high']]);
   const quality = team.accept('quality');
   apply(team.options());
   assert.equal(team.updates.length, 1);
@@ -903,35 +903,35 @@ test('按角色创建 Orca 卡片，只向已核实的本机 bot 同步变动，
   assert.ok(mismatch.pending.some(item => item.kind === 'bot-agent' && item.role === 'backend'));
   assert.deepEqual(mismatch.sessions.backend.workerArgs, ['--agent', 'codex']);
   assert.equal(team.updates.length, 2);
-  assert.equal(team.calls.filter(args => args[1] === 'create').length, 5);
+  assert.equal(team.calls.filter(args => args[1] === 'create').length, 4);
   put(team.root, '.matt/private/models.json', { lead: 'lead-two' });
   settings.quality.effort = 'high';
   put(team.root, configPath, team.config);
   const pending = doctor(team.options());
   assert.equal(pending.pending.filter(item => item.kind === 'bot-settings').length, 2);
-  assert.equal(pending.sessions.matt.model, 'lead-one');
+  assert.equal(pending.sessions.architect.model, 'lead-one');
   assert.equal(team.updates.length, 2);
   const result = apply(team.options());
-  assert.equal(result.sessions.matt.model, 'lead-two');
-  assert.deepEqual(team.updates.slice(2), [['bot', 'set', '--bot', 'bot-matt', '--model', 'lead-two'], ['bot', 'set', '--bot', 'bot-quality', '--effort', 'high']]);
+  assert.equal(result.sessions.architect.model, 'lead-two');
+  assert.deepEqual(team.updates.slice(2), [['bot', 'set', '--bot', 'bot-architect', '--model', 'lead-two'], ['bot', 'set', '--bot', 'bot-quality', '--effort', 'high']]);
   assert.deepEqual(apply(team.options()).applied, []);
   delete team.config.botSettings;
   put(team.root, configPath, team.config);
   assert.ok(doctor(team.options()).pending.some(item => item.kind === 'bot-unmanage'));
-  assert.deepEqual(apply(team.options()).sessions.matt.workerArgs, []);
+  assert.deepEqual(apply(team.options()).sessions.architect.workerArgs, []);
   assert.equal(team.updates.length, 4);
   assert.equal(get(home, 'MEMORY.md'), 'User-owned memory.');
 });
 
 test('旧 Orca 项目升级保留会话配置和身份，未显式配置不调用新增命令，回执不符不记成功', () => {
   const team = fixture();
-  const home = team.accept('matt');
+  const home = team.accept('architect');
   const settings = { version: 1, roles: { frontend: { worktree: true, model: 'old-model' }, spec: { model: 'inherit' } } };
   put(team.root, '.matt/sessions.json', settings);
-  apply(team.options('matt', home));
+  apply(team.options('architect', home));
   const state = JSON.parse(get(team.root, statePath));
   state.toolkitVersion = '1.37.0';
-  delete state.bots.matt.agent;
+  delete state.bots.architect.agent;
   put(team.root, statePath, state);
   const marker = get(home, markerPath);
   const before = get(team.root, '.matt/sessions.json');
@@ -941,9 +941,9 @@ test('旧 Orca 项目升级保留会话配置和身份，未显式配置不调�
   assert.deepEqual(JSON.parse(get(team.root, configPath)), team.config);
   assert.equal(get(home, markerPath), marker);
   assert.deepEqual(upgraded.sessions.frontend.workerModelArgs, ['--model', 'old-model']);
-  assert.deepEqual(upgraded.sessions.matt.workerModelArgs, []);
+  assert.deepEqual(upgraded.sessions.architect.workerModelArgs, []);
   assert.ok(!team.calls.some(args => ['installed', 'set'].includes(args[1])));
-  team.config.botSettings = { matt: { model: 'new-model' } };
+  team.config.botSettings = { architect: { model: 'new-model' } };
   put(team.root, configPath, team.config);
   assert.throws(() => apply(team.options()), /不支持 bot set/);
   const original = team.client.run;
@@ -956,7 +956,7 @@ test('旧 Orca 项目升级保留会话配置和身份，未显式配置不调�
   };
   assert.throws(() => apply(team.options()), /bot set 回执/);
   assert.equal(attempts, 1);
-  assert.equal(JSON.parse(get(team.root, statePath)).bots.matt.synced, undefined);
+  assert.equal(JSON.parse(get(team.root, statePath)).bots.architect.synced, undefined);
   assert.ok(doctor(team.options()).pending.some(item => item.kind === 'bot-settings'));
 });
 
@@ -970,7 +970,7 @@ test('派单工具按责任仓与审查轴解析，临时切换工具不沿用�
   const roles = {
     frontend: { agent: 'claude', model: 'ui-model', effort: 'medium', reviewers: { standards: { effort: 'low' } } },
     backend: { reviewers: { standards: { agent: 'copilot' }, spec: { agent: 'copilot' } } },
-    standards: shared, spec: shared, matt: { agent: 'codex' }, quality: { agent: 'claude' },
+    standards: shared, spec: shared, architect: { agent: 'codex' }, quality: { agent: 'claude' },
   };
   put(root, '.matt/sessions.json', { version: 1, roles });
   put(root, '.matt/private/models.json', { review: 'review-model' });
@@ -1027,7 +1027,7 @@ test('CodeGraph 指令直接进入指定角色的启动正文，架构调查和�
     assert.match(instruction, /CodeGraph 优先.*实际工作树.*codegraph status --json .*目标版本/);
     assert.match(instruction, /codegraph query .*codegraph callers .*codegraph impact .*未启用.*结果不足.*rg.*源码/);
   }
-  for (const role of ['matt', 'ux', 'quality']) assert.equal(plan(role, ...orca).instruction, undefined);
+  for (const role of ['ux', 'quality']) assert.equal(plan(role, ...orca).instruction, undefined);
   assert.doesNotMatch(JSON.stringify(plan(...orca)), /CodeGraph/);
   for (const checkout of [team.frontend, team.backend]) assert.equal(existsSync(join(checkout, '.codegraph')), false);
 });
@@ -1037,7 +1037,7 @@ test('Orca 合并接单和交付使用同一派审参数，返修续接原 worke
   const entry = '.matt/runtime/tasks.mjs', key = 'frontend/label';
   const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
   const host = ['--host', 'orca'];
-  const dispatch = ['dispatch', key, '--tier', 'fast', '--actor', 'matt', '--return-to', 'origin', '--basis', 'approved'];
+  const dispatch = ['dispatch', key, '--tier', 'fast', '--actor', 'architect', '--return-to', 'origin', '--basis', 'approved'];
   const owner = ['--actor', 'front-chat'];
   const role = { agent: 'claude', model: 'first', reviewers: { spec: { agent: 'codex' }, standards: { agent: 'claude' } } };
   const save = () => put(root, '.matt/sessions.json', { version: 1, roles: { frontend: role } });
@@ -1090,7 +1090,7 @@ test('工作流按子命令查帮助不触发写入，精简交接、启动核�
   put(root, 'spec/change/task.md', 'UX: none 沿用现状\n按钮改为保存');
   put(root, 'docs/agents/roles/frontend.md', '使用团队组件');
   put(root, '.matt/sessions.json', { version: 1, roles: { frontend: { agent: 'codex', model: 'test', effort: 'high' } } });
-  const claimed = call('dispatch', key, '--tier', 'fast', '--actor', 'matt', '--basis', 'approved', '--return-to', 'chat', '--brief', '--guide');
+  const claimed = call('dispatch', key, '--tier', 'fast', '--actor', 'architect', '--basis', 'approved', '--return-to', 'chat', '--brief', '--guide');
   const revision = ['--revision', claimed.handoffRevision];
   const prepare = ['prepare', key, ...revision, '--checkout', frontend, '--base', base, '--scope', 'S1', '--tests', 'unit', '--host', 'orca', '--for'];
   const dispatch = call(...prepare, 'dispatch');
@@ -1156,6 +1156,11 @@ function privateChat(team, role, session = `chat-${role}`) {
     const spawn = child.spawnSync;
     process.env.ORCA_AGENT_SESSION_ID = ${JSON.stringify(session)};
     child.spawnSync = (exe, args, options) => {
+      if (args[0] === 'orchestration' && args[1] === 'send') {
+        process.getBuiltinModule('node:fs').appendFileSync('mail.jsonl', JSON.stringify(args) + '\\n');
+        if (process.getBuiltinModule('node:fs').existsSync('missing-receipt')) return { status: 0, stdout: '{"result":{}}' };
+        return { status: 0, stdout: JSON.stringify({ ok: true, result: { messageId: 'notice' } }) };
+      }
       if (args.join(' ') !== 'bot list --environment local --json') return spawn(exe, args, options);
       const bots = ${JSON.stringify(team.bots.map(bot => ({ ...bot, self: bot.id === `bot-${role}` })))};
       return { status: 0, stdout: JSON.stringify({ ok: true, result: { bots } }) };
@@ -1166,6 +1171,152 @@ function privateChat(team, role, session = `chat-${role}`) {
   return { actor: `orca_session_id:${session}`, call: (...args) => JSON.parse(invoke('tasks', args, 0)),
     denied: (...args) => invoke('tasks', args, 1), deniedSession: (...args) => invoke('sessions', args, 1) };
 }
+
+test('升级注销旧主控，不迁移其权限、聊天或模型到架构师', () => {
+  const team = fixture();
+  const homes = installAll(team);
+  const config = structuredClone(team.config);
+  config.bots.matt = 'previous-lead';
+  config.botSettings = { matt: { model: '@retired' } };
+  put(team.root, configPath, config);
+  const old = JSON.parse(get(team.root, statePath));
+  old.toolkitVersion = '1.45.0';
+  old.bots.matt = { id: 'bot-matt', home: join(team.homes, 'legacy'), files: {} };
+  old.offers.matt = { status: 'unknown' };
+  put(team.root, statePath, old);
+  team.bots.push({ id: 'bot-matt', name: 'previous-lead', agent: 'codex' });
+  put(team.root, '.matt/sessions.json', { version: 1, roles: { matt: { model: '@retired' } } });
+  const preview = buildPlan(team.options());
+  assert.equal(preview.config.bots.matt, undefined);
+  assert.equal(preview.sessions.matt, undefined);
+  assert.equal(JSON.parse(get(team.root, configPath)).bots.matt, 'previous-lead');
+  const retired = privateChat(team, 'matt');
+  assert.match(retired.denied('approve', 'frontend/change'), /唯一的 Orca Bot/);
+  assert.equal(apply(team.options()).status, 'ready');
+  const state = JSON.parse(get(team.root, statePath));
+  assert.equal(state.bots.matt, undefined);
+  assert.equal(state.offers.matt, undefined);
+  assert.equal(state.bots.architect.home, homes.architect);
+  assert.equal(JSON.parse(get(team.root, configPath)).botSettings.matt, undefined);
+  assert.match(retired.deniedSession('matt', '--host', 'orca'), /唯一的 Orca Bot/);
+  assert.deepEqual(apply(team.options()).applied, []);
+});
+
+test('前端直接咨询后端不经架构师，不认领任务，按发送方和问题去重', () => {
+  const team = fixture(), homes = installAll(team);
+  const mail = [], original = team.client.run;
+  team.client.run = args => {
+    if (args[0] !== 'orchestration') return original(args);
+    mail.push(args);
+    return { messageId: `peer-${mail.length}` };
+  };
+  put(team.root, 'ask.txt', 'status 取值是什么？');
+  const options = { ...team.options('frontend', homes.frontend), peer: true, role: 'backend', request: 'orders/status', subject: '确认字段', bodyFile: join(team.root, 'ask.txt') };
+  assert.equal(delegateReview(options).messageId, 'peer-1');
+  assert.equal(delegateReview(options).messageId, 'peer-1');
+  assert.throws(() => delegateReview({ ...options, role: 'frontend' }), /自己/);
+  assert.throws(() => delegateReview({ ...options, peer: false, role: 'quality' }), /架构师/);
+  assert.equal(delegateReview({ ...options, ...team.options('quality', homes.quality) }).messageId, 'peer-2');
+  assert.deepEqual(mail.map(args => args.slice(2, 8)), Array(2).fill(['--to', 'bot:bot-backend', '--chat', 'new', '--type', 'question']));
+  assert.ok(!existsSync(join(team.root, '.matt/private/tasks.json')));
+});
+
+test('完整单先登记前端，契约发布后只唤醒前端，E2E 关闭由本端收尾', () => {
+  const team = fixture();
+  installAll(team);
+  const { root } = team;
+  const dir = join(root, 'spec', 'orders');
+  const template = (name, rows) => get(source, `templates/spec/${name}.md`).replace(/^(\|[-|]+\|)\r?$/m, `$1\n${rows}`);
+  put(dir, 'shared.md', template('shared', '| S1 | 本人 | 查询 | 订单 |') + '\nUX: none 沿用现状\n');
+  put(dir, 'task.md', template('task', '| backend | S1 | backend.md |\n| frontend | S1 | frontend.md |'));
+  put(dir, 'acceptance.md', template('acceptance', '| C1 | S1 | 本人 | 查询 | 订单 |'));
+  put(dir, 'frontend.md', '订单列表');
+  put(dir, 'backend.md', '订单查询');
+  const lead = privateChat(team, 'architect'), backend = privateChat(team, 'backend'), frontend = privateChat(team, 'frontend');
+  const approved = ['--tier', 'full', '--return-to', lead.actor, '--basis', 'v1'];
+  const ui = 'frontend/orders', api = 'backend/orders';
+  lead.call('approve', ui, ...approved);
+  const claim = lead.call('dispatch', api, '--actor', lead.actor, ...approved);
+  backend.call('start', api, '--at', '2', '--actor', backend.actor, '--claim-id', claim.claimId);
+  const accept = ['claim', ui, '--at', '1', '--actor', frontend.actor];
+  assert.match(frontend.denied(...accept), /api.md/);
+  put(dir, 'api.md', 'API-Revision: v1\nGET /orders');
+  const contract = backend.call('context', api).readiness.contract.digest;
+  const published = backend.call('progress', api, '--at', '3', '--actor', backend.actor, '--contract', contract, '--evidence', 'api.md');
+  assert.equal(published.notifications[0].target, 'bot-frontend');
+  const uiClaim = frontend.call(...accept);
+  assert.equal(uiClaim.status, 'claimed');
+  const delivery = ['--revision', 'sha', '--tests', 'ok', '--standards', 'A', '--spec', 'B', '--reviewer', 'one:standards', '--reviewer', 'two:spec', '--evidence', 'tested'];
+  backend.call('complete', api, '--at', '4', '--actor', backend.actor, ...delivery);
+  assert.equal(backend.call('intake', api, '--host', 'orca', '--guide').task.next.action, 'wait-integration');
+  frontend.call('start', ui, '--at', '2', '--actor', frontend.actor, '--claim-id', uiClaim.claimId);
+  frontend.call('progress', ui, '--at', '3', '--actor', frontend.actor, '--contract', contract, '--evidence', 'checked');
+  frontend.call('complete', ui, '--at', '4', '--actor', frontend.actor, ...delivery);
+  const candidate = backend.call('context', api, '--view', 'verify').candidate;
+  assert.equal(backend.call('intake', api, '--host', 'orca', '--guide').task.next.actor, backend.actor);
+  const verify = ['verify', api, '--at', '5', '--candidate', candidate, '--result', 'not-run', '--evidence', 'off'];
+  assert.match(lead.denied(...verify, '--actor', lead.actor), /仅 backend/);
+  backend.call(...verify, '--actor', backend.actor);
+  assert.equal(JSON.parse(get(root, 'mail.jsonl'))[3], 'bot:bot-frontend');
+});
+
+test('通知丢失不回滚交付，复查不重发，不唤醒同需求无关任务', () => {
+  const team = fixture();
+  installAll(team);
+  const { root } = team;
+  put(root, 'missing-receipt', 'simulate');
+  const lead = privateChat(team, 'architect'), backend = privateChat(team, 'backend');
+  const basis = ['--tier', 'full', '--return-to', lead.actor, '--basis', 'approved'];
+  const key = 'backend/orders/T01';
+  lead.call('approve', 'frontend/orders/T02', ...basis, '--needs', key);
+  lead.call('approve', 'frontend/orders/T03', ...basis);
+  const claim = lead.call('dispatch', key, ...basis, '--actor', lead.actor);
+  backend.call('start', key, '--at', '2', '--actor', backend.actor, '--claim-id', claim.claimId);
+  const result = backend.call('complete', key, '--at', '3', '--actor', backend.actor, '--revision', 'sha', '--tests', 'ok', '--standards', 'A', '--spec', 'B', '--reviewer', 'one:standards', '--reviewer', 'two:spec', '--evidence', 'tested');
+  assert.equal(result.status, 'delivered');
+  assert.equal(result.notifications[0].status, 'blocked');
+  assert.match(backend.call('notify', key)[0].detail, /不重复发送/);
+  assert.match(lead.denied('notify', key), /仅 backend/);
+  assert.match(JSON.parse(get(root, 'mail.jsonl')).at(-2), /T02/);
+  assert.equal(backend.call('context', key).status, 'delivered');
+});
+
+test('跨端交付后仅就绪组合通知一次 Quality，实际验收和合回不再需要派发者', () => {
+  const team = fixture();
+  installAll(team);
+  const { root } = team;
+  snapshot(team.frontend);
+  snapshot(team.backend);
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  put(root, 'spec/orders/task.md', 'UX: none 沿用现状\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n| frontend/orders | S1 |\n| backend/orders | S1 |');
+  const lead = privateChat(team, 'architect');
+  const complete = role => {
+    const owner = privateChat(team, role);
+    const key = `${role}/orders`;
+    const claim = lead.call('dispatch', key, '--tier', 'standard', '--actor', lead.actor, '--return-to', lead.actor, '--basis', 'approved');
+    owner.call('start', key, '--actor', owner.actor, '--claim-id', claim.claimId, '--at', '2');
+    return owner.call('complete', key, '--at', '3', '--actor', owner.actor, '--revision', 'sha', '--tests', 'tests', '--standards', 'A', '--spec', 'B', '--reviewer', 'review:standards,spec', '--evidence', 'receipt', '--brief');
+  };
+  assert.deepEqual(complete('backend').notifications, []);
+  const delivered = complete('frontend');
+  assert.equal(delivered.notifications[0].messageId, 'notice');
+  const owner = privateChat(team, 'frontend');
+  assert.deepEqual(owner.call('notify', delivered.key), delivered.notifications);
+  const notice = JSON.parse(get(root, 'mail.jsonl'));
+  assert.deepEqual(notice.slice(0, 6), ['orchestration', 'send', '--to', 'bot:bot-quality', '--type', 'handoff']);
+  assert.match(notice.at(-2), /frontend\/orders/);
+  assert.match(notice.at(-2), /backend\/orders/);
+  const quality = privateChat(team, 'quality');
+  const verify = quality.call('context', delivered.key, '--view', 'verify', '--guide');
+  assert.equal(owner.call('intake', delivered.key, '--host', 'orca', '--guide').task.next.action, 'wait-owner');
+  assert.ok(verify.next.args.includes(quality.actor));
+  assert.match(lead.denied('verify', delivered.key, '--actor', lead.actor), /仅 quality/);
+  assert.match(owner.denied('verify', delivered.key, '--actor', owner.actor), /仅 quality/);
+  quality.call(...verify.next.args, '--result', 'passed', '--evidence', 'pair');
+  assert.deepEqual(owner.call('notify', delivered.key), delivered.notifications);
+  assert.equal(get(root, 'mail.jsonl').trim().split('\n').length, 1);
+  assert.equal(owner.call('merged', delivered.key, '--at', '5', '--actor', owner.actor, '--evidence', 'approved merge').mergeEvidence, 'approved merge');
+});
 
 test('Orca 合并接单绑定当前 bot，命中环境修订也重新验证身份与仓库', () => {
   const team = fixture(), homes = installAll(team);
@@ -1180,11 +1331,11 @@ test('Orca 合并接单绑定当前 bot，命中环境修订也重新验证身�
   assert.deepEqual(team.calls, [['bot', 'list'], ['repo', 'list']]);
   assert.throws(() => quick({ task: 'backend/orders' }), /责任端/);
   const task = 'frontend/orders';
-  const matt = privateChat(team, 'matt');
-  const claim = matt.call('dispatch', task, '--tier', 'fast', '--actor', matt.actor, '--return-to', 'origin', '--basis', 'approved');
+  const architect = privateChat(team, 'architect');
+  const claim = architect.call('dispatch', task, '--tier', 'fast', '--actor', architect.actor, '--return-to', 'origin', '--basis', 'approved');
   assert.equal(quick({ task, revision: claim.handoffRevision }).task.claimId, claim.claimId);
   const lean = quick({ task, revision: claim.handoffRevision, lean: true, guide: true });
-  assert.equal(lean.task.next.args[0], 'sent');
+  assert.equal(lean.task.next.args[0], 'begin');
   assert.equal(quick({ task, lean: true, ifRevision: lean.environmentRevision }).reused, true);
   assert.equal(quick({ task, ifRevision: lean.environmentRevision }).reused, false);
   assert.throws(() => quick({ task, revision: 'wrong' }), /交接修订/);
@@ -1205,18 +1356,18 @@ test('快速检查只验证当前 bot 的绑定和责任仓，不检查整套安
   assert.deepEqual(Object.keys(result.repos), ['frontend']);
   assert.deepEqual(team.calls, [['bot', 'list'], ['repo', 'list']]);
   put(team.root, '.matt/sessions.json', { version: 1, roles: { backend: { model: '@missing' } } });
-  assert.equal(quick('matt').scope, 'matt');
+  assert.equal(quick('architect').scope, 'architect');
   assert.equal(quick('frontend').session.role, 'frontend');
   assert.throws(() => quick('backend'), /role.md/);
-  assert.throws(() => quick('frontend', homes.matt), /home/);
+  assert.throws(() => quick('frontend', homes.architect), /home/);
   assert.throws(() => quick(undefined, team.root), /bot/);
   team.repos[0].id = 'replacement';
   assert.throws(() => quick('frontend'), /映射/);
   team.repos[0].id = 'repo-0';
   team.bots.find(bot => bot.id === 'bot-frontend').paused = true;
   assert.throws(() => quick('frontend'), /暂停/);
-  put(homes.matt, markerPath, 'other');
-  assert.throws(() => quick('matt'), /绑定/);
+  put(homes.architect, markerPath, 'other');
+  assert.throws(() => quick('architect'), /绑定/);
 });
 
 function roomFixture(context) {
@@ -1238,7 +1389,7 @@ function roomFixture(context) {
   });
   update(database => database.exec('CREATE TABLE bot_groups(id TEXT PRIMARY KEY, record TEXT); CREATE TABLE bot_group_messages(sequence INTEGER PRIMARY KEY, group_id TEXT, record TEXT)'));
   const members = thread => bots.map(bot => ({ botId: bot.id, sessionId: `bot-group-member-${thread}-${bot.id}` }));
-  const group = { id: 'local-group', name: 'Tickets', hostId: 'local', members: members('main'), replyMode: { kind: 'bot', botId: 'bot-matt' },
+  const group = { id: 'local-group', name: 'Tickets', hostId: 'local', members: members('main'), replyMode: { kind: 'bot', botId: 'bot-architect' },
     threads: ['first', 'other'].map(id => ({ id, members: members(id) })) };
   const save = () => update(database => database.prepare('INSERT OR REPLACE INTO bot_groups VALUES (?, ?)').run(group.id, JSON.stringify(group)));
   save();
@@ -1247,9 +1398,9 @@ function roomFixture(context) {
     process.env.ORCA_AGENT_SESSION_ID = `bot-group-member-${thread}-bot-${role}`;
     return `orca_session_id:${process.env.ORCA_AGENT_SESSION_ID}`;
   };
-  const origin = enter('matt');
+  const origin = enter('architect');
   const post = (text, fields = {}) => {
-    const turns = [group.threads[0].members.find(member => member.botId === 'bot-matt')];
+    const turns = [group.threads[0].members.find(member => member.botId === 'bot-architect')];
     const message = { id: randomUUID(), groupId: group.id, threadId: 'first', author: { kind: 'owner' }, text, turns, ...fields };
     update(database => database.prepare('INSERT INTO bot_group_messages (group_id, record) VALUES (?, ?)').run(group.id, JSON.stringify(message)));
     return message.id;
@@ -1263,9 +1414,9 @@ function roomFixture(context) {
 
 test('Orca 项目群按实际角色和话题绑定，预览不写入，不接管私聊或其他项目成员', context => {
   const { team, root, homes, origin, enter, group, save, call, denied } = roomFixture(context);
-  const intake = () => doctor({ ...team.options('matt', homes.matt), quick: true, intake: true, lean: true });
-  assert.equal(intake().room.defaultMatt, true);
-  assert.deepEqual(groupPlan(team.options()).groups, [{ name: 'Tickets', bound: false, defaultMatt: true, missing: [] }]);
+  const intake = () => doctor({ ...team.options('architect', homes.architect), quick: true, intake: true, lean: true });
+  assert.equal(intake().room.defaultArchitect, true);
+  assert.deepEqual(groupPlan(team.options()).groups, [{ name: 'Tickets', bound: false, defaultArchitect: true, missing: [] }]);
   assert.equal(call('room', 'filters').status, 'preview');
   assert.ok(!existsSync(join(root, '.matt/private/orca-room.json')));
   const topic = call('room', 'filters', '--apply');
@@ -1274,13 +1425,13 @@ test('Orca 项目群按实际角色和话题绑定，预览不写入，不接管
   assert.equal(intake().room.requirement, 'filters');
   assert.deepEqual(call('room', 'filters', '--apply'), topic);
   assert.match(denied('room', 'new', '--apply'), /其他需求/);
-  enter('matt', 'other');
+  enter('architect', 'other');
   assert.match(denied('room', 'filters', '--apply'), /另一话题/);
   assert.match(denied('approve', 'frontend/filters', '--basis', 'approved', '--return-to', origin), /原群聊/);
   enter('backend', 'main');
   assert.equal(call('room', 'direct', '--apply').reporter, 'backend');
   assert.throws(intake, /身份/);
-  enter('matt');
+  enter('architect');
   group.remoteMembers = [{ botId: 'foreign' }];
   save();
   assert.throws(intake, /本机 bot/);
@@ -1294,19 +1445,19 @@ test('Orca 项目群按实际角色和话题绑定，预览不写入，不接管
   assert.match(denied('approve', 'frontend/filters', '--basis', 'dm', '--return-to', 'private-chat'), /原群聊/);
   assert.match(denied('room', 'dm', '--apply'), /私聊/);
   assert.match(denied('approve', 'frontend/legacy', '--basis', 'dm', '--return-to', 'private-chat'), /无法核实身份/);
-  privateChat(team, 'matt').call('approve', 'frontend/legacy', '--basis', 'dm', '--return-to', 'private-chat');
+  privateChat(team, 'architect').call('approve', 'frontend/legacy', '--basis', 'dm', '--return-to', 'private-chat');
   group.members.pop();
   group.threads[0].members.pop();
   save();
-  enter('matt', 'other');
+  enter('architect', 'other');
   assert.match(denied('room', 'legacy', '--apply'), /原会话/);
 });
 
-test('Orca 群内评审和实现只定向派给同话题成员，按回执去重并由原接单者精简汇报', context => {
-  const { team, root, homes, origin, enter, call, denied, post } = roomFixture(context);
-  const bodyFile = join(homes.matt, 'request.txt');
-  put(homes.matt, 'request.txt', '调查筛选');
-  const options = { ...team.options('matt', homes.matt), role: 'architect', request: 'filters/v1', subject: '筛选', bodyFile };
+test('Orca 群内评审和实现只定向派给同话题成员，按回执去重并由任意成员按需查账', context => {
+  const { team, root, homes, origin, enter, group, call, denied, post } = roomFixture(context);
+  const bodyFile = join(homes.architect, 'request.txt');
+  put(homes.architect, 'request.txt', '调查筛选');
+  const options = { ...team.options('architect', homes.architect), role: 'quality', request: 'filters/v1', subject: '筛选', bodyFile };
   const sent = [];
   const original = team.client.run;
   team.client.run = args => {
@@ -1318,10 +1469,10 @@ test('Orca 群内评审和实现只定向派给同话题成员，按回执去重
   call('room', 'filters', '--apply');
   assert.throws(() => delegateReview({ ...options, chat: 'new' }), /省略 --chat/);
   assert.deepEqual(delegateReview(options), delegateReview(options));
-  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:bot-architect', '--type', 'question', '--subject', '筛选', '--body-file', bodyFile]]);
-  enter('matt', 'other');
+  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:bot-quality', '--type', 'question', '--subject', '筛选', '--body-file', bodyFile]]);
+  enter('architect', 'other');
   assert.throws(() => delegateReview(options), /原群聊/);
-  enter('matt');
+  enter('architect');
   snapshot(team.frontend);
   const base = run(team.frontend, 'git', ['rev-parse', 'HEAD']).trim();
   put(root, 'spec/filters/task.md', 'UX: none 沿用现状');
@@ -1330,24 +1481,24 @@ test('Orca 群内评审和实现只定向派给同话题成员，按回执去重
   assert.match(denied(...dispatch, '--return-to', 'dm'), /原群聊/);
   const claim = call(...dispatch, '--return-to', origin);
   const prepared = call('prepare', key, '--for', 'dispatch', '--host', 'orca', '--revision', claim.handoffRevision, '--checkout', team.frontend, '--base', base, '--scope', 'S1', '--tests', 'unit');
-  assert.deepEqual(prepared.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'question']);
+  assert.deepEqual(prepared.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'handoff']);
   const report = call('room', 'filters', '--report');
   assert.equal(report.summary.total, 1);
   assert.doesNotMatch(JSON.stringify(report), /chat-1|task.md|claimId/);
   assert.equal(call('room', 'filters', '--report', '--if-revision', report.revision).changed, false);
   const owner = enter('frontend');
-  assert.match(denied('room', 'filters', '--report'), /统一汇报/);
+  assert.deepEqual(call('room', 'filters', '--report'), report);
   call('begin', key, '--at', '2', '--actor', owner, '--claim-id', claim.claimId);
   const held = call('design-hold', key, '--at', '3', '--question', '筛选行为', '--option', '保留', '--option', '清除', '--revision', 'v1', '--recommendation', '保留', '--impact', '筛选框');
   const confirm = ['design-answer', key, '--at', '4', '--id', held.designDecision.id, '--revision', 'v1', '--via', 'orca'];
   post(`${held.designDecision.id} 保留`);
-  assert.match(denied(...confirm), /提问会话/);
-  enter('matt');
+  assert.match(denied(...confirm), /待用户确认/);
+  post(`${held.designDecision.id} 保留`, { turns: [group.threads[0].members.find(member => member.botId === 'bot-frontend')] });
   assert.equal(call(...confirm).status, 'accepted');
   assert.equal(call('room', 'filters', '--report', '--if-revision', report.revision).changed, true);
 });
 
-test('Orca 前端接单后 Matt 不能代派实现 worker', context => {
+test('Orca 前端接单后 Architect 不能代派实现 worker', context => {
   const { team, root, origin, enter, call, denied } = roomFixture(context);
   snapshot(team.frontend);
   const base = run(team.frontend, 'git', ['rev-parse', 'HEAD']).trim();
@@ -1358,7 +1509,7 @@ test('Orca 前端接单后 Matt 不能代派实现 worker', context => {
     '--checkout', team.frontend, '--base', base, '--scope', 'S1', '--tests', 'unit'];
   const owner = enter('frontend');
   call('begin', key, '--at', '2', '--actor', owner, '--claim-id', claim.claimId);
-  enter('matt');
+  enter('architect');
   assert.match(denied(...prepare), /frontend/);
   assert.match(denied('context', key, '--view', 'worker'), /frontend/);
   assert.equal(call('context', key, '--host', 'orca').session, undefined);
@@ -1369,41 +1520,44 @@ test('Orca 前端接单后 Matt 不能代派实现 worker', context => {
   assert.equal(call(...prepare).session.botRole, 'frontend');
 });
 
-test('Orca 私聊 Matt 只派给责任 Bot，不能代接、跨端开工或用旧命令冒名登记', () => {
+test('Orca 私聊 Architect 只派给责任 Bot，不能代接、跨端开工或用旧命令冒名登记', () => {
   const team = fixture();
   installAll(team);
   const { root, frontend } = team;
   snapshot(frontend);
   const base = run(frontend, 'git', ['rev-parse', 'HEAD']).trim();
   const key = 'frontend/change';
-  const matt = privateChat(team, 'matt');
-  const claim = matt.call('dispatch', key, '--tier', 'fast', '--actor', matt.actor, '--return-to', matt.actor, '--basis', 'approved');
-  assert.deepEqual(matt.call('intake', '--role', 'matt', '--host', 'orca').environment.session.workerArgs, []);
+  const architect = privateChat(team, 'architect');
+  const claim = architect.call('dispatch', key, '--tier', 'fast', '--actor', architect.actor, '--return-to', architect.actor, '--basis', 'approved');
+  assert.deepEqual(architect.call('intake', '--role', 'architect', '--host', 'orca').environment.session.workerArgs, []);
   const prepare = ['prepare', key, '--revision', claim.handoffRevision, '--checkout', frontend, '--base', base, '--scope', 'S1', '--tests', 'unit', '--for'];
-  const dispatch = matt.call(...prepare, 'dispatch');
-  assert.deepEqual(dispatch.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'question']);
+  const dispatch = architect.call(...prepare, 'dispatch');
+  assert.deepEqual(dispatch.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'handoff']);
   assert.equal(dispatch.session, undefined);
   const target = team.bots.find(bot => bot.id === 'bot-frontend');
   target.paused = true;
-  assert.match(privateChat(team, 'matt').denied(...prepare, 'dispatch'), /暂停/);
+  assert.match(privateChat(team, 'architect').denied(...prepare, 'dispatch'), /暂停/);
   target.paused = false;
-  privateChat(team, 'matt');
+  privateChat(team, 'architect');
   const identity = ['--claim-id', claim.claimId, '--at', '2'];
   for (const command of ['begin', 'accept', 'start']) {
-    assert.match(matt.denied(command, key, ...identity, '--actor', matt.actor), /仅 frontend/);
+    assert.match(architect.denied(command, key, ...identity, '--actor', architect.actor), /仅 frontend/);
   }
-  assert.match(matt.denied('intake', '--role', 'frontend', '--host', 'orca'), /仅 frontend/);
-  assert.match(matt.deniedSession('frontend', '--host', 'orca', '--worktree-base'), /仅 frontend/);
-  assert.match(matt.deniedSession('review', '--host', 'orca', '--repo', 'frontend'), /仅 frontend/);
-  assert.match(matt.denied('e2e-prepare', key), /仅 quality/);
-  assert.match(run(root, process.execPath, ['.matt/runtime/tasks.mjs', 'start', key, ...identity, '--actor', matt.actor], 1), /无法核实身份/);
-  matt.call('sent', key, ...identity, '--actor', matt.actor, '--evidence', 'msg');
+  assert.match(architect.denied('intake', '--role', 'frontend', '--host', 'orca'), /仅 frontend/);
+  assert.match(architect.deniedSession('frontend', '--host', 'orca', '--worktree-base'), /仅 frontend/);
+  assert.match(architect.deniedSession('review', '--host', 'orca', '--repo', 'frontend'), /仅 frontend/);
+  assert.match(architect.denied('e2e-prepare', key), /仅 quality/);
+  assert.match(architect.denied('e2e-record', 'run'), /仅 quality/);
+  assert.match(architect.denied('checkpoint', 'change', '--apply'), /仅 frontend 或 backend/);
+  assert.match(architect.denied('issue', 'change', '--apply'), /仅 frontend 或 backend/);
+  assert.match(run(root, process.execPath, ['.matt/runtime/tasks.mjs', 'start', key, ...identity, '--actor', architect.actor], 1), /无法核实身份/);
+  architect.call('sent', key, ...identity, '--actor', architect.actor, '--evidence', 'msg');
   const begin = ['begin', key, '--claim-id', claim.claimId, '--at', '3', '--actor', 'orca_session_id:chat-frontend'];
   const before = get(root, '.matt/private/tasks.json');
-  for (const role of ['backend', 'architect', 'ux', 'quality', 'matt']) {
+  for (const role of ['backend', 'ux', 'quality', 'architect']) {
     const chat = privateChat(team, role);
     assert.match(chat.denied(...begin), /仅 frontend/);
-    if (role !== 'matt') assert.match(chat.denied('dispatch', 'frontend/other', '--actor', chat.actor), /职责限制/);
+    if (role !== 'architect') assert.match(chat.denied('dispatch', 'frontend/other', '--actor', chat.actor), /职责限制/);
   }
   assert.match(privateChat(team, 'unknown').denied(...begin), /唯一的 Orca Bot/);
   assert.equal(get(root, '.matt/private/tasks.json'), before);
@@ -1412,7 +1566,7 @@ test('Orca 私聊 Matt 只派给责任 Bot，不能代接、跨端开工或用�
   assert.equal(owner.call(...prepare, 'worker', '--host', 'orca').session.botRole, 'frontend');
   const other = privateChat(team, 'frontend', 'other');
   assert.match(other.denied(...prepare, 'worker'), /当前 Orca 会话/);
-  const coordinator = privateChat(team, 'matt');
+  const coordinator = privateChat(team, 'architect');
   assert.match(coordinator.denied(...prepare, 'worker'), /仅 frontend/);
   assert.match(coordinator.denied('begin', key, '--actor', owner.actor, '--receipt', 'missing'), /仅 frontend/);
   assert.match(coordinator.denied('transfer', key, '--actor', coordinator.actor), /仅 frontend/);
@@ -1423,21 +1577,25 @@ test('Orca 私聊 Matt 只派给责任 Bot，不能代接、跨端开工或用�
   const active = privateChat(team, 'frontend');
   active.call('begin', key, '--claim-id', claim.claimId, '--at', '4', '--actor', owner.actor, '--worker', 'worker', '--evidence', 'run');
   assert.equal(active.call(...prepare, 'review', '--input', base, '--host', 'orca').reviewers[0].botRole, 'frontend');
-  const lead = privateChat(team, 'matt');
+  const lead = privateChat(team, 'architect');
   assert.match(lead.denied(...prepare, 'review', '--input', base), /仅 frontend/);
   for (const command of ['progress', 'deliver', 'complete']) assert.match(lead.denied(command, key, '--actor', owner.actor), /仅 frontend/);
   const backend = privateChat(team, 'backend');
-  const direct = backend.call('dispatch', 'backend/direct', '--actor', backend.actor, '--return-to', backend.actor, '--basis', 'repair', '--tier', 'fast');
+  const direct = backend.call('dispatch', 'backend/direct', '--actor', backend.actor, '--return-to', backend.actor, '--basis', 'repair', '--tier', 'fast', '--guide');
+  assert.equal(direct.next.args[0], 'begin');
+  assert.equal(backend.call('context', direct.key, '--guide').next.args[0], 'begin');
+  assert.match(backend.denied('sent', direct.key, '--actor', backend.actor, '--at', '2', '--claim-id', direct.claimId, '--evidence', 'self'), /仅 architect/);
+  assert.match(backend.denied('prepare', direct.key, '--for', 'dispatch', '--revision', direct.handoffRevision), /仅 architect/);
   assert.equal(backend.call('start', direct.key, '--actor', backend.actor, '--claim-id', direct.claimId, '--at', '2').status, 'working');
 });
 
-test('Matt 本地 PreToolUse 拦截直接派工和代建树，保留定向发信和用户原有配置', () => {
+test('Architect 本地 PreToolUse 拦截直接派工和代建树，保留定向发信和用户原有配置', () => {
   for (const [agent, path] of [['codex', '.codex/hooks.json'], ['claude', '.claude/settings.local.json']]) {
-    const team = fixture(), home = team.accept('matt');
+    const team = fixture(), home = team.accept('architect');
     team.bots[0].agent = agent;
     const original = { matcher: 'Edit', hooks: [{ type: 'command', command: 'custom' }] };
     put(home, path, { hooks: { PreToolUse: [original] }, custom: true });
-    const options = team.options('matt', home);
+    const options = team.options('architect', home);
     assert.equal(buildPlan(options).bots[0].guard.status, 'pending');
     assert.equal(apply(options).bots[0].guard.status, 'configured');
     const settings = JSON.parse(get(home, path));
@@ -1486,7 +1644,7 @@ test('Orca 群内确认只认原话题本人发给接单者的答复，排除引
     { turns: group.threads[0].members.map(member => ({ ...member, revoked: true })) }]) post(question.reply, fields);
   assert.match(denied(...answer, 'orca'), /待用户确认/);
   assert.match(denied(...answer, 'desktop'), /原话题用户/);
-  post(`@tickets-matt ${question.reply}`);
+  post(`@tickets-architect ${question.reply}`);
   assert.equal(call(...answer, 'orca').status, 'confirmed');
   const choice = ux('choose', 'booking', '--return-to', origin);
   const event = post(`${choice.id} ${choice.options[0]}`);
@@ -1494,17 +1652,42 @@ test('Orca 群内确认只认原话题本人发给接单者的答复，排除引
   assert.equal(approved.receipt.source, `${origin}/${event}`);
 });
 
-test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用返回同一消息回执', () => {
+test('群内 UX 负责人直接向用户送审，架构师不能代签或代预览', async context => {
+  const { root, team, homes, origin, group, enter, post, call, ux } = roomFixture(context);
+  call('room', 'booking', '--apply');
+  put(root, 'spec/booking/shared.md', 'UX: choice frontend/booking\n');
+  const choice = ux('choose', 'booking', '--return-to', origin);
+  post(`${choice.id} 先看关键交互方案，再开工`);
+  ux('record-choice', 'booking', '--id', choice.id, '--via', 'orca');
+  const original = team.client.run;
+  team.client.run = args => args[0] === 'orchestration' ? { messageId: 'design' } : original(args);
+  const options = team.options('architect', homes.architect);
+  put(root, 'request.txt', '制作方案');
+  delegateReview({ ...options, role: 'design', requirement: 'booking', subject: '设计', bodyFile: join(root, 'request.txt') });
+  put(root, 'spec/booking/ux/index.html', '<button>预约</button>');
+  await assert.rejects(previewUx({ ...options, request: 'booking' }), /设计负责人/);
+  const designer = enter('ux');
+  const review = ux('prepare', 'booking', '--return-to', designer, '--revision', 'v1');
+  const confirm = ['confirm', 'booking', '--id', review.id, '--via', 'orca'];
+  post(`${review.id} 确认本版关键交互`);
+  assert.match(run(root, process.execPath, ['.matt/runtime/ux-review.mjs', ...confirm], 1), /待用户确认/);
+  const event = post(`${review.id} 确认本版关键交互`, { turns: group.threads[0].members.filter(member => member.botId === 'bot-ux') });
+  assert.equal(ux(...confirm).receipt.source, `${designer}/${event}`);
+  enter('architect');
+  assert.equal(call('approve', 'frontend/booking', '--return-to', origin, '--basis', 'approved').ux.approvalId, review.id);
+});
+
+test('评审前委派从 Architect 向绑定的 bot 发一封 question，重复调用返回同一消息回执', () => {
   const f = fixture();
-  f.config.bots.architect = 'requirements-team';
+  f.config.bots.quality = 'requirements-team';
   put(f.root, configPath, f.config);
   const homes = installAll(f);
-  const project = JSON.parse(get(homes.matt, 'skills/matt-orca/project.json'));
-  assert.match(run(homes.matt, process.execPath, [project.installer, 'delegate-review', '--help']), /--to architect\|quality/);
-  assert.match(get(homes.matt, 'skills/matt-orca/role.md'), /delegate-review/);
-  const bodyFile = join(homes.matt, 'request.txt');
-  put(homes.matt, 'request.txt', '请调查客服领取工单的现有规则并交回规格。');
-  const options = { ...f.options('matt', homes.matt), role: 'architect', request: 'claim/v1', subject: '领取工单', bodyFile };
+  const project = JSON.parse(get(homes.architect, 'skills/matt-orca/project.json'));
+  assert.match(run(homes.architect, process.execPath, [project.installer, 'delegate-review', '--help']), /--to quality/);
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /delegate-review/);
+  const bodyFile = join(homes.architect, 'request.txt');
+  put(homes.architect, 'request.txt', '请核对领取工单的业务用例。');
+  const options = { ...f.options('architect', homes.architect), role: 'quality', request: 'claim/v1', subject: '领取工单', bodyFile };
   const sent = [];
   const list = f.client.run;
   f.client.run = args => {
@@ -1516,14 +1699,15 @@ test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用
   assert.equal(result.status, 'sent');
   assert.equal(result.messageId, 'msg-1');
   assert.deepEqual(delegateReview(options), result);
-  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:bot-architect', '--chat', 'new', '--type', 'question', '--subject', options.subject, '--body-file', bodyFile]]);
+  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:bot-quality', '--chat', 'new', '--type', 'question', '--subject', options.subject, '--body-file', bodyFile]]);
   assert.throws(() => delegateReview({ ...options, subject: '另一封请求' }), /请求标识/);
-  delegateReview({ ...options, role: 'quality' });
-  assert.equal(sent[1][3], 'bot:bot-quality');
-  delegateReview({ ...options, request: 'claim/v2', chat: 'architect-chat' });
-  assert.equal(sent[2][5], 'architect-chat');
+  assert.throws(() => delegateReview({ ...options, request: '../cases' }), /需求 ID/);
+  assert.throws(() => delegateReview({ ...options, role: 'architect' }), /自行调查/);
+  assert.equal(sent.length, 1);
+  delegateReview({ ...options, request: 'claim/v2', chat: 'quality-chat' });
+  assert.equal(sent[1][5], 'quality-chat');
   assert.throws(() => delegateReview({ ...options, role: 'ux' }), /design/);
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 2);
   assert.ok(!existsSync(join(f.root, '.matt/private/tasks.json')));
 });
 
@@ -1532,8 +1716,8 @@ test('Orca 拆分未确认时只派调查，确认后原聊天建包、齐包才
   const homes = installAll(team);
   const requirement = 'booking';
   const dir = join(team.root, 'spec', requirement);
-  const bodyFile = join(homes.matt, 'split.txt');
-  put(homes.matt, 'split.txt', '请核对本版范围。');
+  const bodyFile = join(homes.architect, 'split.txt');
+  put(homes.architect, 'split.txt', '请核对本版范围。');
   put(dir, 'shared.md', 'Coverage: v1\nSplit: v1\n');
   const preview = '## 拆分预案\n| 任务 ID | 任务名称 | 工作简介 | 涉及端 | 依赖 |\n|---|---|---|---|---|\n' +
     '| T01 | 预约 | 可完成预约 | 前后端 | 无 |\n| T03 | 签到 | 可完成签到 | 前端 | T01 |\n';
@@ -1544,14 +1728,12 @@ test('Orca 拆分未确认时只派调查，确认后原聊天建包、齐包才
     sent.push(args);
     return { messageId: `msg-${sent.length}` };
   };
-  const initial = { ...team.options('matt', homes.matt), role: 'architect', request: 'booking/v1', subject: '预约', bodyFile };
-  const draft = { ...initial, requirement, request: 'booking/packages-v1', chat: 'original' };
+  const initial = { ...team.options('architect', homes.architect), role: 'quality', request: 'booking/v1', subject: '预约', bodyFile };
   const quality = { ...initial, requirement, request: 'booking/cases-v1', role: 'quality' };
-  assert.equal(delegateReview(initial).messageId, 'msg-1');
-  assert.throws(() => delegateReview(draft), /拆分预案/);
+  assert.throws(() => delegateReview({ ...initial, role: 'architect' }), /自行调查/);
   assert.throws(() => delegateReview(quality), /拆分预案/);
   assert.throws(() => delegateReview({ ...quality, requirement: undefined }), /拆分预案/);
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 0);
   const chat = randomUUID(), profile = temp('split-orca-');
   const args = ['.matt/runtime/tasks.mjs', 'split', requirement];
   const question = JSON.parse(run(team.root, process.execPath, [...args, '--return-to', `codex:${chat}`]));
@@ -1560,16 +1742,14 @@ test('Orca 拆分未确认时只派调查，确认后原聊天建包、齐包才
     { type: 'event_msg', payload: { type: 'user_message', message: question.reply } },
   ].map(event => JSON.stringify(event)).join('\n'));
   execFileSync(process.execPath, [...args, '--id', question.id, '--via', 'codex'], { cwd: team.root, env: { ...process.env, CODEX_HOME: profile } });
-  assert.equal(delegateReview(draft).messageId, 'msg-2');
-  assert.equal(sent[1][5], 'original');
   assert.throws(() => delegateReview(quality), /正式任务包/);
   put(dir, 'task1/task.md', '预约');
   put(dir, 'task3-签到/task.md', '签到');
-  assert.equal(delegateReview(quality).messageId, 'msg-3');
-  assert.equal(sent[2][3], 'bot:bot-quality');
+  assert.equal(delegateReview(quality).messageId, 'msg-1');
+  assert.equal(sent[0][3], 'bot:bot-quality');
   put(dir, 'tasks.md', preview.replace('可完成签到', '可撤销签到'));
   assert.throws(() => delegateReview({ ...quality, request: 'booking/cases-v2' }), /拆分预案/);
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 1);
   assert.ok(!existsSync(join(team.root, '.matt/private/tasks.json')));
 });
 
@@ -1579,15 +1759,15 @@ test('用户先选方案才委派设计；UX 暂停转前端，恢复只影响�
   put(f.backend, 'docs/agents/issue-tracker.md', '# Issues');
   put(f.backend, 'docs/agents/domain.md', '# Domain');
   apply(f.options());
-  const bodyFile = join(homes.matt, 'design.txt');
-  put(homes.matt, 'design.txt', '仅设计获准范围的关键交互，不改产品代码。');
+  const bodyFile = join(homes.architect, 'design.txt');
+  put(homes.architect, 'design.txt', '仅设计获准范围的关键交互，不改产品代码。');
   const list = f.client.run, sent = [];
   f.client.run = args => {
     if (args[0] !== 'orchestration') return list(args);
     sent.push(args);
     return { messageId: `msg-${sent.length}` };
   };
-  const options = f.options('matt', homes.matt);
+  const options = f.options('architect', homes.architect);
   const ux = f.bots.find(bot => bot.id === 'bot-ux');
   const create = (requirement, choice) => {
     put(f.backend, `specs/${requirement}/shared.md`, `UX: choice frontend/${requirement}/T1\n`);
@@ -1621,14 +1801,14 @@ test('用户先选方案才委派设计；UX 暂停转前端，恢复只影响�
   assert.ok(sent.every(args => args[9].includes('仅方案')));
 });
 
-test('UX 预览只从 Matt 原会话定向当前工作区，以实际本地入口导航回执为准', async () => {
-  const f = fixture(), home = f.accept('matt');
-  apply(f.options('matt', home));
+test('UX 预览只从 UX 会话定向当前工作区，以实际本地入口导航回执为准', async () => {
+  const f = fixture(), home = f.accept('ux');
+  apply(f.options('ux', home));
   const request = 'REQ-42', path = '规格 #1/' + request + '/ux/index.html';
   put(f.backend, path, '<a href="step.html">下一步</a>');
   const entry = realpathSync(join(f.backend, path)), url = pathToFileURL(entry).href;
   const browser = [], page = 'page-matt';
-  const options = { ...f.options('matt', home), request, entryFor(root, id) {
+  const options = { ...f.options('ux', home), request, entryFor(root, id) {
     assert.equal(root, f.root); assert.equal(id, request); return entry;
   } };
   let tab = { browserPageId: page }, nav = { url };
@@ -1663,14 +1843,14 @@ test('UX 预览只从 Matt 原会话定向当前工作区，以实际本地入�
   await assert.rejects(previewUx({ ...options, request: '' }), /--request/);
   await assert.rejects(previewUx({ ...options, cwd: f.root }), /bot home/);
   f.options();
-  await assert.rejects(previewUx(options), /已绑定的 Matt/);
+  await assert.rejects(previewUx(options), /已绑定的活动 Bot/);
   assert.deepEqual(browser, []);
 });
 
 test('预览生产入口使用共享解析器和实际 specs，原型缺失或需求越界均不开页', async () => {
-  const f = fixture(), home = f.accept('matt'), request = 'REQ-24';
+  const f = fixture(), home = f.accept('ux'), request = 'REQ-24';
   put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'policy', specs: 'design reviews' });
-  const options = f.options('matt', home);
+  const options = f.options('ux', home);
   apply(options);
   const list = f.client.run, opened = [];
   f.client.run = args => {
@@ -1697,14 +1877,14 @@ test('预览生产入口使用共享解析器和实际 specs，原型缺失或�
 test('评审前阻塞和不确定回执均不会触发 worker 或重复发送', () => {
   const f = fixture(), homes = installAll(f);
   put(f.root, 'request.txt', '需求原文');
-  const options = { ...f.options('quality', homes.quality), role: 'architect', request: 'test', subject: '调查', bodyFile: join(f.root, 'request.txt') };
-  assert.throws(() => delegateReview(options), /Matt/);
-  Object.assign(options, f.options('matt', homes.matt));
-  const architect = f.bots.find(bot => bot.name === f.config.bots.architect);
-  architect.paused = true;
+  const options = { ...f.options('quality', homes.quality), role: 'quality', request: 'test', subject: '调查', bodyFile: join(f.root, 'request.txt') };
+  assert.throws(() => delegateReview(options), /架构师/);
+  Object.assign(options, f.options('architect', homes.architect));
+  const target = f.bots.find(bot => bot.name === f.config.bots.quality);
+  target.paused = true;
   assert.throws(() => delegateReview(options), /派发受阻/);
-  architect.paused = false;
-  for (const role of ['matt', 'architect']) {
+  target.paused = false;
+  for (const role of ['architect', 'quality']) {
     const marker = get(homes[role], markerPath);
     unlinkSync(join(homes[role], markerPath));
     assert.throws(() => delegateReview(options), /身份标记/);
@@ -1714,7 +1894,7 @@ test('评审前阻塞和不确定回执均不会触发 worker 或重复发送', 
   }
   assert.throws(() => delegateReview({ ...options, cwd: homes.quality }), /home/);
   assert.ok(!existsSync(join(f.root, '.matt/private/review-requests')));
-  architect.name = architect.name.toUpperCase();
+  target.name = target.name.toUpperCase();
   const list = f.client.run, calls = [];
   f.client.run = args => {
     if (args[0] === 'bot') return list(args);
@@ -1729,7 +1909,7 @@ test('评审前阻塞和不确定回执均不会触发 worker 或重复发送', 
   assert.deepEqual(calls, [['orchestration', 'send'], ['orchestration', 'send']]);
 });
 
-test('六个 bot 和 doctor 使用同一后端文档目录，规则缺失指出具体路径，规格可按需创建', () => {
+test('五个 bot 和 doctor 使用同一后端文档目录，规则缺失指出具体路径，规格可按需创建', () => {
   const f = fixture();
   put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'policy', specs: 'requirements' });
   put(f.backend, 'policy/issue-tracker.md', 'Project tracker');
@@ -1748,7 +1928,7 @@ test('六个 bot 和 doctor 使用同一后端文档目录，规则缺失指出�
   const configured = doctor(f.options());
   assert.equal(configured.status, 'ready');
   assert.equal(configured.issueTracker.repository, 'team/planning');
-  assert.match(get(homes.matt, 'skills/matt-orca/role.md'), /progress\.reminders/);
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /派单/);
   for (const [role, home] of Object.entries(homes)) {
     const project = JSON.parse(get(home, 'skills/matt-orca/project.json'));
     assert.deepEqual(project.documents, ready.documents);
@@ -1764,51 +1944,36 @@ test('六个 bot 和 doctor 使用同一后端文档目录，规则缺失指出�
   assert.ok(!existsSync(ready.documents.specs));
 });
 
-test('只写 spec 的调查经确认续派，架构师落盘 ADR，Matt 从规格链接读回', () => {
+test('架构师直接核实授权后落盘 ADR，并从规格链接读回', () => {
   const f = fixture();
   put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'handbook/agents', specs: 'requirements' });
   put(f.backend, 'handbook/agents/domain.md', '本项目 ADR 位于后端的 architecture/decisions/。');
   const homes = installAll(f);
-  const protocol = get(homes.matt, 'skills/matt-orca/references/protocol.md');
+  const protocol = get(homes.architect, 'skills/matt-orca/references/protocol.md');
   assert.match(protocol, /增量消息不能代替实际回执、独立报告/);
-  assert.match(get(homes.matt, 'skills/matt-orca/role.md'), /`resume`、`finalize`、`checkpoint` 日常加 `--brief`/);
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /不汇总/);
   assert.match(protocol, /ADR 文件绝对路径/);
-  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /确认后续派/);
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /确认后/);
   const project = JSON.parse(get(homes.architect, 'skills/matt-orca/project.json'));
   const shared = join(project.documents.specs, 'audit', 'shared.md');
   const target = join(f.backend, 'architecture/decisions/0001-event-log.md');
   const cli = join(project.workspaceRoot, '.matt/runtime/adr.mjs');
   const pathFromSpec = relative(dirname(shared), target).split(sep).join('/');
-  const messages = [], list = f.client.run;
-  f.client.run = args => {
-    if (args[0] === 'bot') return list(args);
-    assert.deepEqual(args.slice(0, 4), ['orchestration', 'send', '--to', 'bot:bot-architect']);
-    messages.push({ chat: args[5], body: get(dirname(args.at(-1)), 'body.md') });
-    return { messageId: `msg-${messages.length}` };
-  };
-  const dispatch = (request, chat, body) => {
-    put(homes.matt, 'body.md', body);
-    return delegateReview({ ...f.options('matt', homes.matt), role: 'architect', request, chat, subject: '审计历史', bodyFile: join(homes.matt, 'body.md') });
-  };
-  dispatch('audit/v1', 'new', `本轮只允许写 ${dirname(shared)}。请交回 ADR 提议。`);
   put(dirname(shared), 'shared.md', '# 审计历史\n');
   assert.ok(!existsSync(dirname(target)));
   const decision = '# 保留不可变的领取事件\n\n采用追加事件保存领取历史。覆盖快照会丢失审计所需的历史归属。\n';
-  dispatch('audit/adr-0001-v1', 'architect-chat', `用户确认记录。\n新增文件：${target}\n更新引用：${shared}\n${decision}`);
-  assert.equal(messages[1].chat, 'architect-chat');
-  const authorized = messages[1].body.match(/^新增文件：(.*)$/m)[1];
-  assert.equal(authorized, target);
+  const authorized = target;
   const record = () => execFileSync(process.execPath, [cli, 'record', authorized], { cwd: homes.architect, input: decision, encoding: 'utf8', windowsHide: true }).trim();
   assert.equal(record(), authorized);
   put(dirname(shared), 'shared.md', get(dirname(shared), 'shared.md') + `领取历史按 [ADR-0001](${pathFromSpec}) 追加记录。\n`);
   const link = get(dirname(shared), 'shared.md').match(/\[ADR-0001\]\(([^)]+)\)/)[1];
   const linked = resolve(dirname(shared), link);
   assert.equal(linked, authorized);
-  assert.equal(run(homes.matt, process.execPath, [cli, 'read', linked]), decision);
+  assert.equal(run(homes.architect, process.execPath, [cli, 'read', linked]), decision);
   assert.equal(record(), authorized);
   put(homes.architect, 'other.md', '# 另一项决定\n');
   assert.match(run(homes.architect, process.execPath, [cli, 'record', target, join(homes.architect, 'other.md')], 1), /已有不同内容/);
-  assert.equal(run(homes.matt, process.execPath, [cli, 'read', linked]), decision);
+  assert.equal(run(homes.architect, process.execPath, [cli, 'read', linked]), decision);
   assert.deepEqual(readdirSync(dirname(authorized)), ['0001-event-log.md']);
 });
 
@@ -1856,14 +2021,14 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
   put(f.root, runtime + '/server.mjs', '');
   put(f.root, runtime + '/node_modules/.matt-lock', digest(get(f.root, runtime + '/package-lock.json')));
   const databaseHomes = installAll(f);
-  assert.deepEqual([...toolsByBot.keys()].sort(), [f.config.bots.backend, f.config.bots.matt]);
+  assert.deepEqual([...toolsByBot.keys()].sort(), [f.config.bots.backend]);
   const check = doctor(f.options());
   assert.equal(check.status, 'ready');
   assert.ok(!JSON.stringify(check).includes('secret'));
   const githubFile = '.github/db-changes.json';
   assert.equal(check.database.githubRegistry.enabled, false);
   put(f.backend, githubFile, { enabled: true, repositoryUrl: 'https://github.com/example/shared' });
-  for (const role of ['matt', 'backend']) {
+  for (const role of ['backend']) {
     const skill = join(databaseHomes[role], 'skills/github-db-changes');
     assert.ok(existsSync(join(skill, 'references/connector.md')));
     const installed = JSON.parse(run(f.root, process.execPath, [join(skill, 'scripts/check.mjs'), 'config', f.backend]));
@@ -1874,9 +2039,9 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
   });
   assert.ok(!get(f.root, statePath).includes('secret'));
   assert.deepEqual(apply(f.options()).applied, []);
-  toolsByBot.set(f.config.bots.matt, { name: 'matt_db_schema', detail: 'user-configured', remote: false });
+  toolsByBot.set(f.config.bots.backend, { name: 'matt_db_schema', detail: 'user-configured', remote: false });
   assert.equal(apply(f.options()).status, 'conflict');
-  toolsByBot.delete(f.config.bots.matt);
+  toolsByBot.delete(f.config.bots.backend);
   apply(f.options());
   config.qualityTestConnectionString = 'postgresql://fixture:secret@localhost/test';
   config.connectionString = '';
@@ -1890,9 +2055,9 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
   assert.throws(() => doctor(f.options()), error => !error.message.includes('secret') && error.message.includes('connectionString'));
 });
 
-test('Matt、Backend 已安装的登记 helper 与 Orca plan、doctor 采用同一份私有配置', () => {
+test('Backend 已安装的登记 helper 与 Orca plan、doctor 采用同一份私有配置', () => {
   const team = fixture();
-  const homes = installAll(team, ['matt', 'backend']);
+  const homes = installAll(team, ['backend']);
   const privateFile = '.matt/private/db-changes.json';
   const path = join(team.root, privateFile);
   const shared = { enabled: true, repositoryUrl: 'https://github.com/team/shared' };
@@ -1901,7 +2066,7 @@ test('Matt、Backend 已安装的登记 helper 与 Orca plan、doctor 采用同�
   const check = expected => {
     assert.deepEqual(buildPlan(team.options()).database.githubRegistry, expected);
     assert.deepEqual(doctor(team.options()).database.githubRegistry, expected);
-    for (const role of ['matt', 'backend']) assert.deepEqual(JSON.parse(helper(role)), expected);
+    for (const role of ['backend']) assert.deepEqual(JSON.parse(helper(role)), expected);
   };
   const personal = { enabled: true, repositoryUrl: 'https://github.com/personal/changes', database: 'local-dev' };
   put(team.root, privateFile, personal);
@@ -1911,7 +2076,7 @@ test('Matt、Backend 已安装的登记 helper 与 Orca plan、doctor 采用同�
   put(team.root, privateFile, '{');
   assert.throws(() => buildPlan(team.options()), error => error.message.includes(path));
   assert.throws(() => doctor(team.options()), error => error.message.includes(path));
-  for (const role of ['matt', 'backend']) assert.ok(helper(role, 1).includes(path));
+  for (const role of ['backend']) assert.ok(helper(role, 1).includes(path));
   unlinkSync(path);
   check({ path: join(team.backend, '.github/db-changes.json'), ...shared, database: 'development' });
 });
@@ -2028,7 +2193,7 @@ test('依赖返修换版后，旧派单和间接下游都需重新核对；仅�
   const f = fixture(), entry = join(f.root, '.matt/runtime/tasks.mjs');
   const call = (...args) => JSON.parse(run(f.root, process.execPath, [entry, ...args]));
   const step = (command, task, ...args) => call(command, task.key, '--at', String(task.version), ...args);
-  const batch = ['--basis', 'v1 approved', '--return-to', 'matt'];
+  const batch = ['--basis', 'v1 approved', '--return-to', 'architect'];
   const actor = ['--actor', 'worker'];
   const start = approved => {
     const claim = step('claim', approved, ...actor);
@@ -2054,7 +2219,7 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   put(f.root, configPath, legacy);
   const before = readdirSync(join(f.root, '.matt'));
   const preview = buildPlan(f.options());
-  assert.equal(preview.bots.length, 6);
+  assert.equal(preview.bots.length, 5);
   assert.equal(preview.config.bots.ux, f.config.bots.ux);
   assert.equal(preview.config.bots.architect, f.config.bots.architect);
   assert.deepEqual(JSON.parse(get(f.root, configPath)), legacy);
@@ -2074,13 +2239,13 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
     assert.match(instructions, /优先使用 CodeGraph.*references\/dispatch\.md.*worker/);
     assert.match(instructions, /续接 worker.*instruction.*任务正文/);
   }
-  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /调查 worker.*environment\.session\.instruction.*CodeGraph/);
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /environment\.session\.instruction.*CodeGraph.*不启动调查 worker/);
   assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /check <需求ID> --draft --lean.*roleCounts.*收齐 Quality 用例/);
   assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /不查找其他仓库.*不探测目录/);
-  assert.match(get(homes.matt, 'skills/matt-orca/references/protocol.md'), /--draft --lean.*收齐用例后.*check <需求ID> --lean/);
+  assert.match(get(homes.architect, 'skills/matt-orca/references/protocol.md'), /--draft --lean.*收齐用例后.*check <需求ID> --lean/);
   assert.match(get(homes.backend, 'skills/matt-orca/SKILL.md'), /CodeGraph.*session\.instruction.*reviewInstruction/);
   assert.ok(!existsSync(join(f.root, '.matt/private/orca-bootstrap.md')));
-  assert.equal(f.calls.filter(args => args[1] === 'create').length, 5);
+  assert.equal(f.calls.filter(args => args[1] === 'create').length, 4);
   assert.equal(doctor(f.options()).status, 'ready');
   const state = JSON.parse(get(f.root, statePath));
   for (const role of roles) {
@@ -2115,7 +2280,7 @@ test('没有配置 UX Bot 仍能安装和就绪，显式配置 UX 仍检查重�
   f.config.bots.architect = legacy.bots.architect;
   installAll(f, roles.filter(role => role !== 'ux'));
   assert.equal(doctor(f.options()).status, 'ready');
-  assert.equal(f.calls.filter(args => args[1] === 'create').length, 4);
+  assert.equal(f.calls.filter(args => args[1] === 'create').length, 3);
   assert.ok(!doctor(f.options()).bots.some(bot => bot.role === 'ux'));
   legacy.bots.ux = legacy.bots.frontend;
   put(f.root, configPath, legacy);
@@ -2128,10 +2293,10 @@ function cardSoul(name, purpose, does, reports) {
 
 test('新卡片只在首次登记执行 apply，落地后 SOUL 只保留简短定位和接单入口', () => {
   const project = fixture();
-  const matt = project.accept('matt');
-  unlinkSync(join(matt, 'SOUL.md'));
-  apply(project.options('matt', matt));
-  assert.ok(get(matt, 'SOUL.md').startsWith('Matt 项目主控\n\n<!-- matt-orca:begin -->'));
+  const architect = project.accept('architect');
+  unlinkSync(join(architect, 'SOUL.md'));
+  apply(project.options('architect', architect));
+  assert.ok(get(architect, 'SOUL.md').startsWith('需求架构师\n\n<!-- matt-orca:begin -->'));
   const name = project.config.bots.frontend;
   const offer = project.calls.find(args => args[1] === 'create' && args.includes(name));
   const field = flag => offer[offer.indexOf(flag) + 1];
@@ -2170,7 +2335,6 @@ test('旧 SOUL 仅迁移本项目生成段，受管区未变也能更新，保�
   customize('quality', custom);
   const foreign = cardSoul(names.ux, '自定义原型', legacy(installerCommand(root + '-other')), reports);
   customize('ux', foreign);
-  customize('matt', `${orcaTeam.roles.matt.purpose}\n\n`);
   const path = 'skills/matt-orca/project.json';
   const binding = JSON.parse(get(homes.backend, path));
   binding.installer = join(root, "old kit's path", 'bin/matt-orca.mjs');
@@ -2179,7 +2343,7 @@ test('旧 SOUL 仅迁移本项目生成段，受管区未变也能更新，保�
   put(project.root, statePath, state);
   customize('backend', cardSoul(names.backend, orcaTeam.roles.backend.purpose, legacy(installerCommand(root, 'apply', binding.installer)), reports));
   const preview = doctor(project.options());
-  assert.deepEqual(preview.changes.filter(change => change.action === 'migrate-soul').map(change => change.role).sort(), ['architect', 'backend', 'frontend', 'matt']);
+  assert.deepEqual(preview.changes.filter(change => change.action === 'migrate-soul').map(change => change.role).sort(), ['architect', 'backend', 'frontend']);
   assert.match(get(homes.architect, 'SOUL.md'), /旧系统/);
   const original = get(homes.frontend, 'SOUL.md');
   put(homes.frontend, 'SOUL.md', original.replace('## Matt 项目职责', '## Local change'));
@@ -2190,7 +2354,6 @@ test('旧 SOUL 仅迁移本项目生成段，受管区未变也能更新，保�
   assert.ok(get(homes.architect, 'SOUL.md').startsWith(`# ${names.architect}\r\n\r\n需求架构师\r\n\r\n## Never\r\n`));
   assert.ok(get(homes.frontend, 'SOUL.md').startsWith(`# ${names.frontend}\n\n自定义前端\n\n## How I work\n\n- Reports: 自定义汇报`));
   assert.ok(get(homes.backend, 'SOUL.md').startsWith(`# ${names.backend}\n\n后端开发\n\n## Never`));
-  assert.ok(get(homes.matt, 'SOUL.md').startsWith('Matt 项目主控\n\n<!-- matt-orca:begin -->'));
   assert.equal(get(homes.quality, 'SOUL.md'), custom + previous.quality + 'User notes.\n');
   assert.equal(get(homes.ux, 'SOUL.md'), foreign + previous.ux + 'User notes.\n');
   for (const role of roles) {
@@ -2203,25 +2366,25 @@ test('旧 SOUL 仅迁移本项目生成段，受管区未变也能更新，保�
 
 test('接受创建卡片不等于已安装；同名远程 bot 不会被绑定，也不从名字猜 home', () => {
   const f = fixture();
-  f.bots.push({ id: 'remote', name: f.config.bots.matt, agent: 'codex', server: { name: 'other', on: 'other' } });
+  f.bots.push({ id: 'remote', name: f.config.bots.architect, agent: 'codex', server: { name: 'other', on: 'other' } });
   assert.equal(buildPlan(f.options()).bots[0].status, 'missing');
-  const home = f.accept('matt');
+  const home = f.accept('architect');
   assert.equal(buildPlan(f.options()).bots[0].status, 'unbound');
-  assert.throws(() => apply(f.options('matt', f.root)), /直接子目录/);
-  const result = apply(f.options('matt', home));
+  assert.throws(() => apply(f.options('architect', f.root)), /直接子目录/);
+  const result = apply(f.options('architect', home));
   assert.equal(result.status, 'pending');
   assert.equal(result.bots.find(bot => bot.role === 'frontend').status, 'pending');
-  apply(f.options('matt', home));
-  assert.equal(f.calls.filter(args => args[1] === 'create').length, 5);
+  apply(f.options('architect', home));
+  assert.equal(f.calls.filter(args => args[1] === 'create').length, 4);
 });
 
 test('创建回执丢失先记录 unknown，重跑不再发同一张卡片', () => {
-  const f = fixture(); const home = f.accept('matt'); f.failOffers();
-  assert.throws(() => apply(f.options('matt', home)), /connection lost/);
+  const f = fixture(); const home = f.accept('architect'); f.failOffers();
+  assert.throws(() => apply(f.options('architect', home)), /connection lost/);
   const record = JSON.parse(get(f.root, statePath));
   assert.equal(record.offers.frontend.status, 'unknown');
   assert.equal(doctor(f.options()).status, 'pending');
-  assert.throws(() => apply(f.options('matt', home)), /connection lost/);
+  assert.throws(() => apply(f.options('architect', home)), /connection lost/);
   const frontendOffers = f.calls.filter(args => args[1] === 'create' && args.includes('tickets-frontend'));
   assert.equal(frontendOffers.length, 1);
   assert.ok(!existsSync(join(f.root, '.matt/private/orca-install.lock')));
@@ -2282,7 +2445,7 @@ test('拒绝重建的同名 bot、外部 home、文件链接以及错误项目�
   const f = fixture(), homes = installAll(f);
   f.bots[0].id = 'replacement';
   assert.throws(() => buildPlan(f.options()), /重建或改名/);
-  f.bots[0].id = 'bot-matt';
+  f.bots[0].id = 'bot-architect';
   const state = JSON.parse(get(f.root, statePath));
   state.bots.frontend.home = f.frontend; put(f.root, statePath, state);
   assert.throws(() => apply(f.options()), /直接子目录/);
@@ -2290,9 +2453,9 @@ test('拒绝重建的同名 bot、外部 home、文件链接以及错误项目�
   put(homes.frontend, markerPath, '{}');
   assert.throws(() => apply(f.options()), /已绑定其他项目/);
 
-  const g = fixture(), home = g.accept('matt');
+  const g = fixture(), home = g.accept('architect');
   symlinkSync(g.frontend, join(home, 'skills'), process.platform === 'win32' ? 'junction' : 'dir');
-  assert.throws(() => apply(g.options('matt', home)), /拒绝链接/);
+  assert.throws(() => apply(g.options('architect', home)), /拒绝链接/);
   assert.equal(g.calls.filter(args => args[1] === 'add').length, 0);
   const h = fixture(); h.config.repos.frontend = 'id:wrong'; put(h.root, configPath, h.config);
   assert.throws(() => buildPlan(h.options()), /标识不存在/);
@@ -2328,7 +2491,7 @@ test('Orca 模型优先级：派单 > 角色 > 接单 bot 默认，旧 inherit �
   put(f.root, '.matt/private/models.json', { coding: 'coding-model', review: 'review-model' });
   const invoke = args => JSON.parse(run(f.root, process.execPath, [runtime, ...args, '--host', 'orca']));
   assert.deepEqual(invoke(['architect']).workerModelArgs, []);
-  assert.deepEqual(invoke(['architect', '--model', '@review']).workerModelArgs, ['--model', 'review-model']);
+  assert.deepEqual(invoke(['architect', '--model', '@review']).workerModelArgs, []);
   assert.equal(invoke(['frontend']).model, 'coding-model');
   assert.equal(invoke(['frontend']).modelSource, 'role');
   assert.equal(invoke(['frontend', '--model', '@review']).model, 'review-model');

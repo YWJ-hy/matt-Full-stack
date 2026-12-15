@@ -21,7 +21,7 @@ import { commandHelp, guideTask, leanOutput, taskView } from './task-cli.mjs';
 import { prepareTask, startReceipt } from './task-prepare.mjs';
 import { batchSummary, prepareBatch, recordCase } from './task-e2e.mjs';
 import { bindRoom, requireRoom, roomProgress } from './orca-room.mjs';
-import { checkTaskRole, orcaCaller, requireRole } from './orca-access.mjs';
+import { checkTaskRole, notifyBot, orcaCaller, requireRole } from './orca-access.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
@@ -34,6 +34,7 @@ const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 
 const commands = {
   intake: ['role', 'session', 'if-revision', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
   pending: [], checkpoint: ['apply', 'if-revision'], resume: [], issue: ['repo', 'apply', 'close'],
+  notify: [],
   room: ['apply', 'report', 'if-revision'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
@@ -189,6 +190,51 @@ function checkScope(task) {
   }
 }
 
+function downstream(caller, key) {
+  const { tasks } = loadLedger();
+  const source = findTask(tasks, key);
+  const [role, requirement] = key.split('/');
+  if (!caller || !source?.owner) throw new Error('请从当前任务的 Orca 责任端复核通知');
+  checkTaskRole(caller, 'begin', role, source.owner);
+  const notifications = [];
+  function send(target, subject, body, revision) {
+    try { notifications.push(notifyBot(root, caller, target, subject, body, revision)); }
+    catch (error) { notifications.push({ role: target, status: 'blocked', detail: error.message }); }
+  }
+  const delivered = source.status === 'delivered';
+  const published = role === 'backend' && source.contract && readiness(root, tasks, source)?.contract?.current;
+  if (!delivered && !published) return notifications;
+  const e2e = parseWorkflow(read(root, workflowPath)).e2e;
+  const targetsFor = targetReader();
+  const groups = new Map();
+  for (const task of tasks) {
+    const [target, id] = task.key.split('/');
+    if (id !== requirement) continue;
+    const related = task.key === key || [...task.integration, ...task.needs].some(dep => canonicalKey(dep) === canonicalKey(key));
+    if (!related) continue;
+    if (task.status === 'approved' && target !== role) {
+      const state = inspect(tasks, task);
+      if (nextStep(state, { scopeIssue: checkScope(task) }).action !== 'claim') continue;
+      if (!task.needs.some(dep => canonicalKey(dep) === canonicalKey(key)) && !state.readiness?.contract?.published) continue;
+      send(target, `依赖就绪 · ${task.key}`, `${key} 已就绪。核对 ${task.key} v${task.version} 的批准与依赖；仅责任端按原键 claim，已有认领勿重复开工。`, ['ready', task.key, task.version]);
+    }
+    if (!delivered || !e2e.enabled || task.tier === 'fast' || task.status !== 'delivered') continue;
+    const outcome = summary(tasks, task, targetsFor);
+    const group = JSON.stringify([task.key, ...task.integration].map(canonicalKey).sort());
+    if (!groups.has(group)) groups.set(group, { candidates: [], combination: [] });
+    const { candidates, combination } = groups.get(group);
+    combination.push([task.key, outcome.candidate]);
+    if (nextStep({ ...task, ...outcome }, { ...outcome, e2e }).action === 'verify' &&
+        Object.values(outcome.targets).every(target => target?.sha && (!target.upstream || target.upstreamSha))) candidates.push([task.key, outcome.candidate]);
+  }
+  for (const { candidates, combination } of groups.values()) {
+    if (!candidates.length) continue;
+    candidates.sort();
+    send('quality', `组合验收 · ${requirement}`, `核对以下任务的 context --view verify、用例及真实版本后验收，按键登记 verify，失败直接联系责任端：${JSON.stringify(candidates)}`, ['verify', combination.sort()]);
+  }
+  return notifications;
+}
+
 function taskState(db, ref, options, workflow, layout) {
   const key = taskKey(db.tasks, ref);
   const task = findTask(db.tasks, key);
@@ -215,15 +261,34 @@ function latestReceipts(history, host) {
     lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null };
 }
 
+function receivingStep(task, role, e2eEnabled) {
+  if (!task.key.startsWith(`${role}/`)) return;
+  if (task.next.action === 'claim') task.next.hint = '核实本端批准与依赖后认领，直收无需向自己派单';
+  if (task.next.action === 'confirm-dispatch') {
+    task.next = { action: 'begin', hint: '仅限本端直收或已收到同版交接，核对 claimId 后接单，不替派发者登记送达' };
+  }
+  if (task.next.action === 'verify') {
+    if (e2eEnabled && task.tier !== 'fast') task.next = { action: 'wait-owner', hint: '由 quality Bot 登记验收状态' };
+    else task.next.actor = task.owner;
+  }
+}
+
 function context(db, ref, options) {
   const { state, history, e2e } = taskState(db, ref, options);
   const role = state.key.split('/')[0];
-  const caller = options.view === 'verify' ? undefined : orcaCaller(root, { preview: !options.view });
-  if (options.view && caller) checkTaskRole(caller, 'begin', role, state.owner);
+  const caller = orcaCaller(root, { preview: !options.view || options.view === 'verify' });
+  if (options.view && options.view !== 'verify' && caller) checkTaskRole(caller, 'begin', role, state.owner);
   const receipts = latestReceipts(history, options.host);
-  const otherRole = caller && caller.role !== role;
+  const otherRole = caller && (caller.role !== role || state.owner && ![caller.actor, process.env.ORCA_AGENT_SESSION_ID].includes(state.owner));
+  if (caller && !otherRole) receivingStep(state, role, e2e.enabled);
+  if (otherRole && state.next.action === 'verify') {
+    const verifier = e2e.enabled && state.tier !== 'fast' ? 'quality' : role;
+    if (caller.role === 'quality' && verifier === 'quality') state.next.actor = caller.actor;
+    else state.next = { action: 'wait-owner', hint: `由 ${verifier} Bot 原执行会话登记验收状态` };
+  }
   const sessions = options.view === 'verify' || otherRole ? {} : taskSessions(state, options, receipts.worker);
-  if (otherRole && ['begin', 'record-tree', 'record-start', 'publish-contract', 'confirm-contract', 'complete', 'deliver'].includes(state.next.action)) {
+  if (otherRole && (['begin', 'record-tree', 'record-start', 'publish-contract', 'confirm-contract', 'complete', 'deliver'].includes(state.next.action) ||
+      caller.role !== 'architect' && ['claim', 'confirm-dispatch'].includes(state.next.action))) {
     state.next = { action: 'wait-owner', hint: `由 ${role} Bot 在本端执行，请核实原消息和回执，不代开工或派审` };
   }
   return { ...state, ...sessions, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...receipts };
@@ -234,7 +299,8 @@ function intake(ref, options, lean) {
   const role = required(options.role ?? ref?.split('/')[0], '--role 角色');
   if (host !== undefined && host !== 'orca') throw new Error('--host 仅支持 orca');
   if (ref !== undefined && !ref.startsWith(`${role}/`)) throw new Error('接单角色必须与任务责任端一致');
-  requireRole(orcaCaller(root, { preview: true }), role);
+  const caller = orcaCaller(root, { preview: true });
+  requireRole(caller, role);
   if (!ref && options.revision !== undefined) throw new Error('交接修订需要已有任务键');
   if (options['if-pending'] !== undefined && (!session || !options.pending)) throw new Error('--if-pending 需要 --pending 和 --session');
   if (!ref && (options.dual || options.model !== undefined || options.agent !== undefined || options.effort !== undefined || options['target-branch'])) throw new Error('派审和目标分支选项需要已有任务键');
@@ -250,6 +316,7 @@ function intake(ref, options, lean) {
   let task;
   if (ref !== undefined) {
     const { state, history } = taskState(db, ref, options, workflow, layout);
+    if (caller || host === 'orca') receivingStep(state, role, workflow.e2e.enabled);
     if (options.revision !== undefined) state.handoffRevision = handoff(state, options.revision).handoffRevision;
     const { roleConstraints: pinned, documents, ...live } = state;
     const claimed = history.some(event => event.command === 'claim');
@@ -259,7 +326,7 @@ function intake(ref, options, lean) {
     task = { ...live, documents: documents && { folder: documents.folder, files: documents.files }, ...receipts };
   } else {
     environment.roleConstraints = roleConstraints(root, role, layout);
-    if (['frontend', 'backend'].includes(role) || host === 'orca' && ['architect', 'ux', 'matt', 'quality'].includes(role)) {
+    if (['frontend', 'backend'].includes(role) || host === 'orca' && ['architect', 'ux', 'quality'].includes(role)) {
       environment.session = implementationSession(role, options);
     }
   }
@@ -290,11 +357,14 @@ function handoff(task, revision) {
 }
 
 function verificationContext(key, branches) {
-  return context(loadLedger(), key, { view: 'verify', 'target-branch': branches });
+  const { state, e2e } = taskState(loadLedger(), key, { 'target-branch': branches });
+  return { ...state, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) } };
 }
 
 function recordOutcome(tasks, task, command, options) {
-  if (task.status !== 'delivered' || options.actor !== task.dispatcher) throw new Error('由本单派发会话在本端交付后登记实际结果');
+  if (task.status !== 'delivered' || !options.actor || (!options.orcaRole && options.actor !== task.dispatcher)) throw new Error('由本单派发会话在本端交付后登记实际结果');
+  if (options.orcaRole && options.orcaRole !== 'quality' && options.actor !== task.owner) throw new Error('由本端原执行会话登记交付后的结果');
+  if (options.orcaRole && command === 'verify' && !json(root, workflowPath).e2e.enabled && options.result !== 'not-run') throw new Error('E2E 关闭时责任端只可登记 not-run');
   const evidence = required(options.evidence, '固定版本、结果及其回执引用');
   if (command === 'merged') {
     task.mergeEvidence = evidence;
@@ -452,7 +522,7 @@ function transition(tasks, command, key, options, receipt) {
     if (!choices.length || choices.some(value => /[\r\n]/.test(value))) throw new Error('需要单行 --option');
     const decision = { id: randomUUID(), revision: required(options.revision, '方案修订'), question: required(options.question, '原问题'),
       options: choices, recommendation: required(options.recommendation, '推荐及理由'), impact: required(options.impact, '受影响步骤'),
-      origin: task.returns[0], resumeStatus: task.designDecision?.resumeStatus ?? task.status };
+      origin: options.origin ?? task.returns[0], resumeStatus: task.designDecision?.resumeStatus ?? task.status };
     task.designDecision = decision;
     task.status = 'held';
   } else if (command === 'design-answer') {
@@ -623,7 +693,7 @@ function briefTask(task) {
   const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
     integrationIssue, acceptance, merge, next } = task;
   return { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
-    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision };
+    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, notifications: task.notifications };
 }
 
 function main() {
@@ -667,11 +737,19 @@ function execute(command, positionals, values, lean) {
     requireRole(orcaCaller(root), 'quality');
     return prepareBatch(root, positionals[0], values, verificationContext);
   }
-  if (command === 'e2e-record') return withLock('tasks', () => recordCase(root, positionals[0], values, verificationContext));
+  if (command === 'e2e-record') {
+    requireRole(orcaCaller(root, { preview: true }), 'quality');
+    return withLock('tasks', () => recordCase(root, positionals[0], values, verificationContext));
+  }
   if (command === 'e2e-summary') return batchSummary(root, positionals[0], verificationContext, values.cases);
   if (command === 'intake') return intake(positionals[0], values, lean);
   if (command === 'split') {
-    if (values['return-to'] !== undefined || values.id !== undefined) requireRoom(root, positionals[0], values['return-to']);
+    if (values['return-to'] !== undefined || values.id !== undefined) {
+      const room = requireRoom(root, positionals[0], values['return-to'], 'architect');
+      const caller = orcaCaller(root, { room, preview: true });
+      requireRole(caller, 'architect');
+      if (caller && values['return-to'] && values['return-to'] !== caller.actor) throw new Error('请从架构师当前提问会话确认拆分');
+    }
     return splitReview(root, required(positionals[0], '需求 ID'), values);
   }
   if (command === 'check') {
@@ -699,16 +777,18 @@ function execute(command, positionals, values, lean) {
     const [role, requirement] = state.key.split('/');
     const room = requireRoom(root, requirement, state.returns[0]);
     const caller = orcaCaller(root, { room });
-    if (values.for === 'dispatch') checkTaskRole(caller, 'dispatch', role, state.dispatcher);
-    else checkTaskRole(caller, 'begin', role, state.owner);
+    if (values.for === 'dispatch') {
+      requireRole(caller, 'architect');
+      checkTaskRole(caller, 'dispatch', role, state.dispatcher);
+    } else checkTaskRole(caller, 'begin', role, state.owner);
     const packet = handoff(state, required(values.revision, '--revision 本次交接修订'));
     const prepared = prepareTask(root, state, latestReceipts(history, values.host).worker, packet, values);
     if (values.for === 'dispatch') {
       if (room) {
         if (!room.members[role] || room.actor !== state.dispatcher) throw new Error('请由原派发会话核对本话题接单成员');
-        prepared.recipientArgs = ['--to', `bot:${room.members[role].botId}`, '--type', 'question'];
+        prepared.recipientArgs = ['--to', `bot:${room.members[role].botId}`, '--type', 'handoff'];
       } else if (caller) {
-        prepared.recipientArgs = ['--to', `bot:${caller.bound(role).id}`, '--type', 'question'];
+        prepared.recipientArgs = ['--to', `bot:${caller.bound(role).id}`, '--type', 'handoff'];
       }
     }
     return prepared;
@@ -731,6 +811,8 @@ function execute(command, positionals, values, lean) {
   if (reportCommands.has(command) || command === 'issue') {
     const action = () => requirementAction(command, positionals[0], values);
     if (!values.apply) return action();
+    const room = requireRoom(root, positionals[0]);
+    requireRole(orcaCaller(root, { room, preview: true }), 'frontend', 'backend');
     return withLock('requirements', () => command === 'checkpoint' ? withLock('tasks', action) : action());
   }
   if (command === 'list' || command === 'summary') {
@@ -751,17 +833,36 @@ function execute(command, positionals, values, lean) {
     const task = tasks.find(item => item.key === key);
     const decision = task?.designDecision;
     if (!decision || task.status !== 'held' || String(task.version) !== values.at || decision.id !== values.id || decision.revision !== values.revision) throw new Error('核对待用户确认的问题 ID、任务版本和方案修订');
+    const author = orcaCaller(root);
+    if (author && (author.role !== 'frontend' || decision.origin !== author.actor)) throw new Error('请由原提问会话核实答复');
     receipt = verifyAnswer({ ...decision, requirement: key.split('/')[1] }, values.via, root);
   }
-  return withLock('tasks', () => {
+  let caller;
+  if (command === 'notify') {
+    const key = taskKey(loadLedger().tasks, positionals[0]);
+    const room = requireRoom(root, key.split('/')[1], undefined, key.split('/')[0]);
+    return downstream(orcaCaller(root, { room }), key);
+  }
+  const result = withLock('tasks', () => {
     const ledger = loadLedger();
     const key = command === 'migrate' ? null : taskKey(ledger.tasks, positionals[0]);
     if (key) {
       const [role, requirement] = key.split('/');
-      const room = requireRoom(root, requirement, values['return-to']);
-      if (!['follow', 'use', 'release'].includes(command)) checkTaskRole(orcaCaller(root, { room }), command, role, values.actor);
+      const room = requireRoom(root, requirement, values['return-to'] ?? findTask(ledger.tasks, key)?.returns[0]);
+      caller = orcaCaller(root, { room });
+      if (!['follow', 'use', 'release'].includes(command)) {
+        const e2e = command === 'verify' && findTask(ledger.tasks, key)?.tier !== 'fast' && parseWorkflow(read(root, workflowPath)).e2e.enabled;
+        checkTaskRole(caller, command, role, values.actor, e2e);
+      }
+      if (caller && ['verify', 'merged'].includes(command)) values.orcaRole = caller.role;
+      if (caller && command.startsWith('design-')) {
+        const task = findTask(ledger.tasks, key);
+        if (task?.owner) checkTaskRole(caller, command, role, task.owner);
+        if (command === 'design-hold') values.origin = caller.actor;
+        else if (task?.designDecision?.origin !== caller.actor) throw new Error('请回原提问会话确认');
+      }
       if (room && ['approve', 'dispatch', 'claim'].includes(command) && !room.members[role]) throw new Error('本话题缺少对应接单成员');
-      if (room && ['approve', 'dispatch', 'claim'].includes(command) && room.reporter !== room.role) throw new Error('请由原话题接单者统一派单');
+      if (room && ['approve', 'dispatch'].includes(command) && room.reporter !== room.role && room.role !== 'architect' && !findTask(ledger.tasks, key)?.owner) throw new Error('请由架构师或本端直收者登记批准');
     }
     const db = migrateLedger(ledger);
     if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };
@@ -784,6 +885,12 @@ function execute(command, positionals, values, lean) {
     }
     return inspect(db.tasks, changed);
   });
+  if (caller && command === 'dispatch') receivingStep(result, caller.role);
+  if (caller && (['complete', 'deliver'].includes(command) || command === 'progress' && values.contract)) {
+    try { result.notifications = downstream(caller, result.key); }
+    catch (error) { result.notifications = [{ status: 'blocked', detail: error.message }]; }
+  }
+  return result;
 }
 
 try { console.log(main()); }

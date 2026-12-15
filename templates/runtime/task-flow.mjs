@@ -69,7 +69,7 @@ export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e }
   if (integrationIssue) return next('resolve-scope', integrationIssue);
   if (acceptance === 'failed' || acceptance === 'unverified') return next('resolve-verification', '核实失败或未验证项，按授权返修或复验');
   if (!acceptance || ['unrecorded', 'stale'].includes(acceptance) || (acceptance === 'not-run' && e2e?.enabled)) {
-    return next('verify', e2e?.enabled === false ? 'E2E 已关闭，派发者核对组合后登记 not-run' : '核对当前候选，由派发者登记实际验收结果');
+    return next('verify', e2e?.enabled === false ? 'E2E 已关闭，核对组合后登记 not-run' : '核对当前候选，登记实际验收结果');
   }
   if (!task.mergeEvidence) return next('confirm-merge', '向用户报告验收情况，按授权合回并登记实际回执');
   return next('finalize', '核对目录占用和清理授权，汇总各端回执');

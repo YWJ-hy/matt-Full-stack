@@ -40,10 +40,10 @@ function deliver(call, id, role, optimized) {
   const key = `${role}/${id}`;
   const tier = ['repair', 'resume'].includes(id) ? 'fast' : id;
   const team = id === 'full' && role === 'backend' ? ['--agent', 'architect', '--agent', 'quality'] : [];
-  const claim = call('dispatch', key, '--tier', tier, '--actor', 'matt', '--basis', 'fixture approval', '--return-to', 'chat', ...team, '--brief');
+  const claim = call('dispatch', key, '--tier', tier, '--actor', 'architect', '--basis', 'fixture approval', '--return-to', 'chat', ...team, '--brief');
   const revision = optimized ? claim.handoffRevision : call('handoff', key).handoffRevision;
   const identity = ['--claim-id', claim.claimId];
-  call('sent', key, '--actor', 'matt', ...identity, '--at', String(claim.version), '--evidence', 'message', '--brief');
+  call('sent', key, '--actor', 'architect', ...identity, '--at', String(claim.version), '--evidence', 'message', '--brief');
   const ownerCall = (...args) => call.as(role, ...args);
   const intake = ownerCall('intake', key, ...optimized ? ['--revision', revision] : []);
   if (optimized) assert.equal(intake.task.handoffRevision, revision);
@@ -78,7 +78,7 @@ function measure(mode, toolkit) {
     let previous;
     for (const name of names) {
       const metrics = { commands: 0, outputChars: 0, launchedAgents: 0, hostTokens: usage[mode]?.[name] ?? null };
-      const call = (...args) => call.as('matt', ...args);
+      const call = (...args) => call.as('architect', ...args);
       call.as = (role, ...args) => {
         if (lean && ['intake', 'check', 'handoff'].includes(args[0])) args.push('--lean');
         if (lean && args[0] === 'context') args.push('--view', 'verify');
@@ -92,7 +92,7 @@ function measure(mode, toolkit) {
       };
       const environment = previous ? ['--if-revision', previous.environmentRevision] : [];
       const pending = previous && optimized ? ['--if-pending', previous.pendingRevision] : [];
-      previous = call('intake', '--role', 'matt', '--session', 'chat', '--pending', ...environment, ...pending);
+      previous = call('intake', '--role', 'architect', '--session', 'chat', '--pending', ...environment, ...pending);
       if (name === 'full') {
         const options = optimized ? ['--session', 'chat'] : [];
         const report = call('check', name, ...options);
@@ -108,7 +108,7 @@ function measure(mode, toolkit) {
       const keys = roles.map(role => deliver(call, name, role, optimized));
       for (const key of keys) {
         const task = call('context', key);
-        call('verify', key, '--actor', 'matt', '--candidate', task.candidate, '--at', String(task.version), '--result', 'not-run', '--evidence', 'E2E off', '--brief');
+        call('verify', key, '--actor', 'architect', '--candidate', task.candidate, '--at', String(task.version), '--result', 'not-run', '--evidence', 'E2E off', '--brief');
       }
       if (!optimized) call('finalize', name, '--brief');
       const preview = call('checkpoint', name, '--brief');

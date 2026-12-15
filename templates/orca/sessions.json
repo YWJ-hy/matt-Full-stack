@@ -1,7 +1,6 @@
 {
   "version": 1,
   "roles": {
-    "matt": {},
     "architect": {},
     "quality": {},
     "frontend": { "worktree": true },

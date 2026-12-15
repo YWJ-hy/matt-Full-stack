@@ -4,6 +4,7 @@ import { linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'no
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { projectMarkdownPath } from './docs.mjs';
+import { orcaCaller, requireRole } from './orca-access.mjs';
 import { json } from './workspace-files.mjs';
 
 function markdown(file) {
@@ -40,6 +41,7 @@ else try {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const path = projectMarkdownPath(root, json(root, '.matt/workspace.json'), target);
   if (operation === 'record') {
+    requireRole(orcaCaller(root, { preview: true }), 'architect');
     record(path, markdown(draft ?? 0));
     console.log(path);
   } else process.stdout.write(markdown(path));

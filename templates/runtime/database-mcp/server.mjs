@@ -9,6 +9,7 @@ import { confirmWithPerson } from './confirmation.mjs';
 
 const [root, role] = process.argv.slice(2);
 if (root === '--check-deps') process.exit(0);
+if (!['backend', 'quality'].includes(role)) throw new Error('该角色无数据库工具权限');
 const identifier = z.string().min(1).max(128);
 const server = new McpServer({ name: 'matt-db-schema', version: '1.0.0' });
 
@@ -80,7 +81,7 @@ const changeFields = {
   entity: z.string().trim().min(1).max(128).optional().describe('建表时填团队共用的业务实体名称，impact 写用途及一行代表什么'),
 };
 const textResult = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
-if (initial.developmentWriteConnectionString && ['matt','backend'].includes(role)) {
+if (initial.developmentWriteConnectionString && role === 'backend') {
   server.registerTool('plan_dev_change', { description: '在本机共享工作区登记任务改库意图，先检查与其他任务的重叠。', inputSchema: changeFields },
     async args => textResult(planDevelopmentChange(root, args)));
   server.registerTool('list_dev_changes', { description: '查看本机任务的开发库范围、状态和登记编号。', annotations: { readOnlyHint: true } },
@@ -88,8 +89,6 @@ if (initial.developmentWriteConnectionString && ['matt','backend'].includes(role
   server.registerTool('finish_dev_change', { description: '确认复用、撤回或人工核实中断结果后结束指定版本的本机登记。',
     inputSchema: { task: z.string(), id: z.string(), result: z.enum(['withdrawn','reused','applied']), evidence: z.string().trim().min(1) } },
     async args => textResult(await finishDevelopmentChange(root, args)));
-}
-if (initial.developmentWriteConnectionString && role === 'matt') {
   server.registerTool('confirm_dev_sql', {
     description: '向人展示本需求的完整 SQL、目标开发库和影响，取得本次执行的批准编号。',
     inputSchema: { ...changeFields, objects: changeFields.objects.optional(), file: z.string().min(1) },
@@ -97,10 +96,8 @@ if (initial.developmentWriteConnectionString && role === 'matt') {
     const result = await confirmDevelopmentSql(root, args, review => confirmWithPerson(server.server, review, signal));
     return { content: [{ type: 'text', text: JSON.stringify(result) }] };
   });
-}
-if (initial.developmentWriteConnectionString && role === 'backend') {
   server.registerTool('apply_dev_sql', {
-    description: '按 Matt 取得的单次人工批准执行固定版本的开发 SQL。重复调用返回同一回执。',
+    description: '按用户表单取得的单次人工批准执行固定版本的开发 SQL。重复调用返回同一回执。',
     inputSchema: { approvalId: z.string().regex(/^[0-9a-f]{64}$/) }, annotations: { destructiveHint: true, idempotentHint: true },
   }, async ({ approvalId }) => {
     const result = await applyDevelopmentSql(root, approvalId, async (connectionString, sql) => {

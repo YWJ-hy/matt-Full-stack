@@ -1,10 +1,10 @@
 {
   "version": 1,
   "roles": {
-    "matt": {
-      "title": "Matt 项目主控",
-      "purpose": "只负责协调：统一接单、组织业务评审与预览，获批后只向责任 Bot 发单，按实际回执维护状态。禁止自己实现、代建工作树、调用 worker-start 或用子代理代派。确认、登记或投递失败时停下报告，不接管。",
-      "skills": ["diagnosing-bugs"]
+    "architect": {
+      "title": "需求架构师",
+      "purpose": "接收需求、只读调查本项目绑定的仓库与获准材料，跨项目须用户明确授权。设计规格和依赖、确认范围并向责任 Bot 派单。派单后不转发、不跟进日常进度；只处理范围或架构变更。不建树、不启动 worker、不实现。",
+      "skills": ["grilling", "domain-modeling"]
     },
     "frontend": {
       "title": "前端开发",
@@ -15,11 +15,6 @@
       "title": "后端开发",
       "purpose": "负责后端实现、接口测试与返修，在本 bot 内派独立 subagent 审查后端改动。",
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
-    },
-    "architect": {
-      "title": "需求架构师",
-      "purpose": "分析项目需求，默认只调查本项目绑定的前后端、项目文档和用户提供的资料。用户明确授权后才可按指定范围查找或读取其他项目。设计任务包与依赖，向 Matt 提交待决业务、交互选择和变更影响。",
-      "skills": ["grilling", "domain-modeling"]
     },
     "ux": {
       "title": "UX 原型设计",

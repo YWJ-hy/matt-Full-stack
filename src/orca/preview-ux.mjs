@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { mattSession } from './plan.mjs';
+import { botSession } from './plan.mjs';
+import { requireDesigner } from '../../templates/runtime/orca-access.mjs';
 import { requireRoom } from '../../templates/runtime/orca-room.mjs';
 
 // Load lazily so preview-specific errors cannot break install, doctor or review mail.
@@ -14,8 +15,9 @@ async function resolveEntry(root, request) {
 export async function previewUx({ root, request, client, cwd, homes, entryFor = resolveEntry }) {
   if (typeof request !== 'string' || !request.trim()) throw new Error('预览需要 --request <需求ID>');
   root = realpathSync(root);
-  mattSession({ root, client, cwd, homes });
-  requireRoom(root, request, undefined, 'matt');
+  const { role } = botSession({ root, client, cwd, homes });
+  requireRoom(root, request, undefined, role);
+  requireDesigner(root, request, role);
   const entry = await entryFor(root, request);
   const url = pathToFileURL(entry);
   if (url.hostname) throw new Error(`UX 预览只允许本机文件，不支持网络共享：${entry}`);
@@ -34,6 +36,6 @@ export async function previewUx({ root, request, client, cwd, homes, entryFor = 
     if (opened?.url !== url.href) throw new Error('导航回执不是本次原型入口');
     return { status: 'opened', request, entry, browserPageId: page, url: url.href };
   } catch (error) {
-    throw new Error(`未能确认 Orca 内置浏览器已打开 UX 原型 ${entry}${page ? `（页面 ${page}）` : ''}。请核对本机桌面客户端和 Matt 原会话；未改用系统浏览器、未发布、未批准。${error.message}`);
+    throw new Error(`未能确认 Orca 内置浏览器已打开 UX 原型 ${entry}${page ? `（页面 ${page}）` : ''}。请核对本机桌面客户端和设计会话；未改用系统浏览器、未发布、未批准。${error.message}`);
   }
 }

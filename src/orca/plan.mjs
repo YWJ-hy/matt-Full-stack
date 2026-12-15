@@ -12,7 +12,7 @@ import { launchArgs } from '../../templates/runtime/launch.mjs';
 import { projectGroups } from '../../templates/runtime/orca-room.mjs';
 import { digest, encode, json, read } from './files.mjs';
 import { planSoul } from './soul.mjs';
-import { planMattGuard } from './guard.mjs';
+import { planArchitectGuard } from './guard.mjs';
 import { inventory } from './cli.mjs';
 import { botSettings, planLaunches } from '../../templates/orca/launch.mjs';
 import { botRoot, checkBotHome, configuration, loadState as readState, markerPath, roles, samePath, team, validateHome } from '../../templates/orca/bindings.mjs';
@@ -22,20 +22,22 @@ export { botRoot, checkBotHome, configuration, markerPath, roles, samePath, team
 export { configPath, statePath } from '../../templates/orca/bindings.mjs';
 export const loadState = (root, config) => readState(root, config, version);
 
-// Review mail and preview must originate in this project's bound Matt session.
-export function mattSession({ root, client, homes = botRoot(), cwd = process.cwd() }) {
+export function botSession({ root, client, homes = botRoot(), cwd = process.cwd() }) {
   const { config } = configuration(root);
   const { bots: bindings } = loadState(root, config);
   const { bots } = client.run(['bot', 'list']);
   const local = bots.filter(bot => !bot.server);
   const callers = local.filter(bot => bot.self);
-  if (callers.length !== 1 || callers[0].name.toLowerCase() !== config.bots.matt || !bindings.matt || callers[0].id !== bindings.matt.id) {
-    throw new Error('操作受阻，请从本项目已绑定的 Matt bot 会话执行');
+  const caller = callers[0];
+  const role = roles.find(name => config.bots[name] === caller?.name.toLowerCase());
+  const binding = bindings[role];
+  if (callers.length !== 1 || !binding || caller.id !== binding.id || caller.paused || (binding.agent && caller.agent !== binding.agent) ||
+      local.filter(bot => bot.name.toLowerCase() === config.bots[role]).length !== 1) {
+    throw new Error('操作受阻，请从本项目已绑定的活动 Bot 会话执行');
   }
-  const binding = bindings.matt;
-  const checked = checkBotHome({ root, projectId: config.projectId, role: 'matt', botId: binding.id, home: binding.home, homes, bound: true });
-  if (!samePath(realpathSync(cwd), checked.home)) throw new Error(`操作受阻，请从 Matt 的 bot home ${checked.home} 执行`);
-  return { config, bindings, local };
+  const checked = checkBotHome({ root, projectId: config.projectId, role, botId: binding.id, home: binding.home, homes, bound: true });
+  if (!samePath(realpathSync(cwd), checked.home)) throw new Error(`操作受阻，请从 ${role} 的 bot home ${checked.home} 执行`);
+  return { config, bindings, local, role };
 }
 
 export function projectRepos(root, config, listed, selected = ['frontend', 'backend']) {
@@ -93,12 +95,12 @@ export function groupPlan({ root, client, homes = botRoot() }) {
     ids[role] = bot.id;
     return { role, name, status: bot.paused ? 'paused' : 'bound' };
   });
-  return { projectId, members, replies: config.bots.matt, groups: projectGroups(root, projectId, ids) };
+  return { projectId, members, replies: config.bots.architect, groups: projectGroups(root, projectId, ids) };
 }
 
-export function bootstrap(root, config, matt) {
-  const choices = launchArgs(matt ?? {}).join(' ');
-  return `团队 ${config.projectId}：先在 Orca 创建名为 ${config.bots.matt} 的主控 bot。${choices ? `创建时选择：${choices}。` : ''}\n在它的会话中发送：请从你自己的 bot home 执行以下安装命令，按回执完成团队安装与目录登记，安装后报告待处理项。\n${installerCommand(root)}\n其他 bot 接受创建后，也从各自 home 执行同一命令。已有绑定后可从普通终端升级。\n`;
+export function bootstrap(root, config, architect) {
+  const choices = launchArgs(architect ?? {}).join(' ');
+  return `团队 ${config.projectId}：先在 Orca 创建或复用名为 ${config.bots.architect} 的架构师 bot。${choices ? `创建时选择：${choices}。` : ''}\n在它的会话中发送：请从你自己的 bot home 执行以下安装命令，按回执完成团队安装与目录登记，安装后报告待处理项。\n${installerCommand(root)}\n其他 bot 接受创建后，也从各自 home 执行同一命令。已有绑定后可从普通终端升级。\n`;
 }
 
 function desiredFiles(root, config, role, repos, documents) {
@@ -110,7 +112,7 @@ function desiredFiles(root, config, role, repos, documents) {
     'skills/matt-orca/references/protocol.md': read(source, 'templates/orca/protocol.md'),
     'skills/matt-orca/project.json': encode({ version: 1, role, projectId: config.projectId, workspaceRoot: root, installer: join(source, 'bin/matt-orca.mjs'), bots: config.bots, repos, documents }),
   };
-  if (['matt', 'backend'].includes(role)) {
+  if (role === 'backend') {
     for (const resource of ['SKILL.md', 'references/connector.md', 'scripts/check.mjs', 'scripts/config.mjs', 'scripts/issues.mjs', 'scripts/scopes.mjs']) {
       const path = `skills/github-db-changes/${resource}`;
       files[path] = read(source, path);
@@ -148,13 +150,14 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   const { e2e } = workflow;
   if (['standards', 'spec'].some(axis => sessions[axis]?.botRole !== null)) throw new Error('请先运行 matt update --host orca --apply 更新父目录运行器，以支持按责任仓派审');
   if (sessions.ux?.botRole !== 'ux' || sessions.ux?.access !== 'prototype') throw new Error('父目录运行器不支持 UX 原型角色，请先运行 matt update --host orca --apply');
-  if (!Array.isArray(sessions.matt?.workerArgs) || sessions.matt.workerArgs.length || !read(root, '.matt/runtime/orca-access.mjs')) {
+  if (sessions.matt || !Array.isArray(sessions.architect?.workerArgs) || sessions.architect.workerArgs.length || !read(root, '.matt/runtime/orca-access.mjs')) {
     throw new Error('父目录运行器缺少 Orca 角色限制，请先运行 matt update --host orca --apply');
   }
   const listing = inventory(client);
   const repos = projectRepos(root, config, listing.repos);
   const impeccable = inspectImpeccable(root, repos.frontend.checkout ? relativeRepo(root, repos.frontend.checkout) : null);
   const pending = [], changes = [], conflicts = [], bots = [];
+  if (state.bots.matt || state.offers.matt) pending.push({ kind: 'retire', detail: 'apply 将注销旧 Matt 绑定和创建回执，不删除宿主聊天或目录。请停用旧 Bot、移出项目群，将 Replies 改为架构师。' });
   const conventions = read(root, 'CLAUDE.md') ?? read(root, 'AGENTS.md') ?? '';
   if (layout.source) {
     for (const name of ['issue-tracker.md', 'domain.md']) {
@@ -202,7 +205,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
     home = checked.home;
     if (checked.newMarker) changes.push({ root: home, path: markerPath, old: null, next: checked.newMarker, action: 'bind', role });
     const files = desiredFiles(root, config, role, repos, documents), hashes = {};
-    const guard = role === 'matt' ? planMattGuard(home, bot.agent, files, changes) : undefined;
+    const guard = role === 'architect' ? planArchitectGuard(home, bot.agent, files, changes) : undefined;
     for (const [path, content] of Object.entries(files)) {
       const old = read(home, path);
       const section = path === 'SOUL.md'
@@ -222,7 +225,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   planLaunches({ bots, settings, state, commands: listing.commands, sessions, pending, client });
   const database = planDatabase(root, bots, state, client, changes, conflicts, pending);
   database.githubRegistry = readRegistryConfig(repos.backend.checkout);
-  return { root, config, database, state, documents, issueTracker: issueSettings(workflow.issueTracker), e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: savedFrontendDesign(workflow.frontendDesign), impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config, settings.matt) };
+  return { root, config, database, state, documents, issueTracker: issueSettings(workflow.issueTracker), e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: savedFrontendDesign(workflow.frontendDesign), impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config, settings.architect) };
 }
 
 function relativeRepo(root, checkout) {

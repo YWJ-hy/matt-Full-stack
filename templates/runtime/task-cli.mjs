@@ -7,7 +7,7 @@ const help = {
   resume: ['按需求 ID 或已绑定的 #编号续查'], issue: ['预览工单同步，获授权后才 --apply'],
   list: ['查重或按键、状态、责任端筛选'], history: ['读取需求事件；--since-version 配合 --task'],
   split: ['查询拆分预案；--return-to 发起，--id + --via 核实答复，不授权开工'],
-  check: ['架构师交稿前加 --draft，Matt 收齐 Quality 用例后做正式检查 → packages、issues'], summary: ['按键查询验收组合 → candidate、targets'],
+  check: ['架构师交稿前加 --draft，收齐 Quality 用例后做正式检查 → packages、issues'], summary: ['按键查询验收组合 → candidate、targets'],
   context: ['查询状态和下一步 → version、next；--view 按用途精简'],
   handoff: ['取交接修订；传 --revision 取得同版依据和角色约束全文'],
   migrate: ['迁移旧任务索引，不需要任务键'], approve: ['登记批准；旧单修订须 --at', 'basis return-to'],
@@ -19,6 +19,7 @@ const help = {
   sent: ['登记已核实送达', 'at actor claim-id evidence'], receipt: ['登记送达不明，先核对再续接', 'at actor claim-id evidence'],
   accept: ['接单，不登记启动', 'at actor claim-id'], start: ['登记开工，已接单须附启动证据', 'at actor claim-id'],
   progress: ['登记阶段进展、实际树或契约', 'at actor evidence'], deliver: ['仅旧未分档任务交付', 'at actor evidence'],
+  notify: ['责任端复核本端契约或交付的下游通知，同版不重发'],
   'e2e-prepare': ['Orca Quality 提取同包用例 → mode、run、workerArgs、read；不启动', 'candidate deployment'],
   'e2e-record': ['记录本批观察 → next；retry-read 只准重新观察一次，不重放写操作', 'id result observed'],
   'e2e-summary': ['核对版本与通过证据，汇总缺项和异常 → result、next、report；不登记验收'],
@@ -37,7 +38,7 @@ const descriptions = {
   brief: '摘要，不含完整交接材料', lean: '精简 JSON；relativeFiles 相对 specs，sceneCases 按场景列用例',
   draft: '仅核对草案分配与依赖，返回 totalScenes、roleCounts，跳过验收用例，不与 --session 或 --if-revision 同用',
   guide: '附下一步 args 和待补参数 requires，不授权或执行', view: 'worker|review|verify',
-  role: 'matt|architect|ux|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
+  role: 'architect|ux|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
   pending: '含待办', 'if-pending': '同会话 pendingRevision', 'target-branch': 'frontend=分支 或 backend=分支',
   host: 'orca，其他宿主省略', dual: '强制双审', models: '模型别名文件', model: '模型或别名', effort: '推理强度',
   agent: '参与者 ID', apply: '实际写入', close: '关闭已获准的工单', repo: '工单仓 owner/repo',
@@ -99,7 +100,7 @@ export function guideTask(task, options) {
       return;
     }
     case 'verify':
-      if (task.candidate) suggest('verify', { actor: dispatcher, candidate: task.candidate, 'target-branch': options['target-branch'] }, ['result', 'evidence']);
+      if (task.candidate) suggest('verify', { actor: next.actor ?? dispatcher, candidate: task.candidate, 'target-branch': options['target-branch'] }, ['result', 'evidence']);
   }
 }
 

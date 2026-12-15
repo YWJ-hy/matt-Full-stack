@@ -12,7 +12,7 @@ import { orcaCaller, requireRole } from './orca-access.mjs';
 const repoRoles = ['frontend', 'backend'];
 const reviewRoles = ['standards', 'spec'];
 const defaultRoles = [...repoRoles, ...reviewRoles];
-const orcaRoles = [...defaultRoles, 'architect', 'ux', 'matt', 'quality'];
+const orcaRoles = [...defaultRoles, 'architect', 'ux', 'quality'];
 const workspace = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
 export function codegraphInstruction(role) {
@@ -155,6 +155,7 @@ export function sessionPlan(args, botBindings, caller) {
   if (!values['worktree-base'] && ['target-branch', 'start-sha', 'requires-sha'].some(key => values[key] !== undefined)) throw new Error('起点、依赖和目标选项需要 --worktree-base');
   const config = object(load('.matt/sessions.json'), 'sessions', ['version', 'roles']);
   if (config.version !== 1) throw new Error('需要 sessions.json version 1');
+  if (config.roles) delete config.roles.matt;
   object(config.roles, 'roles', orcaRoles);
   for (const [role, settings] of Object.entries(config.roles)) roleSettings(settings, role, repoRoles.includes(role));
   const bindings = values.host === 'orca' ? botBindings ?? json(workspace, '.matt/private/orca-install.json', {}).bots : undefined;
@@ -177,14 +178,14 @@ export function sessionPlan(args, botBindings, caller) {
     const result = { role, worktree, workspaceRoot: workspace, repository: review ? repo ?? 'implementation' : role, access: review ? 'read-only' : 'implementation', freshContext: true };
     if (values.host === 'orca') {
       result.botRole = review ? repo ?? null : role;
-      const access = { architect: 'specification', ux: 'prototype', matt: 'coordination', quality: 'verification' };
+      const access = { architect: 'specification', ux: 'prototype', quality: 'verification' };
       if (access[role]) {
         result.repository = 'workspace';
         result.access = access[role];
       }
       const layers = [['role', settings], ['role', e2e ? execution : override], ['dispatch', values]];
       Object.assign(result, workerLaunch(role, bindings?.[result.botRole], layers, loadAliases));
-      if (role === 'matt') {
+      if (role === 'architect') {
         result.worktree = false;
         result.workerArgs = [];
         result.workerModelArgs = [];
@@ -224,7 +225,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (args.includes('--help')) {
     console.log('指定实现、架构调查或审查角色时，把 instruction 原文交给每位 worker，续接也传。');
     console.log('quality --host orca --e2e → mode: not-run（关闭）| direct（原流程）| worker（本批 workerArgs），不启动。');
-    console.log('sessions.mjs [frontend|backend|standards|spec|review|matt|architect|ux|quality] [--models 映射文件]\nOrca：--host orca [--agent 工具] [--model 模型或别名] [--effort 强度]；审查另需 --repo frontend|backend。\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
+    console.log('sessions.mjs [frontend|backend|standards|spec|review|architect|ux|quality] [--models 映射文件]\nOrca：--host orca [--agent 工具] [--model 模型或别名] [--effort 强度]；审查另需 --repo frontend|backend。\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
   } else try { console.log(JSON.stringify(sessionPlan(args, undefined, orcaCaller(workspace, { preview: true })), null, 2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

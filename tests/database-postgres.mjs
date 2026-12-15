@@ -49,7 +49,7 @@ try {
   put(root, '.matt/workspace.json', {});
   put(root, '.matt-docs.json', { version: 1, agentDocs: 'docs/agents', specs: 'spec' });
   put(root, '.matt/private/database.json', { version: 1, developmentWriteConnectionString: `postgres://app_worker:${password}@${connection}` });
-  const [matt, backend, decline] = await Promise.all([role('matt'), role('backend'), role('matt', false)]);
+  const [backend, decline] = await Promise.all([role('backend'), role('backend', false)]);
   const task = { requirement: 'book', objects: ['public.book'], impact: '登记一本书' };
   const script = 'INSERT INTO public.book VALUES (7);';
   const request = { ...task, file: '01.sql' };
@@ -58,14 +58,14 @@ try {
 
   // No database server exists yet. Registration, conflicts, refusals and approvals are local.
   const planned = await backend('plan_dev_change', task);
-  await assert.rejects(matt('plan_dev_change', { ...task, requirement: 'other', objects: ['public.book.id'] }), /book/);
+  await assert.rejects(backend('plan_dev_change', { ...task, requirement: 'other', objects: ['public.book.id'] }), /book/);
   assert.equal((await backend('list_dev_changes', {}))[0].id, planned.id);
   assert.equal((await decline('confirm_dev_sql', request)).status, '未批准');
-  const first = await matt('confirm_dev_sql', request);
+  const first = await backend('confirm_dev_sql', request);
   assert.equal(first.status, '已批准');
   await backend('finish_dev_change', { task: task.requirement, id: planned.id, result: 'withdrawn', evidence: '撤回后重新排期' });
   await assert.rejects(backend('apply_dev_sql', { approvalId: first.approvalId }), /登记/);
-  const approval = await matt('confirm_dev_sql', request);
+  const approval = await backend('confirm_dev_sql', request);
   assert.equal(approval.status, '已批准');
 
   const pw = join(work, 'pw');
@@ -88,9 +88,9 @@ try {
   assert.deepEqual(statements(), [script]);
 
   // A database error holds the local scope until a person records a verified outcome.
-  const duplicate = await matt('confirm_dev_sql', request);
+  const duplicate = await backend('confirm_dev_sql', request);
   await assert.rejects(backend('apply_dev_sql', { approvalId: duplicate.approvalId }), /23505/);
-  await assert.rejects(matt('plan_dev_change', { ...task, requirement: 'other' }), /book/);
+  await assert.rejects(backend('plan_dev_change', { ...task, requirement: 'other' }), /book/);
   const [failed] = await backend('list_dev_changes', {});
   assert.equal(failed.state, 'uncertain');
   await backend('finish_dev_change', { task: failed.task, id: failed.id, result: 'withdrawn', evidence: '重复键，已核对原记录' });

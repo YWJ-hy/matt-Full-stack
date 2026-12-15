@@ -49,7 +49,7 @@ export async function confirmWithPerson(server, review, signal) {
     } }, { signal });
     return answer.action === 'accept' && answer.content?.approve === true;
   }
-  if (process.platform !== 'win32') throw new Error('当前客户端没有人工确认表单。请在支持 MCP 表单的 Matt 会话中发起确认。');
+  if (process.platform !== 'win32') throw new Error('当前客户端没有人工确认表单。请在支持 MCP 表单的 Backend 会话中发起确认。');
   const exe = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
   return new Promise((resolve, reject) => {
     const child = spawn(exe, ['-NoProfile', '-NonInteractive', '-STA', '-Command', windowsDialog], {

@@ -199,7 +199,7 @@ test('合并接单只复用同会话同角色同修订的环境，待办和任�
   const previous = ['--if-revision', environmentRevision];
   assert.match(denied('intake', '--role', 'backend', ...previous), /session/);
   assert.equal(call('intake', '--role', 'backend', '--session', 'chat-B', ...previous).reused, false);
-  assert.equal(call('intake', '--role', 'matt', '--session', 'chat-A', ...previous).reused, false);
+  assert.equal(call('intake', '--role', 'architect', '--session', 'chat-A', ...previous).reused, false);
   const key = 'backend/lookup';
   const claim = call('dispatch', key, ...dispatcher, '--tier', 'fast', '--return-to', 'origin', '--basis', 'ok');
   const again = call(...args, ...previous);
@@ -239,7 +239,7 @@ test('合并接单只复用同会话同角色同修订的环境，待办和任�
 
 test('待办增量保留连续版本变化、增删和阻塞；换会话、旧修订或基线损坏返回全量', () => {
   const { path, root, call, denied } = fixture();
-  const args = ['intake', '--role', 'matt', '--pending', '--session', 'chat-A'];
+  const args = ['intake', '--role', 'architect', '--pending', '--session', 'chat-A'];
   const read = previous => call(...args, '--if-pending', previous.pendingRevision);
   const add = id => {
     put(join(path, '..', id), 'task.md', 'UX: none 原交互\n');
@@ -264,12 +264,12 @@ test('待办增量保留连续版本变化、增删和阻塞；换会话、旧�
   assert.deepEqual(read(first).pending, full);
   assert.deepEqual(call(...args.slice(0, -1), 'chat-B', '--if-pending', next.pendingRevision).pending, full);
   const current = call(...args);
-  put(root, '.matt/private/pending-matt.json', '{}');
+  put(root, '.matt/private/pending-architect.json', '{}');
   assert.deepEqual(read(current).pending, full);
   put(join(path, '..', 'new'), 'task.md', 'Pending: P1 | 上游 | 联调 | 真实版本 | 复验\n');
   call('checkpoint', 'new', '--apply');
   assert.deepEqual(read(current).pendingDelta.updated[0].waitingFor, ['上游']);
-  assert.match(denied('intake', '--role', 'matt', '--if-pending', first.pendingRevision), /pending/);
+  assert.match(denied('intake', '--role', 'architect', '--if-pending', first.pendingRevision), /pending/);
 });
 
 test('只读筛选任务和历史，按本键版本取增量，不隐藏跨范围依赖', () => {

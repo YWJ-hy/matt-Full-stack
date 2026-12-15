@@ -31,6 +31,9 @@ export function apply(options) {
       applied.push({ action: change.action, role: change.role, path: change.path });
     }
     const state = structuredClone(plan.state);
+    if (state.bots.matt || state.offers.matt) applied.push({ action: 'retire', role: 'matt' });
+    delete state.bots.matt;
+    delete state.offers.matt;
     state.toolkitVersion = version;
     for (const bot of plan.bots) {
       if (!bot.home) continue;
@@ -59,8 +62,8 @@ export function apply(options) {
       if (['add', 'remove'].includes(binding.action)) applied.push({ action: binding.action, name: 'matt_db_schema', role: binding.role });
     }
 
-    if (plan.callerRole === 'matt') {
-      for (const bot of plan.bots.filter(bot => bot.status === 'missing' && bot.role !== 'matt')) {
+    if (plan.callerRole === 'architect') {
+      for (const bot of plan.bots.filter(bot => bot.status === 'missing' && bot.role !== 'architect')) {
         const purpose = team.roles[bot.role].title;
         const does = offerInstructions(installerCommand(plan.root));
         // Persist before the external call. A lost reply must never cause another offer.

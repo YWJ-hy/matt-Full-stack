@@ -47,7 +47,7 @@ function orcaAnswer(decision) {
   const rows = data?.entries ?? data?.messages;
   if (!Array.isArray(rows)) return;
   for (const row of [...rows].reverse()) {
-    if (row.role !== 'user') continue;
+    if (row.role !== 'user' || row.fromItems || row.fromReports || row.mailFollowUp || row.automationRun || row.triggeredBy || row.requester || row.author?.kind === 'bot') continue;
     const answer = selected(decision, row.text ?? row.content, row.id ?? row.timestamp);
     if (answer) return { answer, source: `${decision.origin}/${row.id ?? row.timestamp ?? decision.id}` };
   }
@@ -74,6 +74,7 @@ export function verifyAnswer(decision, via, root) {
   const channel = { codex: codexAnswer, orca: orcaAnswer, desktop: desktopAnswer }[via];
   if (typeof channel !== 'function' || !['codex','orca','desktop'].includes(via)) throw new Error('选择用户回复来源 --via codex|orca|desktop');
   let receipt;
+  if (via === 'orca' && process.env.ORCA_AGENT_SESSION_ID && decision.origin !== `orca_session_id:${process.env.ORCA_AGENT_SESSION_ID}`) throw new Error('请由原提问会话核实答复');
   if (isRoomAddress(decision.origin)) {
     if (via !== 'orca') throw new Error('群聊确认需要 --via orca，并由原话题用户答复');
     receipt = roomAnswer(root, decision, selected);

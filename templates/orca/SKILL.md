@@ -5,7 +5,9 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 从本 skill 的 `project.json` 取 `role`、`installer`、共同父目录 `workspaceRoot`，执行接单后只读[角色卡](role.md)和本阶段相关段落。父层指 `<workspaceRoot>/.agents/skills/matt-full-stack/`。
 
-**不得兼任。** 只执行本 Bot 已登记角色的动作，通用指南、临时模型和异常恢复不扩大权限。Matt 只向对应 Bot 发单，不建树、不实现、不启动或续派 worker。仅 Frontend / Backend 各自接本端实现、返修和派审；Architect 只派只读调查，Quality 只按配置派验收，UX 只做原型。越界请求退回协调；确认、身份或交接核验失败时停下报告，不走替代执行路径。
+**不得兼任。** Architect 规划、确认范围和首次派单后退出，不启动 worker、不汇总进度。Frontend / Backend 仅负责本端实现、返修和派审，Quality 负责用例与验收，UX 只做原型。确认、身份或交接核验失败时停下报告，不代办。
+
+**直接沟通。** 专业问题按[点对点协作](references/protocol.md#点对点协作)用 `ask` 直达责任 Bot，谁需要用户决定谁直接问。只查进度用 `context <键> --brief` 或 `finalize <需求ID> --brief`，不经架构师、不广播、不轮询。
 
 **直接调用**：Matt 脚本是命令工具，不读脚本源码猜参数或返回值。缺参只查 `node .matt/runtime/tasks.mjs <子命令> --help` 或对应工具帮助；失败先按错误恢复。仅工具维护或常规诊断无解时针对性读实现。传给 worker、reviewer 和调查者，不限制业务代码检索、测试、审查；截断继续核实，缺证据标未验证。
 
@@ -23,7 +25,7 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 ## 按阶段交接
 
-- 调查、设计和用例只读[评审前委派](references/protocol.md#评审前委派)相应段。派实现或启动读[派单协议](references/protocol.md#实现派单与回执)和父层 `references/claims.md` 本步；直收按 `references/dispatch.md`。排查无修复授权交证据即停，跨端变更、升档或业务未决交 Matt。
+- 调查、设计和用例只读[评审前委派](references/protocol.md#评审前委派)相应段。派实现或启动读[派单协议](references/protocol.md#实现派单与回执)和父层 `references/claims.md` 本步；直收按 `references/dispatch.md`。排查无修复授权交证据即停，跨模块架构冲突、范围变化或需重拆时才找架构师。
 - **仅责任端**：接单后按本端 `prepare --for worker|review` 核对启动资格，优先用本轮同参 `environment.session` 或 `reviewers`，缺失或配置变更用父目录 `node .matt/runtime/tasks.mjs context <键> --host orca --view worker` 或 `--view review`。无键或临时指定实现参数用 `sessions.mjs <角色> --host orca`，按需加 `--agent`、`--model`、`--effort`。任务命令上这三项覆盖派审。新建只传 `workerArgs`，不重复加 `workerModelArgs`；`resumeWorker` 续接原会话。
-- 实现、返修、架构调查和每位 reviewer 的启动或续接正文都要写入 CodeGraph 指令。优先原样传 `prepare` 或 `sessions.mjs` 的 `instruction`。复用接单或 `context` 时取 `session.instruction`，派审取与 `reviewers` 同级的 `reviewInstruction`。每人只传一次，不只传路径，不加进 `workerArgs`。
+- 实现、返修和每位 reviewer 的启动或续接正文都要写入 CodeGraph 指令。优先原样传 `prepare` 或 `sessions.mjs` 的 `instruction`。复用接单或 `context` 时取 `session.instruction`，派审取与 `reviewers` 同级的 `reviewInstruction`。每人只传一次，不只传路径，不加进 `workerArgs`。
 - 实现、返修、试合并及只审查均由本端按 `references/review.md` 派独立只读审查。遵循 `references/ux.md` 适用限制。同版同接收人只报变化、证据、风险及下一步；换人或换版补齐依据，审批和实际回执不可省。

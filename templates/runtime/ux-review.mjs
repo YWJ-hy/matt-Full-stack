@@ -6,6 +6,7 @@ import { parseArgs } from 'node:util';
 import { canonicalKey, packageId, specLocation, standardIntegration, validDirectoryId } from './task-spec.mjs';
 import { verifyAnswer, verifyPriorAnswer } from './design-answer.mjs';
 import { requireRoom } from './orca-room.mjs';
+import { orcaCaller, requireDesigner, requireRole } from './orca-access.mjs';
 import { encode, json, read, safePath, write } from './workspace-files.mjs';
 
 const answer = '确认整版原型';
@@ -196,19 +197,26 @@ function main(root, argv) {
     return commands.map(name => `ux-review.mjs ${name} <需求ID> ${flags[name].map(flag => `--${flag} <${inputs[flag]}>`).join(' ')}`).join('\n') + '\n已有选择才附 --event 和 --quote；新方案送审才需 --revision。';
   }
   const { values } = parseArgs({ args, options: Object.fromEntries(flags[command].map(f => [f, { type: 'string' }])) });
-  requireRoom(root, id, values['return-to']);
+  const room = requireRoom(root, id);
+  const caller = orcaCaller(root, { room, preview: true });
+  if (caller && values['return-to'] !== undefined && values['return-to'] !== caller.actor) throw new Error('请使用当前提问会话作为 --return-to');
   const data = requirement(root, id);
-  if (command === 'choose' || command === 'record-choice') return choose(root, id, data, command, values);
+  if (command === 'choose' || command === 'record-choice') {
+    requireRole(caller, 'architect', 'frontend');
+    if (caller && command === 'record-choice' && caller.actor !== data?.choice?.origin) throw new Error('请回原提问会话确认开工选择');
+    return choose(root, id, data, command, values);
+  }
   if (!data?.revision && !data?.tasks) throw new Error('未登记需要 UX 的完整需求');
   const { record, dir, previous, shared } = data;
   const choice = data.tasks ? requireReviewChoice(root, id) : null;
+  if (caller) requireDesigner(root, id, caller.role, choice?.id);
   const revision = choice ? command === 'prepare' ? values.revision : previous?.revision : data.revision;
   if (!revision || /\s/u.test(revision)) throw new Error('需要 --revision 本版原型修订号，不含空格');
   const digest = prototypeDigest(dir);
   if (command === 'prepare') {
     const origin = values['return-to'];
     if (!origin?.trim()) throw new Error('需要 --return-to 原用户会话');
-    if (choice && origin !== choice.origin) throw new Error('请在登记开工选择的原用户会话确认方案');
+    if (!caller && choice && origin !== choice.origin) throw new Error('请在登记开工选择的原用户会话确认方案');
     if (previous?.origin === origin && previous.choiceId === choice?.id && previous.revision === revision && previous.digest === digest) return previous;
     if (previous?.revision === revision && previous.digest !== digest) throw new Error('送审文件已变更；先更新 UX 修订号');
     const decision = { id: randomUUID(), requirement: id, origin, revision, digest, entry: 'ux/index.html',
@@ -219,6 +227,7 @@ function main(root, argv) {
     return decision;
   }
   if (!previous || previous.id !== values.id || previous.choiceId !== choice?.id || previous.revision !== revision || previous.digest !== digest) throw new Error('请核对本次 UX 送审 ID、修订及文件');
+  if (caller && previous.origin !== caller.actor) throw new Error('请回原提问会话确认方案');
   const receipt = previous.receipt ?? verifyAnswer(previous, values.via, root);
   // A desktop dialog may remain open while the spec, files or question change.
   if (prototypeDigest(dir) !== digest || (!choice && read(dir, 'shared.md') !== shared) || read(root, record) !== encode(previous)) throw new Error('送审内容已变化，不能沿用答复');

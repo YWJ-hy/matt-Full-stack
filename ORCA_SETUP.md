@@ -40,7 +40,7 @@ node bin/matt.mjs docs --workspace "$project"
 
 先核对前后端映射。角色不唯一时，根据用户确认的两个直接子仓补齐父目录 `.matt/workspace.json`，再运行 `docs`。此命令只读检查父目录和两个已映射仓的根目录。
 
-**可选需求工单仓。** 默认本地交付、提醒和续做，无需 GitHub。只有用户明确启用且允许发送匿名进度时，在父层 `bin/matt.mjs init` 或 `update` 的预览与应用里同时追加 `--github-issues OWNER/REPO`，停用用 `--github-issues off`。不将工单仓映射为实现仓，不替用户创建仓库、自动化或工单。完整 `doctor` 只报告配置，远端读写由 Matt 按授权分开预览和执行；可在 Orca Tasks 查看已接入的工单。见[需求进度与可选 GitHub Issues](WORKFLOW_CONFIG.md#需求进度与可选-github-issues)。
+**可选需求工单仓。** 默认本地交付、提醒和续做，无需 GitHub。只有用户明确启用且允许发送匿名进度时，在父层 `bin/matt.mjs init` 或 `update` 的预览与应用里同时追加 `--github-issues OWNER/REPO`，停用用 `--github-issues off`。不将工单仓映射为实现仓，不替用户创建仓库、自动化或工单。完整 `doctor` 只报告配置，远端读写由指定交付端按授权分开预览和执行；可在 Orca Tasks 查看已接入的工单。见[需求进度与可选 GitHub Issues](WORKFLOW_CONFIG.md#需求进度与可选-github-issues)。
 
 | 文档发现结果 | AI 的下一步 |
 |---|---|
@@ -71,7 +71,7 @@ node bin/matt.mjs $operation --host orca --workspace "$project"
 node bin/matt.mjs $operation --host orca --workspace "$project" --apply
 ```
 
-启用 Impeccable 时，Matt 在前端仓复用已有 skill 或安装缺少的 skill，列出已有 hook 配置。Frontend 在任务树核对实际上下文，按授权修改界面。Matt 将未决问题交回原用户会话。前端 reviewer 对固定候选执行配置的扫描，Quality 按业务用例验收。
+启用 Impeccable 时，安装器在前端仓复用已有 skill 或安装缺少的 skill，列出已有 hook 配置。Frontend 在任务树核对实际上下文，按授权修改界面。Frontend 直接向用户确认未决问题。前端 reviewer 对固定候选执行配置的扫描，Quality 按业务用例验收。
 
 安装时主动询问用户是否启用 CodeGraph，并说明缺少 CLI 时会帮忙安装。用户同意后，再请用户选择仅前端、仅后端或两端。按选定范围准备索引后继续登记 bot。用户选择跳过时直接继续登记。已给出的选择直接采用。[按仓启用 CodeGraph](AI_SETUP.md#按仓启用-codegraph)
 
@@ -92,7 +92,6 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
   "version": 1,
   "projectId": "ticket",
   "bots": {
-    "matt": "ticket-matt",
     "frontend": "ticket-frontend",
     "backend": "ticket-backend",
     "quality": "ticket-quality",
@@ -130,34 +129,34 @@ node bin/matt-orca.mjs apply --workspace "$project"
 
 填写连接串前，若共同父目录在 Git 工作树内，从工具包根目录运行 `git -C "$project" check-ignore -q -- .matt/private/database.json`，退出码须为 0。再运行 `git -C "$project" ls-files -- .matt/private`，须成功且输出为空。检查失败时先处理忽略规则或跟踪状态，再填入凭据。
 
-在本机私密编辑器把只读账号的 PostgreSQL URL 填入 `connectionString` 即可为 Matt 和后端启用查表。格式为 `postgresql://user:password@host:5432/database`，账号和密码中的特殊字符按 URL 编码。需要 Quality 核对测试库结构时，单独填写 `qualityTestConnectionString`。前端使用公共契约。
+在本机私密编辑器把只读账号的 PostgreSQL URL 填入 `connectionString` 即可为 后端启用查表。格式为 `postgresql://user:password@host:5432/database`，账号和密码中的特殊字符按 URL 编码。需要 Quality 核对测试库结构时，单独填写 `qualityTestConnectionString`。前端使用公共契约。
 
 运行 `node bin/matt-orca.mjs apply --workspace "$project"`。安装器按锁文件安装 MCP 依赖，给已登记的对应 bot 绑定 `matt_db_schema`；新 bot 在登记时补绑。老工作区先执行 `node bin/matt.mjs update --host orca --workspace "$project" --apply`。清空对应连接并再次运行 Orca 安装器会撤下该角色的绑定。更换密码后，下次调用自动读取新值。
 
 `doctor --json` 的 `database` 显示角色、绑定状态和开发库写入开关。新开 bot 聊天，调用 `list_tables(limit=1)`，再用返回的 schema 和表名调用 `describe_table`。这两项工具始终使用只读事务。独立 worker 缺少工具时，由派发 bot 查表并交回结果。
 
-需要 Backend 执行开发 SQL 时，在私有配置填入 `developmentWriteConnectionString` 后运行上述安装步骤，并新开 Matt 和 Backend 聊天。旧配置可继续只读使用。写连接必须指向已确认的开发库，包含明确的账号、主机和库名，可指定端口和 `sslmode`。项目确认复用已有连接时可以填入同一 URL。保持真实密码只在本机私有配置内。
+需要 Backend 执行开发 SQL 时，在私有配置填入 `developmentWriteConnectionString` 后运行上述安装步骤，并新开 Backend 聊天。旧配置可继续只读使用。写连接必须指向已确认的开发库，包含明确的账号、主机和库名，可指定端口和 `sslmode`。项目确认复用已有连接时可以填入同一 URL。保持真实密码只在本机私有配置内。
 
 Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。
 
 个人启用 GitHub 改库登记时，在共同父目录的 `.matt/private/db-changes.json` 填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}`，替换为实际仓库地址。共用开发库的成员使用同一仓库与 `database` 别名（默认 `development`）。仅当私有文件缺失时才读取后端仓根目录的 `.github/db-changes.json`。两处都缺失时默认关闭。私有文件写 `{"enabled":false}` 可单独关闭，配置错误会报错并停止。
 
-已有项目按第 5 节升级后可继续沿用旧配置。需要迁移时，将原文件内容复制到私有路径，运行 `plan --json` 或完整 `doctor --json`，核对 `database.githubRegistry` 的生效路径、开关、仓库和别名。安装器不会移动或删除旧文件。Matt 和 Backend 的 bot home 随安装取得 `github-db-changes`，其他成员可以单独安装该 skill。
+已有项目按第 5 节升级后可继续沿用旧配置。需要迁移时，将原文件内容复制到私有路径，运行 `plan --json` 或完整 `doctor --json`，核对 `database.githubRegistry` 的生效路径、开关、仓库和别名。安装器不会移动或删除旧文件。Backend 的 bot home 随安装取得 `github-db-changes`，其他成员可以单独安装该 skill。
 
-Backend 将 SQL 存在 `<specs>/<需求名>/delivery-sql/<文件名>.sql`。Matt 用同一申报范围调用 `confirm_dev_sql`，向用户展示目标、脚本全文、摘要和影响。字段可写 `public.orders.status`，整表可写 `public.orders`。省略 `objects` 时按 `*` 与本机其他活动登记核对范围。登记、审批和回执都由本机文件处理。
+Backend 将 SQL 存在 `<specs>/<需求名>/delivery-sql/<文件名>.sql`。Backend 用同一申报范围调用 `confirm_dev_sql`，向用户展示目标、脚本全文、摘要和影响。字段可写 `public.orders.status`，整表可写 `public.orders`。省略 `objects` 时按 `*` 与本机其他活动登记核对范围。登记、审批和回执都由本机文件处理。
 
-团队启用 GitHub 登记时，Matt 在审批前、Backend 在执行前用 skill 按本任务 Issue 编号检查同库的 `db-change` 任务是否重叠，建表时同时检查已关单的表级记录。发现重叠时先联系前序任务负责人，确定复用、修改或等待。轮到本任务且用户批准后，Backend 用 `apply_dev_sql` 将已批准的 SQL 原文发往开发库，所需数据库权限由这份 SQL 决定。原登记人核实交付后写回结果并关闭本任务 Issue。
+团队启用 GitHub 登记时，Backend 在审批和执行前分别用 skill 按本任务 Issue 编号检查同库的 `db-change` 任务是否重叠，建表时同时检查已关单的表级记录。发现重叠时先联系前序任务负责人，确定复用、修改或等待。轮到本任务且用户批准后，Backend 用 `apply_dev_sql` 将已批准的 SQL 原文发往开发库，所需数据库权限由这份 SQL 决定。原登记人核实交付后写回结果并关闭本任务 Issue。
 
-脚本、位置、目标连接或登记变化后重新确认。用原批准编号读取本机执行回执，`list_dev_changes` 查看登记状态。放弃、复用或人工核实中断结果后，通过 `finish_dev_change(task,id,result,evidence)` 结束本机登记，同时核实并结束对应的团队任务 Issue。旧版已完成的回执仍可读取，尚未执行的旧批准按当前登记重新确认。升级后重启项目的 Matt 和 Backend 会话以加载新版工具和协议。
+脚本、位置、目标连接或登记变化后重新确认。用原批准编号读取本机执行回执，`list_dev_changes` 查看登记状态。放弃、复用或人工核实中断结果后，通过 `finish_dev_change(task,id,result,evidence)` 结束本机登记，同时核实并结束对应的团队任务 Issue。旧版已完成的回执仍可读取，尚未执行的旧批准按当前登记重新确认。升级后重启项目的 Backend 会话以加载新版工具和协议。
 
-Matt 保持真实的 `delivery.md` 与 `delivery-sql/` 同级，用相对链接记录脚本用途、SHA-256 和执行结果，随该需求 spec 一起保留，是否提交由用户决定。Quality 验证业务行为，各需求 SQL 供迭代结束时编制完整上线脚本参考，上线由运维平台执行。
+Backend 保持真实的 `delivery.md` 与 `delivery-sql/` 同级，用相对链接记录脚本用途、SHA-256 和执行结果，随该需求 spec 一起保留，是否提交由用户决定。Quality 验证业务行为，各需求 SQL 供迭代结束时编制完整上线脚本参考，上线由运维平台执行。
 
 ### 登记团队
 
-1. 已有对应主控 bot 时直接进入其聊天。首次创建时，告诉用户预览输出的**准确名字**及在 Orca 中需要执行的操作。
-2. 在主控会话发送 安装命令回执 `bootstrap` 中的启动说明。让它从自己的 bot home 执行说明中的绝对路径安装命令。安装器根据 `orca bot list` 的 `self` 标识登记调用者，并为其余缺失的团队 bot 提出创建卡片。
+1. 已有对应架构师 bot 时直接进入其聊天。首次创建时，告诉用户预览输出的**准确名字**及在 Orca 中需要执行的操作。
+2. 在架构师会话发送安装命令回执 `bootstrap` 中的启动说明。让它从自己的 bot home 执行说明中的绝对路径安装命令。安装器根据 `orca bot list` 的 `self` 标识登记调用者，并为其余缺失的团队 bot 提出创建卡片。
 3. 接受创建卡片。首次登记时，每个 bot 在自己的会话中从自己的 home 执行一次卡片中的 `apply`。登记完成后，日常接单先读 `skills/matt-orca/SKILL.md`，按指引执行一次 `doctor --quick --intake`。仅在获准安装、升级或修复时再执行 `apply`。
-4. 所有 bot 登记后，从普通终端或主控会话运行 `doctor`。
+4. 所有 bot 登记后，从普通终端或架构师会话运行 `doctor`。
 
 Bot home 是 Orca 创建的 `~/.orca/bots/` 下的实际目录。安装器不会根据显示名猜目录，也不通过建文件夹冒充创建 bot。首次登记要求调用者的 `self` 身份与项目角色匹配，当前目录是实际 bot home；后续升级使用已登记的 ID、目录和身份文件。
 
@@ -178,7 +177,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 | 1 | 配置错误、文件冲突或 Orca 调用失败 |
 | 2 | `apply / doctor` 还有待创建、待登记、待同步、已暂停或共享约定缺失等事项 |
 
-**日常接单**：从已登记的 bot home 运行 `node "<installer>" doctor --quick --intake --workspace "<workspaceRoot>" --json --lean`。自动使用当前 bot 的角色，合并项目计划、角色约束和文档路径。接需求加 `--pending`；前后端续接加 `--task <本端任务键>`，有交接修订必加 `--revision <handoffRevision>`。同一会话按[合并接单与精准查询](WORKFLOW_CONFIG.md#合并接单与精准查询)用 `--session` 配合 `--if-revision` 和 `--if-pending` 分别复用环境和待办，仍逐次核对当前身份、项目映射和责任仓。可选 `--guide` 返回下一步参数。旧命令仍可用，升级不用重建团队或改配置。
+**日常接单**：从已登记的 bot home 运行 `node "<installer>" doctor --quick --intake --workspace "<workspaceRoot>" --json --lean`。自动使用当前 bot 的角色，合并项目计划、角色约束和文档路径。接需求加 `--pending`；前后端续接加 `--task <本端任务键>`，有交接修订必加 `--revision <handoffRevision>`。同一会话按[合并接单与精准查询](WORKFLOW_CONFIG.md#合并接单与精准查询)用 `--session` 配合 `--if-revision` 和 `--if-pending` 分别复用环境和待办，仍逐次核对当前身份、项目映射和责任仓。可选 `--guide` 返回下一步参数。升级无需重建团队，旧 Matt 的停用和项目群调整见第 5 节。
 
 只查安装时用 `doctor --quick --workspace "<workspaceRoot>" --json`，不扫描其他 bot 分发文件、数据库绑定和前端设计工具。快速检查的 `ready` 只适用于返回的 `scope`。安装、升级、配置变化、异常或团队就绪检查仍用完整 `doctor`，不带快速接单参数。
 
@@ -196,38 +195,42 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 ### 派单权限与命令拦截
 
-Matt 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 按 `recipientArgs` 发送 `question` → 核实后 `sent`。私聊首次另加 `--chat new`，续派用原聊天，群内不加。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由主控开工。
+架构师只规划与首次派单，不汇总进度或中转问题。明确的本端小改或修复可直收。用户问进度时，各 Bot 直接用 `node .matt/runtime/tasks.mjs finalize <需求ID> --brief` 查询，不定时轮询。
+
+跨端先登记获批的等待项。契约发布或交付后，运行器对解阻的另一端、已开启 E2E 且就绪的普通或完整单组合定向通知，回执见 `notifications`。轻量单由本端验收。问题由发现方直接问用户或用 `node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request orders/status-v1 --subject "字段含义" --body-file "<问题文件>" --json` 联系责任端。详见[点对点协作](templates/orca/protocol.md#点对点协作)。
+
+Architect 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 按 `recipientArgs` 发送 `handoff` → 核实后 `sent`。私聊首次另加 `--chat new`，续派用原聊天，群内不加。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由架构师开工。
 
 已登记工作区由运行器核对当前 Orca 会话，私聊用本机 `bot list` 的唯一 `self`、项目绑定和身份标记，群聊用当前话题成员。新任务的 `--actor` 用快速接单回执中的 `actor`；旧单已用当前 Orca 会话的裸 ID 时沿用原值。无身份不能代登记，省略 `--host orca` 也不放行。普通终端仍可安装、查账和预览模型。旧单负责人不符时先确认停写，暂停后由正确责任端会话执行 `transfer`，核对原树和交接证据再续接。
 
-**升级后检查 Matt 的 `/hooks`。** `apply` 只在 Matt 的 bot home 为 Codex 的 `.codex/hooks.json` 或 Claude Code 的 `.claude/settings.local.json` 追加 `PreToolUse`，保留其他配置，不修改全局设置。重新打开 Matt 会话，检查并按宿主要求信任 `skills/matt-orca/matt-guard.mjs`。可让 Matt 尝试运行无副作用的 `orca orchestration worker-start --help`，应看到「Matt 只负责协调」而不是 CLI 帮助。若未拦截，先核对宿主加载的项目、工具和信任状态。
+**升级后检查 Architect 的 `/hooks`。** `apply` 只在 Architect 的 bot home 为 Codex 的 `.codex/hooks.json` 或 Claude Code 的 `.claude/settings.local.json` 追加 `PreToolUse`，保留其他配置，不修改全局设置。重新打开 Architect 会话，检查并按宿主要求信任 `skills/matt-orca/matt-guard.mjs`。可让 Architect 尝试运行无副作用的 `orca orchestration worker-start --help`，应看到「Architect 只负责规划与派单」而不是 CLI 帮助。若未拦截，先核对宿主加载的项目、工具和信任状态。
 
-`doctor --json` 中 Matt 的 `guard.status` 为 `configured` 只表示配置存在，不证明宿主已加载；`unsupported` 表示该工具没有命令拦截适配。钩子拒绝常见直接启动、代建树、派往 worker 的命令和内置子代理调用，不是操作系统沙箱，不能限制未经过该钩子的脚本、外部终端或所有文件写入。需要不可绕过的隔离时，应在宿主侧限制启动工具、账号和仓库写权限。
+`doctor --json` 中 Architect 的 `guard.status` 为 `configured` 只表示配置存在，不证明宿主已加载；`unsupported` 表示该工具没有命令拦截适配。钩子拒绝常见直接启动、代建树、派往 worker 的命令和内置子代理调用，不是操作系统沙箱，不能限制未经过该钩子的脚本、外部终端或所有文件写入。需要不可绕过的隔离时，应在宿主侧限制启动工具、账号和仓库写权限。
 
 ### 可选项目群
 
-已有项目按第 5 节升级即可继续使用私聊。无需改配置、重新初始化或重建 bot。要启用群聊，从工具包运行 `node bin/matt-orca.mjs group --workspace "$project" --json`，按 `members` 核对本机角色、暂停状态和项目绑定，`groups` 仅列包含 Matt 且成员均属于本项目的本机群。`bound` 表示已在项目登记，`defaultMatt` 表示默认由 Matt 回复。命令不改动 Orca。
+已有项目按第 5 节升级即可继续使用私聊。无需重新初始化或重建仍在使用的 Bot。要启用群聊，从工具包运行 `node bin/matt-orca.mjs group --workspace "$project" --json`，按 `members` 核对本机角色、暂停状态和项目绑定，`groups` 仅列包含 Architect 且成员均属于本项目的本机群。`bound` 表示已在项目登记，`defaultArchitect` 表示默认由 Architect 回复。命令不改动 Orca。
 
-1. 在 Orca 的 Bots 里选择已有的本项目群，或用 **New group** 新建一个。选择清单中的 Matt、Architect、Frontend、Backend、Quality 和已登记的 UX。保留每个 bot 的独立身份。Worker 和 Reviewer 按任务启动。要接单的 bot 需处于可用状态。
-2. 在群聊 **Replies** 中选择 `replies` 给出的 Matt 名称。发需求由 Matt 处理，专项讨论用 `@` 选择实际成员。按需求使用 **New thread**，不要把多个需求混在同一话题。群内定向消息仍可能对群成员可见，敏感资料留在授权范围内。
+1. 在 Orca 的 Bots 里选择已有的本项目群，或用 **New group** 新建一个。选择清单中的 Architect、Frontend、Backend、Quality 和已登记的 UX。保留每个 bot 的独立身份。Worker 和 Reviewer 按任务启动。要接单的 bot 需处于可用状态。
+2. 在群聊 **Replies** 中选择 `replies` 给出的 Architect 名称。发需求由 Architect 处理，专项讨论用 `@` 选择实际成员。按需求使用 **New thread**，不要把多个需求混在同一话题。群内定向消息仍可能对群成员可见，敏感资料留在授权范围内。
 3. 首次接单由 bot 按 `references/protocol.md`「项目群话题」执行 `node .matt/runtime/tasks.mjs room <需求ID> --apply`。省略 `--apply` 可先预览。它只在本机 `.matt/private/orca-room.json` 记录项目、群、话题和原接单会话的对应关系。已登记的需求回原话题。已有私聊任务及待确认问题沿用原会话。
-4. 拆分和 UX 等选择在原话题按问题提示回复，可先 `@` 原提问者。使用 `--via orca` 核实时只匹配该话题发给该成员的用户原话。`room <需求ID> --report` 供原接单者生成简报，不会自行发送或登记批准。
+4. 拆分和 UX 等选择在原话题按问题提示回复，可先 `@` 原提问者。使用 `--via orca` 核实时只匹配该话题发给该成员的用户原话。`room <需求ID> --report` 供各成员按需生成简报，不会自行发送或登记批准。
 
 本机适配按 Orca 1.4.310 核对。该版 CLI 没有建群或读取群消息的命令，建群、选回复人和新建话题用 Orca 界面。群聊功能通过 `ORCA_AGENT_SESSION_ID` 识别当前成员，只读本机 Orca 的 `orchestration.db` 群记录。确认时仅查原话题最近 100 条用户记录，不复制聊天历史。需要 Node 22.13+ 的 `node:sqlite` 或在 Node 22.12 开启 `--experimental-sqlite`。运行环境未提供成员标识、结构不兼容或话题成员变化无法核实时，保留原记录，排查后在原话题续接。普通私聊不依赖群数据库。
 
 ### 需求评审与本机 UX 预览
 
-Matt 按风险分流：轻量单直接交责任端，普通单用一张 `task.md` 确认行为和用例，按需补专业意见。完整单用 `delegate-review --to architect` 派架构师调查。新多任务先按[拆分预审](templates/matt-full-stack/references/tasks.md#拆分预审)在原用户会话展示简介；确认后在原架构师聊天续派建包，再用 `--to quality` 设计同版用例。续派建包和派用例时附 `--requirement <需求ID>`。只确认拆分不授权开工。旧单不补审，升级无需修改配置。
+Architect 按风险分流：轻量单直接交责任端，普通单用一张 `task.md` 确认行为和用例，按需补专业意见。完整单由架构师自行调查。新多任务先按[拆分预审](templates/matt-full-stack/references/tasks.md#拆分预审)在原用户会话展示简介；确认后自行建包，再用 `delegate-review --to quality` 设计同版用例。派用例时附 `--requirement <需求ID>`。只确认拆分不授权开工。旧单不补审，升级无需修改配置。
 
-E2E 关闭时派发者直接汇总，不重复派 Quality 收尾。遇到新页面或未定稿交互，Matt 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
+E2E 关闭时各端登记 `not-run`，不重复派 Quality 收尾。遇到新页面或未定稿交互，Architect 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
 
-原型交回或改版后，Matt **直接在发起需求的本机 Orca 原会话**从自己的 bot home 执行：
+原型完成或改版后，设计负责人（UX 或受托的前端）**在自己的本机 Orca 会话直接向用户送审**从自己的 bot home 执行：
 
 ```text
 node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID>" --json
 ```
 
-此处是需求目录 ID，不带派单修订后缀。入口由共享 `prototypeEntry(root, requirementId)` 校验，不接受自填 URL。预览只在本机运行：先核对 Matt 的 `self`、绑定 ID 和实际 home，通过 `agent-context` 核验本机命令参数，再由 Orca `tab create --worktree current --focus --environment local --json` 创建可见页面；取 `result.browserPageId`，用 `goto --page <ID> --url <本地 file: URL> --environment local --json` 导航。回执 URL 与入口一致，命令才退出 0 并返回 `status: opened`、`entry`、`url`、`request` 和 `browserPageId`。命令依据：Orca 源码 `df683a9f82b9` 的 `src/cli/browser/browser-tab.ts`、`browser-nav.ts` 与 `src/shared/browser/navigation/browser-url.ts`。若客户端不支持、入口无效、页面 ID 缺失或导航失败，退出 1，按具体错误在原会话核对；不调用系统浏览器、不启动对外服务、不上传，也不把失败或打开页面当审批。
+此处是需求目录 ID，不带派单修订后缀。入口由共享 `prototypeEntry(root, requirementId)` 校验，不接受自填 URL。预览只在本机运行：先核对设计负责人的 `self`、绑定 ID 和实际 home，通过 `agent-context` 核验本机命令参数，再由 Orca `tab create --worktree current --focus --environment local --json` 创建可见页面；取 `result.browserPageId`，用 `goto --page <ID> --url <本地 file: URL> --environment local --json` 导航。回执 URL 与入口一致，命令才退出 0 并返回 `status: opened`、`entry`、`url`、`request` 和 `browserPageId`。命令依据：Orca 源码 `df683a9f82b9` 的 `src/cli/browser/browser-tab.ts`、`browser-nav.ts` 与 `src/shared/browser/navigation/browser-url.ts`。若客户端不支持、入口无效、页面 ID 缺失或导航失败，退出 1，按具体错误在原会话核对；不调用系统浏览器、不启动对外服务、不上传，也不把失败或打开页面当审批。
 
 用户确认本版关键交互后才派受影响的实现任务；其余独立且获批的任务可继续。选直接做时，不派设计、不安排中途演示。父目录 `node .matt/runtime/tasks.mjs list` 可查共同账本。评审无需提交，提交、合回及清理由用户单独授权。
 
@@ -246,14 +249,14 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 ```json
 {
   "botSettings": {
-    "matt": { "agent": "claude", "model": "@lead", "effort": "high" },
+    "architect": { "agent": "claude", "model": "@lead", "effort": "high" },
     "frontend": { "agent": "claude", "model": "sonnet" },
     "backend": { "agent": "codex", "model": "@review" }
   }
 }
 ```
 
-- 用本工具包的 `node bin/matt-orca.mjs plan --workspace "$project" --json` 预览。首次手动创建 Matt 时按 `bootstrap` 选择工具；其他角色由 Matt 提出的创建卡片携带设置，用户确认才创建。已发出的卡片不重发。
+- 用本工具包的 `node bin/matt-orca.mjs plan --workspace "$project" --json` 预览。首次手动创建 Architect 时按 `bootstrap` 选择工具；其他角色由 Architect 提出的创建卡片携带设置，用户确认才创建。已发出的卡片不重发。
 - 核对后运行同一命令将 `plan` 换成 `apply`，再用 `doctor` 检查。仅对已核实身份并登记的本机 bot 执行 `bot set`。已有工具不同会报告 `bot-agent`，不重建、不切换，也不把另一工具的模型写进去。保留原工具时修正或移除 `agent`，并核对模型兼容性。
 - `bot list` 不返回实时模型。`bots[].lastSynced` 表示本机上次核实的 `bot set` 回执，`sync` 是待同步项。重复 `apply` 不重复设置。删除字段后 `apply` 只停止管理，不重置 Orca。如果在 Orca 手动更改后需重新下发相同值，先移除对应字段并 `apply`，再恢复并 `apply`。已有聊天是否在下一轮跟随默认设置取决于宿主和该聊天是否单独选过模型，不中断当前轮次。
 
@@ -279,7 +282,7 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 }
 ```
 
-模型配置不改变角色权限。`matt` 仅预览协调会话信息，不提供 worker 启动参数。`standards` 和 `spec` 是两端共用的审查默认值；`roles.frontend.reviewers`、`roles.backend.reviewers` 可按轴覆盖。两轴的工具、模型、推理强度或 `worktree` 不同就分开审查，完整单始终双审。
+模型配置不改变角色权限。`architect` 仅预览规划会话信息，不提供 worker 启动参数。`standards` 和 `spec` 是两端共用的审查默认值；`roles.frontend.reviewers`、`roles.backend.reviewers` 可按轴覆盖。两轴的工具、模型、推理强度或 `worktree` 不同就分开审查，完整单始终双审。
 
 从消费父目录预览，不会启动会话：
 
@@ -314,16 +317,17 @@ Orca 运行器返回 `workerArgs` 参数数组，旧字段 `workerModelArgs` 仅
 
 ## 5. 升级与恢复
 
-更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`，按第 3 节核对团队和 E2E 状态。已登记团队的配置文件升级可从普通终端进行，提出新 bot 卡片仍须主控会话。
+更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`，按第 3 节核对团队和 E2E 状态。已登记团队的配置文件升级可从普通终端进行，提出新 bot 卡片仍须架构师会话。
 
-- 旧四角色配置只补 `architect`；已有 UX Bot 的配置和绑定保留，原有待审单不会因升级而自动放行。
+- **2.0 移除 Matt Bot。** 升级前先核实在途派单、未决确认和旧回执，完成或暂停相关工作，备份本机配置。`plan` 预览，`apply` 移除 `bots.matt`、`botSettings.matt` 和旧安装绑定、创建回执；不复制旧模型、权限或个人记忆。缺少 `architect` 时补默认名称。旧 `sessions.json` 的 `roles.matt` 忽略，可手动移除。保留原有专业 Bot、任务账本及历史证据。
+- 在 Orca 停用旧 Matt、移出项目群、撤下其旧数据库工具并关闭旧会话，Replies 改为架构师。安装器不删除宿主 Bot 或聊天。重新打开团队会话，检查架构师 `/hooks`。旧话题继续按原需求绑定，旧用户答复不会改签；无法核实的未决项保持阻塞，不冒用旧身份或重复开工。
 - `.matt/private/orca-install.json` 保存 bot ID、实际 home、受管文件摘要和卡片状态；每个 bot home 的 `.matt-orca.json` 标识其项目与角色。
 - `SOUL.md` 的具体职责由 `matt-orca` 标记段和角色卡维护。首次登记和升级时，`plan` 用 `migrate-soul` 标出可识别的段外旧模板。`apply` 将与该角色历史模板完全匹配的开头缩为简短角色名，移除匹配本项目安装命令的首次登记提示和配套的默认汇报段。手写内容、`Never` 规则和 `MEMORY.md` 保留。自定义过的登记提示请自行核对。
 - 技能文件和 SOUL 标记段按上次安装摘要更新，本地修改冲突时整批文件同步停止。将项目偏好放在 SOUL 标记段之外。`plan --json` 的 `conflicts[].proposed` 给出新版内容，`scope: section` 表示仅替换标记段，`file` 表示完整文件。接受新版后重新预览。
 - 已停止管理的旧文件保留；清单不再把它们当作当前模板。安装器不会清理工作树、自动合并或删除 bot。
 - 从 1.22 升级后，前后端 bot 各自安装 `code-review`。Quality home 中旧版安装的技能文件按上述规则保留，实际派单遵循新版角色说明。
 - 同名 bot 被重建或改名，目录被移走、身份标记缺失或指向其他项目时停止。先核对真实身份并恢复相符的配置/绑定，不能仅凭同名接管。
-- 卡片被拒绝而你决定重新提出：先核对该 bot 确实未创建，再只移除安装清单 `offers` 中该角色的记录，从主控会话重新 `apply`。`unknown` 表示调用结果不明，先核对原卡片；脚本不自动重发。
+- 卡片被拒绝而你决定重新提出：先核对该 bot 确实未创建，再只移除安装清单 `offers` 中该角色的记录，从架构师会话重新 `apply`。`unknown` 表示调用结果不明，先核对原卡片；脚本不自动重发。
 - 安装用 `.matt/private/orca-install.lock` 防止并发写入。进程中断后，仅在确认锁中 PID 已结束时移除该锁，再重新预览。逐文件采用原子替换，已经完成的相同内容可在重跑时复用。
 
 安装记录仅支持本机；复制消费项目到另一台机器时重新绑定该机器的 bot，不复制私有安装状态。`plan` 和 `doctor` 都不会启动 worker、发消息或运行 E2E。

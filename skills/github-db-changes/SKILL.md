@@ -9,7 +9,7 @@ description: 用 GitHub 任务 Issue 协调共享开发库的建表、字段变�
 
 ## 选仓和开关
 
-独立成员传业务后端 Git 仓路径。Orca 的 Matt 和 Backend 从 `skills/matt-orca/project.json` 取 `repos.backend.checkout`，即使任务另开了 worktree 也传这个路径。先用 `config` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。
+独立成员传业务后端 Git 仓路径。Orca 的 Backend 从 `skills/matt-orca/project.json` 取 `repos.backend.checkout`，即使任务另开了 worktree 也传这个路径。先用 `config` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。
 
 ```sh
 node "<skill>/scripts/check.mjs" config "<业务仓路径>"
@@ -26,7 +26,7 @@ node "<skill>/scripts/check.mjs" config "<业务仓路径>"
 1. **预查。** 用 `scan public.orders.nickname` 查活动任务及已交付的同范围记录。建表用 `scan-create '订单收货地址快照' public.order_addresses`，逐一核对 `reviewCandidates` 中同库开放和已完成的表级记录。即使表名、业务叫法都不同，也比较用途、每行含义、业务键和生命周期。多张新表分别预查。用户只要求查询时，返回候选链接和判断即可。
 2. **登记。** 获得登记授权或项目已约定自动登记时，把下方 JSON 写入临时文件，运行 `register <文件>`。任务 ID 在同一开发库内唯一，跨项目可用 `项目/任务号`。列齐全部对象，字段用 `schema.table.column`，整表或跨字段回填用 `schema.table`，改名和外键列两端，不确定时用 `schema.*` 或 `*`。新表在 `entity` 填团队共用的业务实体，多张新表用 `entities` 数组，并在摘要逐表说明。helper 创建或找回本任务 Issue，加上 `db-change`，重新分页读取登记，并以 `#编号` 评论关联已发现的冲突。保存返回的 Issue 链接。
 3. **核对顺序与意图。** `status <本单Issue编号>` 返回同库重叠且编号较小的 `conflicts` 和较大的 `queuedBehind`，包含双方摘要和链接。`waiting` 等前序交付。`first` 时也要核对后序提案和 `history`，建表还要看 `reviewCandidates`。例如两人将同一字段分别改为 `varchar(64)` 和 `varchar(128)`，先在有关 Issue 记下 64 是业务上限还是最低容量、最终定义和唯一执行人。已交付的定义满足需求就复用。对疑似同义表，由责任人先核实是否共用。`duplicate` 表示同一任务出现多条开放 Issue，由登记人选定一条，把其余按编号撤回后复查。
-4. **审批与执行。** 目标或范围调整时，先暂停相关执行，在原单运行 `revise <编号> <完整登记JSON文件>`，协商已在办理的任务，按最新脚本重新审批。Matt 收到本单链接后在 `confirm_dev_sql` 前复查，Backend 在调用 `apply_dev_sql(approvalId)` 前再次复查。每次核对库、任务、范围、摘要和当前 SQL；有未解决的分歧、读不全分页或看不到本单时暂停写库。独立成员按自己项目的授权和执行路径办理。
+4. **审批与执行。** 目标或范围调整时，先暂停相关执行，在原单运行 `revise <编号> <完整登记JSON文件>`，协商已在办理的任务，按最新脚本重新审批。Backend 收到本单链接后在 `confirm_dev_sql` 前复查，Backend 在调用 `apply_dev_sql(approvalId)` 前再次复查。每次核对库、任务、范围、摘要和当前 SQL；有未解决的分歧、读不全分页或看不到本单时暂停写库。独立成员按自己项目的授权和执行路径办理。
 5. **结束。** 先核对本单中全部脚本的结果。复用了其他名称的表时，先将本单范围修订为实际使用的表，并引用执行单。原登记账号运行 `finish <编号> applied`（核实完成）、`reused`（复用）或 `withdrawn`（放弃），一次请求写回结果并关闭本单。结果不明先保持开放并核实执行回执。登记或关单请求中断，先查原任务/编号和标签，包括未加上标签的 Issue，再续办。保留关闭的单及其标签供后续查询历史。
 
 ```json

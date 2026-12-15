@@ -6,7 +6,7 @@ import { version } from '../release.mjs';
 import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { currentRoom } from '../../templates/runtime/orca-room.mjs';
 import { digest, json, read } from './files.mjs';
-import { guardScript, planMattGuard } from './guard.mjs';
+import { guardScript, planArchitectGuard } from './guard.mjs';
 import { botRoot, buildPlan, checkBotHome, configuration, loadState, projectRepos, report, samePath, workspaceSettings } from './plan.mjs';
 
 function readIntake(root, role, { task, session, ifRevision, pending, ifPending, revision, lean, guide }) {
@@ -42,9 +42,9 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot(), inta
   if (binding.agent && binding.agent !== caller.agent) throw new Error('当前 bot 工具已变化，请运行完整 doctor 并核对后重新 apply');
   const { home } = checkBotHome({ root, projectId: config.projectId, role, botId: caller.id, home: binding.home, homes, bound: true });
   if (!samePath(realpathSync(cwd), home)) throw new Error(`请从本 bot home ${home} 运行`);
-  const guard = role === 'matt' ? planMattGuard(home, caller.agent, {}, []) : undefined;
+  const guard = role === 'architect' ? planArchitectGuard(home, caller.agent, {}, []) : undefined;
   if (guard?.status === 'pending' || (guard?.status === 'configured' && digest(read(home, guardScript)) !== binding.files[guardScript])) {
-    throw new Error('Matt 命令拦截配置或脚本缺失或已变化，请运行完整 doctor');
+    throw new Error('Architect 命令拦截配置或脚本缺失或已变化，请运行完整 doctor');
   }
   for (const file of ['project.json', 'SKILL.md', 'role.md', 'references/protocol.md']) {
     const path = `skills/matt-orca/${file}`;

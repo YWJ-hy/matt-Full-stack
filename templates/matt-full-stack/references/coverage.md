@@ -22,7 +22,7 @@
 2. 单包在根，拆包用 `task1/`、`task2-简称/` 等，勿混用。每包 `task.md` 的 `接单端` 表一端一行，第二列列出该端场景，如 `| backend | S1 S2 | [后端](backend.md) |`。只写实际接单端的说明。双端自动互列组合验收依赖；确无跨端契约时在卡中独立写 `Contract: none 两端各自使用既有本地能力`，替换成真实理由，不免组合验收。
 3. 架构师建包后、交稿前运行 `tasks check <需求ID> --draft --lean`。核对分端说明、依赖引用和 `roleScenes`。`totalScenes` 来自用户场景表，`roleCounts` 按接单端去重，勿用全文正则计数。`mappingIncomplete` 表示有包未能解析，先修复 `issues` 再核对数量。草案检查跳过验收用例，不生成正式回执。拆分预案阶段不运行。
 4. Quality 独立写每包 `acceptance.md` 的 `用例 ID` 表，第二列填本包场景。成功、越权、失败后读回等可对应同一场景多个用例。评审后调用细节放表外。
-5. Matt 收齐用例后在用户评审前运行 `tasks check <需求ID> --lean`，按 `roleScenes`、`sceneCases` 核对端、场景和用例。有稳定会话加 `--session <ID>`，同会话复查加 `--if-revision <coverageRevision>`。仅 `brief: true` 复用已读映射，逐条核对 `blocked`。结构错误、孤立场景、缺端说明或漏用例须修正。`inputs` 的 `ready: false` 是分阶段限制。对照原始目标核实语义和外部附件，命令无法识别未录入的需求。只向用户确认业务结果、用例、批次及确需的选择。
+5. 架构师收齐用例后在用户评审前运行 `tasks check <需求ID> --lean`，按 `roleScenes`、`sceneCases` 核对端、场景和用例。有稳定会话加 `--session <ID>`，同会话复查加 `--if-revision <coverageRevision>`。仅 `brief: true` 复用已读映射，逐条核对 `blocked`。结构错误、孤立场景、缺端说明或漏用例须修正。`inputs` 的 `ready: false` 是分阶段限制。对照原始目标核实语义和外部附件，命令无法识别未录入的需求。只向用户确认业务结果、用例、批次及确需的选择。
 
 `check` 只读，不登记批准。按[派单记录](claims.md)派发本批：`approve` 检查本包，`dispatch` 还要满足开工条件，未就绪可只登记批准。场景行、接单映射、用例行、依赖声明或提供方改变时，核对差异后仅对受影响任务 `hold` 并按有效授权重登；业务含义变化先请用户确认。不要为修复无关包而暂停整批。
 
@@ -44,6 +44,6 @@ Dependency: backend acceptance audit
 
 同包双端默认由 Backend 先开工。后端在同包 `api.md` 写 `API-Revision: v1` 及操作定义，复用的本地契约和间接引用的文本文件逐个写独立行 `API-File: design/orders.yaml`（相对需求根，UTF-8）。更改定义时更新修订。运行器对入口正文和显式列出的文件计算摘要，不解析链接或猜测远端版本。
 
-1. Backend 从 `tasks context <后端键>` 取 `readiness.contract.digest`。核实内容后由持单会话在 `working` 状态运行 `tasks progress <后端键> --actor <持单会话> --at <任务版本> --contract <摘要> --evidence <交接证据>`，再通知 Frontend。前端可先获批，发布前不能认领。
+1. Backend 从 `tasks context <后端键>` 取 `readiness.contract.digest`。核实内容后由持单会话在 `working` 状态运行 `tasks progress <后端键> --actor <持单会话> --at <任务版本> --contract <摘要> --evidence <交接证据>`，Orca 先核对 `notifications`，已发送不重复通知，受阻按交接协议复查。前端可先获批，发布前不能认领。
 2. Frontend 开工后先逐操作核对查询条件、展示来源、必填值取得方式、默认值、权限、分页、错误恢复和并发版本，再用同一命令换成自己的键、会话和版本登记同一摘要及核对证据。不符先退给后端，不填假值。契约摘要相同只证明读取的版本一致，不证明字段正确。
 3. 修改原文件后，旧回执不再适用。后端重发，前端重新核对；已交付端先按原键返修，重新测试、审查受影响场景。两端各自 `complete` 需要本端当前回执。Reviewer 检查遗漏、越界和替身限制，验收方按真实组合验证。`tasks finalize <需求ID>` 对照 `coverage`、未登记任务、各端 `readiness` 和实际结果，区分未批准、未交付、未联调与已通过。

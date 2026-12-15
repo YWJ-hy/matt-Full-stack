@@ -15,8 +15,8 @@ export function planDatabase(root, bots, state, client, changes, conflicts, pend
   }
   const config = databaseConfig(root);
   const developmentWrites = Boolean(config.developmentWriteConnectionString);
-  const enabledRoles = ['matt', 'backend', 'quality'].filter(role =>
-    connectionFor(config, role) || (developmentWrites && ['matt', 'backend'].includes(role)));
+  const enabledRoles = ['backend', 'quality'].filter(role =>
+    connectionFor(config, role) || (developmentWrites && role === 'backend'));
   const result = { configPath: join(root, configPath), enabledRoles, developmentWrites, bindings: [], installDependencies: false };
   const entry = join(root, runtime, 'server.mjs');
   if (enabledRoles.length) {

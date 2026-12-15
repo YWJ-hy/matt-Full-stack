@@ -151,7 +151,7 @@ Orca 派单追加 `--host orca`。指定 `standards` 或 `spec` 时还需传 `--
 
 ### 选择父会话工作流
 
-Matt 按 `.agents/skills/matt-full-stack/references/tasks.md` 判断档位，不要求用户选择。单仓低风险用 `fast`；普通的兼容跨端调整用 `standard`，从 `standard.md` 模板生成一张 `task.md`，变化的接口另附 `api.md`。业务未定、权限、改库、并发等高风险用 `full`。`node .matt/runtime/sessions.mjs review --tier standard` 给出独立审查计划；缺省档位或追加 `--dual` 用双审。Orca 加 `--host orca --repo <责任端>`。
+接单者按 `.agents/skills/matt-full-stack/references/tasks.md` 判断档位，不要求用户选择。单仓低风险用 `fast`；普通的兼容跨端调整用 `standard`，从 `standard.md` 模板生成一张 `task.md`，变化的接口另附 `api.md`。业务未定、权限、改库、并发等高风险用 `full`。`node .matt/runtime/sessions.mjs review --tier standard` 给出独立审查计划；缺省档位或追加 `--dual` 用双审。Orca 加 `--host orca --repo <责任端>`。
 
 在共同父目录调用 `$matt-full-stack`，说明需要什么交付物即可。例如：
 
@@ -161,7 +161,7 @@ Matt 按 `.agents/skills/matt-full-stack/references/tasks.md` 判断档位，不
 - 「只审前端相对 main 的改动。」按工作区映射进前端仓解析 `main`。接单方从工单提炼相关行为预期，报告列出本地规格修订、对应场景和审查结果。修复或工单回写按各自授权执行。
 - 「只验收当前版本的领取工单场景。」启用 E2E 时核对版本、运行已有 case 并报告结果；失败也不自动派修复。仅开发项目说明当前设置，由用户决定是否切换。
 
-完整功能单自动使用 `grilling` 和 `domain-modeling`，不要求另行手动启动原版 `grill-with-docs`。Orca 架构师按业务结果拆包，为每个实际接单端编写实施说明。Quality 在每包编写 acceptance.md。Matt 把共用规则、任务范围及用例一起请用户评审，按批准范围派发同版任务包。自动派单无需手动启动原版 `implement`。仅开发时按场景或修复单登记版本、测试与审查结果；修复还需重跑原复现。注明「按项目配置未执行 E2E」，不编写 YAML，不执行下节的组合验收。
+完整功能单自动使用 `grilling` 和 `domain-modeling`，不要求另行手动启动原版 `grill-with-docs`。Orca 架构师按业务结果拆包，为每个实际接单端编写实施说明。Quality 在每包编写 acceptance.md。架构师把共用规则、任务范围及用例一起请用户评审，按批准范围派发同版任务包。自动派单无需手动启动原版 `implement`。仅开发时按场景或修复单登记版本、测试与审查结果；修复还需重跑原复现。注明「按项目配置未执行 E2E」，不编写 YAML，不执行下节的组合验收。
 
 ### 执行验收（仅 E2E）
 

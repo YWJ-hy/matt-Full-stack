@@ -38,17 +38,17 @@ function roomSeat(session) {
 }
 
 export function projectGroups(root, projectId, memberIds) {
-  const matt = memberIds.matt;
-  if (!matt) return [];
+  const architect = memberIds.architect;
+  if (!architect) return [];
   const bound = json(root, registry, null);
-  const records = store(database => database.prepare('SELECT record FROM bot_groups WHERE instr(record, ?) > 0').all(matt));
+  const records = store(database => database.prepare('SELECT record FROM bot_groups WHERE instr(record, ?) > 0').all(architect));
   const matches = [];
   for (const { record } of records) {
     const group = JSON.parse(record);
     const ids = group.members.map(member => member.botId);
-    if (group.hostId !== 'local' || group.remoteMembers?.length || !ids.includes(matt) || ids.some(id => !Object.values(memberIds).includes(id))) continue;
+    if (group.hostId !== 'local' || group.remoteMembers?.length || !ids.includes(architect) || ids.some(id => !Object.values(memberIds).includes(id))) continue;
     matches.push({ name: group.name, bound: bound?.projectId === projectId && bound.groupId === group.id,
-      defaultMatt: group.replyMode?.kind === 'bot' && group.replyMode.botId === matt,
+      defaultArchitect: group.replyMode?.kind === 'bot' && group.replyMode.botId === architect,
       missing: Object.keys(memberIds).filter(role => !ids.includes(memberIds[role])) });
   }
   return matches;
@@ -74,35 +74,36 @@ export function currentRoom(root, expectedRole) {
   const members = {};
   let role;
   for (const member of thread.members) {
-    const found = Object.keys(config.bots).find(name => state.bots[name]?.id === member.botId);
+    const found = Object.keys(config.bots).find(name => name !== 'matt' && state.bots[name]?.id === member.botId);
     if (!member.botId || !member.sessionId?.startsWith(seatPrefix) || !found || members[found] || !group.members.some(entry => entry.botId === member.botId)) {
       throw new Error('群内存在未绑定或重复成员，请核对项目 bot');
     }
     members[found] = { botId: member.botId, session: address(member.sessionId) };
     if (member.sessionId === session) role = found;
   }
-  if (!members.matt || !role || (expectedRole && expectedRole !== role) || group.members.length !== thread.members.length ||
+  if (!members.architect || !role || (expectedRole && expectedRole !== role) || group.members.length !== thread.members.length ||
       (thread !== group && !thread.id) || new Set(thread.members.map(item => item.sessionId)).size !== thread.members.length) {
-    throw new Error('请核对项目群的 Matt、当前 bot 身份和话题成员');
+    throw new Error('请核对项目群的 Architect、当前 bot 身份和话题成员');
   }
   const groupId = group.id;
   const threadId = thread === group ? null : thread.id;
   const index = roomIndex(root, projectId, groupId);
   const topic = index.topics.find(item => item.threadId === threadId);
-  if (topic && members[topic.reporter]?.session !== topic.returnTo) throw new Error('原话题的回报会话已变化，请核对原绑定');
-  const defaultMatt = group.replyMode?.kind === 'bot' && group.replyMode.botId === members.matt.botId;
-  return { projectId, groupId, threadId, role, actor: address(session), members, defaultMatt, ...topic };
+  if (topic && topic.reporter !== 'matt' && members[topic.reporter]?.session !== topic.returnTo) throw new Error('原话题的接单会话已变化，请核对原绑定');
+  const defaultArchitect = group.replyMode?.kind === 'bot' && group.replyMode.botId === members.architect.botId;
+  return { projectId, groupId, threadId, role, actor: address(session), members, defaultArchitect, ...topic,
+    ...(topic?.reporter === 'matt' && { reporter: 'architect', returnTo: members.architect.session, previousOrigin: topic.returnTo }) };
 }
 
 export function requireRoom(root, requirement, origin, role) {
   const room = currentRoom(root, role);
   if (!room) {
-    if (isRoomAddress(origin) || ((origin !== undefined || role) && json(root, registry, null)?.topics.some(item => item.requirement === requirement))) {
+    if (isRoomAddress(origin) || json(root, registry, null)?.topics.some(item => item.requirement === requirement)) {
       throw new Error('请在已绑定的 Orca 原群聊话题操作');
     }
     return;
   }
-  if (!room.requirement || room.requirement !== requirement || (origin !== undefined && origin !== room.returnTo)) {
+  if (!room.requirement || room.requirement !== requirement || (origin !== undefined && origin !== room.returnTo && origin !== room.previousOrigin)) {
     throw new Error('请回本需求的原群聊话题，首次接单用 tasks.mjs room <需求ID> --apply 绑定');
   }
   return room;
@@ -122,6 +123,7 @@ export function bindRoom(root, requirement, tasks, apply) {
       [`task-splits/${hash}`, `ux-review/${hash}`, `ux-review/${hash}-choice`].some(file => read(root, `.matt/private/${file}.json`) !== null)) {
     throw new Error('已有任务或确认记录，请沿用原会话，不自动迁移到群聊');
   }
+  if (!['architect', 'frontend', 'backend'].includes(role)) throw new Error('仅架构师或直收实现端能绑定需求话题');
   const topic = { requirement, threadId, reporter: role, returnTo: actor };
   if (apply) {
     const previous = read(root, registry);
@@ -133,8 +135,8 @@ export function bindRoom(root, requirement, tasks, apply) {
 }
 
 export function roomAnswer(root, decision, select) {
-  const room = requireRoom(root, decision.requirement, decision.origin);
-  if (room.actor !== room.returnTo) throw new Error('请由原话题提问会话核实答复');
+  const room = requireRoom(root, decision.requirement);
+  if (room.actor !== decision.origin) throw new Error('请由原话题提问会话核实答复');
   const name = json(root, '.matt/orca.json').bots[room.role];
   const rows = store(database => database.prepare(`SELECT record FROM bot_group_messages
     WHERE group_id = ? AND coalesce(json_extract(record, '$.threadId'), '') = ?
@@ -146,12 +148,11 @@ export function roomAnswer(root, decision, select) {
         !message.turns?.some(turn => address(turn.sessionId) === room.actor && turn.botId === room.members[room.role].botId && !turn.revoked)) continue;
     const text = message.text.trim().replace(new RegExp(`^@${name}\\s+`, 'i'), '');
     const answer = select(decision, text, message.id);
-    if (answer) return { answer, source: `${room.returnTo}/${message.id}` };
+    if (answer) return { answer, source: `${room.actor}/${message.id}` };
   }
 }
 
 export function roomProgress(room, report, previous) {
-  if (room.role !== room.reporter) throw new Error('由原话题接单者统一汇报，其他成员定向交回结果');
   const { phase, total, delivered, passed, notRun, pending, missing } = report.progress;
   const { requirement, returnTo } = room;
   const summary = { phase, total, delivered, passed, notRun, pending: pending.length, missing: missing.length };

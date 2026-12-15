@@ -12,9 +12,9 @@
 
 ## 阶段交付与续做（所有项目）
 
-以下 `tasks` 均指在共同父目录执行 `node .matt/runtime/tasks.mjs`。Matt 负责需求级交付；非 Orca 宿主由派发会话负责。原始工单、需求跟踪和改库登记是三件事。无远端也要能交付和续做，不要求用户另建任务、提供技术设计或维护索引。
+以下 `tasks` 均指在共同父目录执行 `node .matt/runtime/tasks.mjs`。Orca 各端各自登记，由程序生成需求级进度，阶段存档由交付端按修订写入；非 Orca 宿主由派发会话负责。原始工单、需求跟踪和改库登记是三件事。无远端也要能交付和续做，不要求用户另建任务、提供技术设计或维护索引。
 
-1. **接单先查重。** 用 `intake --role matt --pending --session <ID>`（Orca 用接单入口）返回的 `pending`。同会话仍持有完整列表才追加 `--if-pending <pendingRevision>`。若返回 `pendingDelta`，按 ID 增加 `added`、替换 `updated`、删除 `removed`，用合并后的全表查重；返回 `pending` 则整表替换。缺上下文、回执不全或有疑问用 `tasks pending` 重取全表。`changed` 仅反映本机快照和派单版本，不遍历规格或刷新基线。具体状态以 `tasks resume <需求ID>` 和现场为准。账本外的历史需求按用户给出的目录核对。
+1. **接单先查重。** 用 `intake --role architect --pending --session <ID>`（Orca 用接单入口）返回的 `pending`。同会话仍持有完整列表才追加 `--if-pending <pendingRevision>`。若返回 `pendingDelta`，按 ID 增加 `added`、替换 `updated`、删除 `removed`，用合并后的全表查重；返回 `pending` 则整表替换。缺上下文、回执不全或有疑问用 `tasks pending` 重取全表。`changed` 仅反映本机快照和派单版本，不遍历规格或刷新基线。具体状态以 `tasks resume <需求ID>` 和现场为准。账本外的历史需求按用户给出的目录核对。
 2. **留下可恢复的信息。** 完整单在需求根 `delivery.md`，轻量或普通单在根 `task.md` 的「交付记录」下（已有 `delivery.md` 则沿用）。不在每个分包重复写总进度。给出可用与不可用范围、实际联调的版本和观察、哪些是替身、未验证/失败用例、遗留原因及责任端。每个未完业务事项在受管块外独立写一行，内容不用竖线。上游未知或非需求时填 `-`。有实际对外产物时用 `Provides:` 标识与消费端 `Dependency:` 相同的能力 ID，不把承诺当交付。
 
    ```text
@@ -34,7 +34,7 @@
 
 ## 可选 GitHub 进度镜像
 
-只在 `run.mjs plan` 的 `issueTracker.enabled` 为 `true`、团队允许外发、目标及操作获授权时，由 **Matt** 处理。其他角色只向 Matt 回报。配置缺失或关闭时不调用 `gh`、不建仓、不要求登录。与原始工单约定冲突时停止同步并澄清，不自行双写。不得把镜像工单当作实现规格或勾选即通过的审批。
+只在 `run.mjs plan` 的 `issueTracker.enabled` 为 `true`、团队允许外发、目标及操作获授权时，由用户指定的交付端处理，不转发或重复同步。配置缺失或关闭时不调用 `gh`、不建仓、不要求登录。与原始工单约定冲突时停止同步并澄清，不自行双写。不得把镜像工单当作实现规格或勾选即通过的审批。
 
 - 一个需求最多绑定一张本地跟踪的主 Issue，不按任务端或分包建单。先核对是否有可复用的原工单，已有非受管单沿用原渠道，不创建重复镜像。每次保存阶段后执行 `tasks issue <需求ID>`，**这一步联网只读**。检查 `repository`、`action`、`payload`、`addBlockedBy`。不得另附标题、需求名、场景、文档路径、源码、日志、数据库或用户信息。
 - 仅在授权覆盖本次目标、内容和关系时执行 `tasks issue <需求ID> --repo OWNER/REPO --apply`。首次按随机标识查重，之后核对原编号、作者及仓库。状态写在受管正文，不改标签、标题或人工评论。要记备注用评论。仅追加同一工单仓内已绑定且仍开放的上游依赖；`unlinkedRequirements` 先核实上游绑定，再重新预览下游。不会删除已有关系。`blocking` 是同仓开放的下游候选编号，按前述提醒流程核对，不等于可以开工。

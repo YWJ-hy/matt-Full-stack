@@ -1,11 +1,11 @@
 # 数据库变更流程
 
-开发过程中需要建表、改字段或回填数据时，先登记改动范围，检查其他任务是否也在改。轮到本任务后，Matt 向用户展示完整 SQL，Backend 通过 MCP 把用户批准的那一份 SQL 原文发送到 PostgreSQL 开发库。生产变更在迭代结束时交给运维平台执行。
+开发过程中需要建表、改字段或回填数据时，先登记改动范围，检查其他任务是否也在改。轮到本任务后，Backend 向用户展示完整 SQL，Backend 通过 MCP 把用户批准的那一份 SQL 原文发送到 PostgreSQL 开发库。生产变更在迭代结束时交给运维平台执行。
 
 ## 1. 首次接入
 
 - **团队共用一个开发库**时，负责人选定一个 GitHub 仓库用于登记。共用该库的各业务仓填写相同的仓库地址和开发库别名。每个改库任务使用一条 `db-change` Issue，同一任务涉及多张表也集中在这一单。
-- **使用 Matt 和 Backend** 时，在前后端共同父目录的 `.matt/private/database.json` 配置 `developmentWriteConnectionString`，指向已确认的开发库。按安装指南同步 `matt_db_schema` 绑定并新开两个 bot 的会话。需要调查现有表结构时，配置只读 `connectionString`，用 `list_tables` 和 `describe_table` 查表。登记和审批可在数据库离线时完成。[PostgreSQL 配置与权限](../ORCA_SETUP.md#postgresql-查表和开发库变更)
+- **使用 Backend** 时，在前后端共同父目录的 `.matt/private/database.json` 配置 `developmentWriteConnectionString`，指向已确认的开发库。按安装指南同步 `matt_db_schema` 绑定并新开后端会话。需要调查现有表结构时，配置只读 `connectionString`，用 `list_tables` 和 `describe_table` 查表。登记和审批可在数据库离线时完成。[PostgreSQL 配置与权限](../ORCA_SETUP.md#postgresql-查表和开发库变更)
 - **只使用 GitHub 登记的同事**可以单独安装 `github-db-changes`，通过已授权的 GitHub 连接器或已登录的 `gh` 分页读取、创建、修订和关闭任务 Issue。轮到自己的任务后，沿用所在项目的审批和执行方式。[独立 skill 安装入口](../README.md) · [登记格式与示例](../skills/github-db-changes/SKILL.md)
 
 ### 团队 GitHub 登记开关与仓库地址
@@ -25,7 +25,7 @@ Orca 从绑定的后端仓定位，独立 skill 从指定的 Git 仓定位。每
 
 #### 将个人配置迁到共同父目录
 
-1. 升级工作区和 Matt、Backend 的 Orca skill，独立使用时更新 `github-db-changes`。保留原配置也能继续使用。升级不会自动迁移文件。
+1. 升级工作区和 Backend 的 Orca skill，独立使用时更新 `github-db-changes`。保留原配置也能继续使用。升级不会自动迁移文件。
 2. 将后端仓 `.github/db-changes.json` 的内容复制到共同父目录 `.matt/private/db-changes.json`，保持 `repositoryUrl` 和 `database` 一致。若已有私有文件，先对照内容。旁边的 `.matt/private/db-changes/` 目录保存本机任务登记，迁移配置时保留该目录。
 3. 运行 `node "<skill>/scripts/check.mjs" config "<业务后端仓路径>"` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。Orca 的 `plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示同一结果。确认路径指向私有文件后，可按团队需要保留共享文件。[配置样例](../examples/backend/.github/db-changes.json)
 
@@ -56,12 +56,12 @@ Orca 从绑定的后端仓定位，独立 skill 从指定的 Git 仓定位。每
 
 | 步骤 | 谁来做 | 操作与交接 |
 |---|---|---|
-| 准备脚本 | Matt、Backend | Matt 在当前任务包建立或复用 `delivery.md`。Backend 将本次 SQL 写入同级 `delivery-sql/01-add-paid-at.sql`，把任务包路径、文件名、对象、影响及团队任务 Issue 链接交给 Matt。后续追加改动另建脚本，保留已经执行的版本。 |
-| 发起确认 | Matt | 启用团队登记时，先按本单编号复查同库任务、前序交付和已协商的目标。仍需执行时，在面向用户的主会话调用 `confirm_dev_sql`。`requirement` 取相对 specs 的需求或子包路径，`file` 只填 SQL 文件名，`objects`、`impact` 和建表时的 `entity` 与登记一致。 |
-| 核对并批准 | 用户 | 确认表单展示目标开发库、脚本路径、SHA-256、改动范围、预计影响和完整 SQL。用户明确同意后工具返回单次 `approvalId`，Matt 私下交给本单 Backend。拒绝或取消时登记保留，可继续修改或撤回。 |
-| 执行一次 | Backend | 写库前再次复查 GitHub 登记，核对当前 Issue 的任务、范围、目标与获批脚本，确认仍轮到本任务，再调用 `apply_dev_sql({"approvalId":"<本次批准编号>"})`。MCP 校验本机登记、获批脚本的内容与位置、目标连接，然后连接开发库执行脚本原文。结果写入父目录 `.matt/private/development-sql/`，Backend 将结果交回 Matt。 |
+| 准备脚本 | Backend | Backend 在当前任务包建立或复用 `delivery.md`。Backend 将本次 SQL 写入同级 `delivery-sql/01-add-paid-at.sql`，把任务包路径、文件名、对象、影响及团队任务 Issue 链接记入本单。后续追加改动另建脚本，保留已经执行的版本。 |
+| 发起确认 | Backend | 启用团队登记时，先按本单编号复查同库任务、前序交付和已协商的目标。仍需执行时，在面向用户的主会话调用 `confirm_dev_sql`。`requirement` 取相对 specs 的需求或子包路径，`file` 只填 SQL 文件名，`objects`、`impact` 和建表时的 `entity` 与登记一致。 |
+| 核对并批准 | 用户 | 确认表单展示目标开发库、脚本路径、SHA-256、改动范围、预计影响和完整 SQL。用户明确同意后工具返回单次 `approvalId`，由本端私下保管。拒绝或取消时登记保留，可继续修改或撤回。 |
+| 执行一次 | Backend | 写库前再次复查 GitHub 登记，核对当前 Issue 的任务、范围、目标与获批脚本，确认仍轮到本任务，再调用 `apply_dev_sql({"approvalId":"<本次批准编号>"})`。MCP 校验本机登记、获批脚本的内容与位置、目标连接，然后连接开发库执行脚本原文。结果写入父目录 `.matt/private/development-sql/`，Backend 记录结果并答复用户。 |
 
-例如，Matt 调用 `confirm_dev_sql` 时传入的参数如下。`impact` 应与 Backend 为这次改动登记的说明一致。
+例如，Backend 调用 `confirm_dev_sql` 时传入的参数如下。`impact` 应与 Backend 为这次改动登记的说明一致。
 
 ```json
 {
@@ -72,14 +72,14 @@ Orca 从绑定的后端仓定位，独立 skill 从指定的 Git 仓定位。每
 }
 ```
 
-冲突检查使用本机登记和 GitHub 任务 Issue，覆盖成员实际申报的对象与业务实体。MCP 的数据库写入权限由获批业务 SQL 决定。脚本内容、文件位置、目标连接或登记变化后，由 Matt 按当前版本重新发起确认。[Orca 团队执行协议](../templates/orca/protocol.md#开发库-sql)
+冲突检查使用本机登记和 GitHub 任务 Issue，覆盖成员实际申报的对象与业务实体。MCP 的数据库写入权限由获批业务 SQL 决定。脚本内容、文件位置、目标连接或登记变化后，由 Backend 按当前版本重新发起确认。[Orca 团队执行协议](../templates/orca/protocol.md#开发库-sql)
 
 ## 4. 执行中断、复用或撤回
 
 | 看到的情况 | 下一步 |
 |---|---|
 | GitHub 暂时不可用、Issue 分页没读全，或看不到自己的登记 | 暂停本次写库，恢复访问后读取所有登记分页，用本单 Issue 编号复查。 |
-| 审批被拒、取消或确认表单不可用 | 本次改库记为待处理。需要继续时在支持确认的 Matt 会话重新申请。决定放弃时，结束本机和团队登记。 |
+| 审批被拒、取消或确认表单不可用 | 本次改库记为待处理。需要继续时在支持确认的 Backend 会话重新申请。决定放弃时，结束本机和团队登记。 |
 | 批准后断线，或执行结果未知 | Backend 用**原 `approvalId`** 再调用 `apply_dev_sql` 读取本机回执。已执行的脚本不会因此重复发送。若仍显示执行中或待核实，保留登记，由责任人核实实际结果。 |
 | 需要人工结束本机登记 | 用 `list_dev_changes` 找到任务和本机登记 ID，通过 `finish_dev_change(task, id, result, evidence)` 提交结论与依据。已核实执行填 `applied`，直接复用填 `reused`，放弃填 `withdrawn`。正常执行成功时，工具会自动结束本机登记。 |
 
@@ -87,6 +87,6 @@ Orca 从绑定的后端仓定位，独立 skill 从指定的 Git 仓定位。每
 
 ## 5. 验收与生产上线
 
-Matt 在任务包的 `delivery.md` 用相对链接引用每份脚本，记录用途、影响、实际执行的 SHA-256、执行结果和待处理项。SQL 和交付单随需求规格保留，是否提交由用户决定。Quality 按业务用例验收，例如验证新支付订单会显示支付完成时间，历史订单的空值也能正确展示。[交付单模板](../templates/spec/delivery.md#开发库变更有改库时填写)
+Backend 在任务包的 `delivery.md` 用相对链接引用每份脚本，记录用途、影响、实际执行的 SHA-256、执行结果和待处理项。SQL 和交付单随需求规格保留，是否提交由用户决定。Quality 按业务用例验收，例如验证新支付订单会显示支付完成时间，历史订单的空值也能正确展示。[交付单模板](../templates/spec/delivery.md#开发库变更有改库时填写)
 
 迭代结束时，团队根据各任务的交付记录和 `delivery-sql/` 编制完整上线脚本，交由运维平台执行。开发库的单次批准仅对应当时确认的开发库、脚本和任务登记。

@@ -37,5 +37,5 @@ function validPostgresUrl(value) {
 
 export function connectionFor(config, role) {
   if (role === 'quality') return config.qualityTestConnectionString;
-  if (role === 'matt' || role === 'backend') return config.connectionString;
+  if (role === 'backend') return config.connectionString;
 }

@@ -1,7 +1,8 @@
-import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { createClient, localBots } from '../orca/cli.mjs';
 import { currentRoom } from './orca-room.mjs';
-import { json } from './workspace-files.mjs';
+import { digest, encode, json, safePath, write } from './workspace-files.mjs';
 
 export function orcaCaller(root, { room = currentRoom(root), preview = false } = {}) {
   if (room) return room;
@@ -29,7 +30,7 @@ export function orcaCaller(root, { room = currentRoom(root), preview = false } =
     return bot;
   }
   const callers = local.filter(bot => bot.self);
-  const roles = Object.keys(config.bots).filter(role => state.bots[role]?.id === callers[0]?.id);
+  const roles = Object.keys(config.bots).filter(role => role !== 'matt' && state.bots[role]?.id === callers[0]?.id);
   if (callers.length !== 1 || roles.length !== 1 || bound(roles[0]) !== callers[0]) {
     throw new Error('无法核实本项目唯一的 Orca Bot 身份，请运行 doctor');
   }
@@ -42,10 +43,43 @@ export function requireRole(caller, ...roles) {
   }
 }
 
-export function checkTaskRole(caller, command, role, actor) {
+export function notifyBot(root, caller, role, subject, body, revision) {
+  const name = `.matt/private/orca-events/${digest(JSON.stringify([role, revision]))}.json`;
+  const path = safePath(root, name);
+  const target = caller.members ? caller.members[role]?.botId : caller.bound(role).id;
+  if (!target) throw new Error(`当前话题缺少 ${role} Bot`);
+  const pending = { role, target, status: 'unknown' };
+  const before = encode(pending);
+  mkdirSync(dirname(path), { recursive: true });
+  try { writeFileSync(path, before, { flag: 'wx', mode: 0o600 }); }
+  catch (error) {
+    if (error.code !== 'EEXIST') throw error;
+    const previous = json(root, name);
+    if (previous.status === 'sent' && previous.target === target && previous.messageId) return previous;
+    throw new Error(`原通知送达不明或接收人已变化，请核对 ${name}，不重复发送`);
+  }
+  const result = createClient().run(['orchestration', 'send', '--to', `bot:${target}`, '--type', 'handoff', '--subject', subject, '--body', body]);
+  if (typeof result.messageId !== 'string' || !result.messageId.trim()) throw new Error(`通知缺少消息 ID，请核对 ${name}`);
+  const sent = { ...pending, status: 'sent', messageId: result.messageId };
+  write(root, name, encode(sent), before, 0o600);
+  return sent;
+}
+
+export function requireDesigner(root, id, role, choiceId) {
+  const design = json(root, `.matt/private/review-requests/design-${digest(id)}.json`, null);
+  const binding = json(root, '.matt/private/orca-install.json').bots[role];
+  const assigned = design && design.botId === binding?.id && (design.status === 'local' && role === 'frontend' || design.status === 'sent' && design.messageId);
+  if (!['ux', 'frontend'].includes(role) || !binding || (design ? !assigned || choiceId && choiceId !== design.request : role !== 'ux' || choiceId)) {
+    throw new Error('请由本版已委派的设计负责人操作');
+  }
+}
+
+export function checkTaskRole(caller, command, role, actor, e2e) {
   if (!caller) return;
-  if (['begin', 'accept', 'start', 'progress', 'complete', 'deliver', 'transfer'].includes(command)) requireRole(caller, role);
-  else requireRole(caller, 'matt', role);
+  if (command === 'verify') requireRole(caller, e2e ? 'quality' : role);
+  else if (['sent', 'receipt'].includes(command)) requireRole(caller, 'architect');
+  else if (['approve', 'dispatch', 'claim', 'hold', 'cancel'].includes(command)) requireRole(caller, 'architect', role);
+  else requireRole(caller, role);
   if (actor !== undefined && actor !== caller.actor &&
       (caller.members || actor !== process.env.ORCA_AGENT_SESSION_ID)) {
     throw new Error(`请使用当前 Orca 会话的 --actor ${caller.actor}`);

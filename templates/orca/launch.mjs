@@ -44,7 +44,7 @@ export function planLaunches({ bots, settings, state, commands, sessions, pendin
       continue;
     }
     if (desired.agent) agents.add(desired.agent);
-    if (bot.status === 'missing' && bot.role !== 'matt') requireFlags(commands, 'bot create', Object.keys(desired));
+    if (bot.status === 'missing' && bot.role !== 'architect') requireFlags(commands, 'bot create', Object.keys(desired));
     if (!bot.home) continue;
     const changes = {};
     for (const key of ['model', 'effort']) {
