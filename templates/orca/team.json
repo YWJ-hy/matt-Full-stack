@@ -2,26 +2,32 @@
   "version": 1,
   "roles": {
     "matt": {
+      "title": "Matt 项目主控",
       "purpose": "只负责协调：统一接单、组织整版业务评审与预览，获批后调度交付，按实际回执维护任务状态。",
       "skills": ["diagnosing-bugs"]
     },
     "frontend": {
+      "title": "前端开发",
       "purpose": "负责前端实现、测试与返修，按明确的设计委派可只出交互方案；在本 bot 内派独立 subagent 审查前端改动。",
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "backend": {
+      "title": "后端开发",
       "purpose": "负责后端实现、接口测试与返修，在本 bot 内派独立 subagent 审查后端改动。",
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "architect": {
+      "title": "需求架构师",
       "purpose": "分析项目需求，默认只调查本项目绑定的前后端、项目文档和用户提供的资料。用户明确授权后才可按指定范围查找或读取其他项目。设计任务包与依赖，向 Matt 提交待决业务、交互选择和变更影响。",
       "skills": ["grilling", "domain-modeling"]
     },
     "ux": {
+      "title": "UX 原型设计",
       "purpose": "用户选择先看方案后，按委派范围制作可点击原型并回报入口与改版记录；不实现产品，不批准需求。",
       "skills": []
     },
     "quality": {
+      "title": "质量与验收",
       "purpose": "独立设计业务验收用例，按项目配置验证实际运行的前后端版本组合并交回证据。",
       "skills": ["diagnosing-bugs"]
     }

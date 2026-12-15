@@ -2,6 +2,7 @@ import { version } from '../release.mjs';
 import { launchArgs } from '../../templates/runtime/launch.mjs';
 import { write } from './files.mjs';
 import { buildPlan, installerCommand, report, team } from './plan.mjs';
+import { offerInstructions, offerReports } from './soul.mjs';
 import { stateWriter, withOrcaLock } from '../../templates/orca/bindings.mjs';
 import { syncBot, unmanageSettings } from '../../templates/orca/launch.mjs';
 import { installDatabaseDependencies, syncDatabaseBinding } from './database.mjs';
@@ -60,12 +61,12 @@ export function apply(options) {
 
     if (plan.callerRole === 'matt') {
       for (const bot of plan.bots.filter(bot => bot.status === 'missing' && bot.role !== 'matt')) {
-        const purpose = team.roles[bot.role].purpose;
-        const does = `先从你自己的 bot home 执行 ${installerCommand(plan.root)} 完成项目团队登记，再读取 skills/matt-orca/SKILL.md，报告就绪检查和缺项。`;
+        const purpose = team.roles[bot.role].title;
+        const does = offerInstructions(installerCommand(plan.root));
         // Persist before the external call. A lost reply must never cause another offer.
         state.offers[bot.role] = { name: bot.name, status: 'unknown' };
         save();
-        const receipt = options.client.run(['bot', 'create', '--offer', '--name', bot.name, '--purpose', purpose, '--does', does, '--reports', '向主控交回安装、派单、测试与审查的实际证据及阻塞项。', ...launchArgs(bot.settings ?? {})]);
+        const receipt = options.client.run(['bot', 'create', '--offer', '--name', bot.name, '--purpose', purpose, '--does', does, '--reports', offerReports, ...launchArgs(bot.settings ?? {})]);
         if (receipt.offered !== true) throw new Error(`${bot.name} 的创建卡片未得到明确回执，请在 Orca 核对；未自动重试`);
         state.offers[bot.role] = { name: bot.name, status: 'pending' };
         save();

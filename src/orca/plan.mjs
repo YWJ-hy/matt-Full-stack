@@ -10,7 +10,8 @@ import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider } from
 import { inspectImpeccable } from '../../templates/runtime/frontend-design.mjs';
 import { launchArgs } from '../../templates/runtime/launch.mjs';
 import { projectGroups } from '../../templates/runtime/orca-room.mjs';
-import { digest, encode, json, read, soulSection } from './files.mjs';
+import { digest, encode, json, read } from './files.mjs';
+import { planSoul } from './soul.mjs';
 import { inventory } from './cli.mjs';
 import { botSettings, planLaunches } from '../../templates/orca/launch.mjs';
 import { botRoot, checkBotHome, configuration, loadState as readState, markerPath, roles, samePath, team, validateHome } from '../../templates/orca/bindings.mjs';
@@ -57,9 +58,23 @@ export function projectRepos(root, config, listed, selected = ['frontend', 'back
   return result;
 }
 
-export function installerCommand(root, operation = 'apply') {
+export function installerCommand(root, operation = 'apply', installer = join(source, 'bin/matt-orca.mjs')) {
   const quote = text => process.platform === 'win32' ? `'${text.replaceAll("'", "''")}'` : `'${text.replaceAll("'", "'\\''")}'`;
-  return `node ${quote(join(source, 'bin/matt-orca.mjs'))} ${operation} --workspace ${quote(root)}`;
+  return `node ${quote(installer)} ${operation} --workspace ${quote(root)}`;
+}
+
+function registrationCommands(root, home, saved) {
+  const commands = [installerCommand(root)];
+  const path = 'skills/matt-orca/project.json';
+  const previous = saved && read(home, path);
+  if (previous && digest(previous) === saved.files[path]) {
+    const binding = JSON.parse(previous);
+    if (binding.workspaceRoot === root && typeof binding.installer === 'string') {
+      const command = installerCommand(root, 'apply', binding.installer);
+      if (command !== commands[0]) commands.push(command);
+    }
+  }
+  return commands;
 }
 
 export function groupPlan({ root, client, homes = botRoot() }) {
@@ -88,7 +103,7 @@ export function bootstrap(root, config, matt) {
 function desiredFiles(root, config, role, repos, documents) {
   const purpose = team.roles[role].purpose;
   const files = {
-    'SOUL.md': `## Matt 项目职责\n\n${purpose}\n\n本项目的需求、开发、审查、验收、角色约束维护及团队就绪检查，先读取 skills/matt-orca/SKILL.md。角色、项目位置与协作对象见该 skill 的 project.json。模型规则以该 skill 为准。`,
+    'SOUL.md': `## Matt 项目职责\n\n${purpose}\n\n具体职责以本段和 skills/matt-orca/role.md 为准。已登记，日常接单先读 skills/matt-orca/SKILL.md，按指引在本 bot home 运行一次 doctor --quick --intake。项目绑定见该 skill 的 project.json，模型规则以该 skill 为准。`,
     'skills/matt-orca/SKILL.md': read(source, 'templates/orca/SKILL.md'),
     'skills/matt-orca/role.md': read(source, `templates/orca/roles/${role}.md`),
     'skills/matt-orca/references/protocol.md': read(source, 'templates/orca/protocol.md'),
@@ -186,12 +201,14 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
     const files = desiredFiles(root, config, role, repos, documents), hashes = {};
     for (const [path, content] of Object.entries(files)) {
       const old = read(home, path);
-      const section = path === 'SOUL.md' ? soulSection(old, content) : { current: old, fresh: content, next: content };
-      if (path === 'SOUL.md' && old === null) section.next = `${team.roles[role].purpose}\n\n${section.next}`;
+      const section = path === 'SOUL.md'
+        ? planSoul(old, content, { role, name, ...team.roles[role], commands: registrationCommands(root, home, saved) })
+        : { current: old, fresh: content, next: content };
       const local = digest(section.current), upstream = digest(section.fresh);
       hashes[path] = upstream;
-      if (local === upstream) continue;
-      if (section.current === null || local === saved?.files[path]) changes.push({ root: home, path, old, next: section.next, action: old === null ? 'create' : 'update', role });
+      if (local === upstream && !section.migrated) continue;
+      const action = section.migrated ? 'migrate-soul' : old === null ? 'create' : 'update';
+      if (local === upstream || section.current === null || local === saved?.files[path]) changes.push({ root: home, path, old, next: section.next, action, role });
       else conflicts.push({ role, path: join(home, path), scope: path === 'SOUL.md' ? 'section' : 'file', expected: upstream, local, base: saved?.files[path] ?? null, proposed: section.fresh });
     }
     bots.push({ role, name, id: bot.id, agent: bot.agent, home, status: bot.paused ? 'paused' : 'bound', files: hashes });

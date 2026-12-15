@@ -156,7 +156,7 @@ Matt 保持真实的 `delivery.md` 与 `delivery-sql/` 同级，用相对链接�
 
 1. 已有对应主控 bot 时直接进入其聊天。首次创建时，告诉用户预览输出的**准确名字**及在 Orca 中需要执行的操作。
 2. 在主控会话发送 安装命令回执 `bootstrap` 中的启动说明。让它从自己的 bot home 执行说明中的绝对路径安装命令。安装器根据 `orca bot list` 的 `self` 标识登记调用者，并为其余缺失的团队 bot 提出创建卡片。
-3. 接受创建卡片。每个 bot 都要在自己的会话中，从自己的 home 执行一次同一条 `apply` 命令。卡片说明包含该命令；可直接让 bot 按说明完成登记。
+3. 接受创建卡片。首次登记时，每个 bot 在自己的会话中从自己的 home 执行一次卡片中的 `apply`。登记完成后，日常接单先读 `skills/matt-orca/SKILL.md`，按指引执行一次 `doctor --quick --intake`。仅在获准安装、升级或修复时再执行 `apply`。
 4. 所有 bot 登记后，从普通终端或主控会话运行 `doctor`。
 
 Bot home 是 Orca 创建的 `~/.orca/bots/` 下的实际目录。安装器不会根据显示名猜目录，也不通过建文件夹冒充创建 bot。首次登记要求调用者的 `self` 身份与项目角色匹配，当前目录是实际 bot home；后续升级使用已登记的 ID、目录和身份文件。
@@ -308,7 +308,8 @@ Orca 运行器返回 `workerArgs` 参数数组，旧字段 `workerModelArgs` 仅
 
 - 旧四角色配置只补 `architect`；已有 UX Bot 的配置和绑定保留，原有待审单不会因升级而自动放行。
 - `.matt/private/orca-install.json` 保存 bot ID、实际 home、受管文件摘要和卡片状态；每个 bot home 的 `.matt-orca.json` 标识其项目与角色。
-- `SOUL.md` 只更新 `matt-orca` 标记段，段外内容与 `MEMORY.md` 保留。技能文件按上次安装摘要更新；本地修改冲突时整批文件同步停止。将项目偏好放在 SOUL 标记段之外；`plan --json` 的 `conflicts[].proposed` 给出新版内容，`scope: section` 表示仅替换标记段，`file` 表示完整文件。接受新版后重新预览。
+- `SOUL.md` 的具体职责由 `matt-orca` 标记段和角色卡维护。首次登记和升级时，`plan` 用 `migrate-soul` 标出可识别的段外旧模板。`apply` 将与该角色历史模板完全匹配的开头缩为简短角色名，移除匹配本项目安装命令的首次登记提示和配套的默认汇报段。手写内容、`Never` 规则和 `MEMORY.md` 保留。自定义过的登记提示请自行核对。
+- 技能文件和 SOUL 标记段按上次安装摘要更新，本地修改冲突时整批文件同步停止。将项目偏好放在 SOUL 标记段之外。`plan --json` 的 `conflicts[].proposed` 给出新版内容，`scope: section` 表示仅替换标记段，`file` 表示完整文件。接受新版后重新预览。
 - 已停止管理的旧文件保留；清单不再把它们当作当前模板。安装器不会清理工作树、自动合并或删除 bot。
 - 从 1.22 升级后，前后端 bot 各自安装 `code-review`。Quality home 中旧版安装的技能文件按上述规则保留，实际派单遵循新版角色说明。
 - 同名 bot 被重建或改名，目录被移走、身份标记缺失或指向其他项目时停止。先核对真实身份并恢复相符的配置/绑定，不能仅凭同名接管。

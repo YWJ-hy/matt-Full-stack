@@ -9,6 +9,8 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 ## 接单
 
+首次登记按创建卡片从自己的 bot home 执行一次 `apply`。已登记后直接按下文接单。仅在获准安装、升级或修复时再执行 `apply`，身份或配置异常先报告。
+
 本 bot home 运行 `node "<installer>" doctor --quick --intake --workspace "<workspaceRoot>" --json --lean`。新需求加 `--pending`，已有实现加 `--task <键>`，有交接必加 `--revision <handoffRevision>`。有稳定会话加 `--session <ID>`；仍持有同版环境或待办才加 `--if-revision` 或 `--if-pending` 和对应修订。仅 `reused: true` 复用环境；身份、责任仓和 `task` 每次核对。勿重复 intake。
 
 群聊接单先看回执 `room`，按[项目群话题](references/protocol.md#项目群话题)核对需求与接单者。群内不传 `--chat`，不群发。群消息缺 `room` 时停下核对宿主。私聊照原流程。

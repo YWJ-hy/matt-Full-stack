@@ -11,7 +11,7 @@ import { doctor } from '../src/orca/doctor.mjs';
 import { pathToFileURL } from 'node:url';
 import { previewUx } from '../src/orca/preview-ux.mjs';
 import { delegateReview } from '../src/orca/delegate-review.mjs';
-import { buildPlan, configuration, configPath, groupPlan, markerPath, roles, statePath } from '../src/orca/plan.mjs';
+import { buildPlan, configuration, configPath, groupPlan, installerCommand, markerPath, roles, statePath, team as orcaTeam } from '../src/orca/plan.mjs';
 import { createClient, executable } from '../src/orca/cli.mjs';
 import { digest } from '../src/orca/files.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
@@ -1973,6 +1973,85 @@ test('没有配置 UX Bot 仍能安装和就绪，显式配置 UX 仍检查重�
   legacy.bots.ux = legacy.bots.frontend;
   put(f.root, configPath, legacy);
   assert.throws(() => configuration(f.root), /不同名字/);
+});
+
+function cardSoul(name, purpose, does, reports) {
+  return `# ${name}\n\n${purpose}\n\n## How I work\n\n- Does: ${does}\n- Reports: ${reports}\n\n## Never\n\n- Keep this rule.\n`;
+}
+
+test('新卡片只在首次登记执行 apply，落地后 SOUL 只保留简短定位和接单入口', () => {
+  const project = fixture();
+  const matt = project.accept('matt');
+  unlinkSync(join(matt, 'SOUL.md'));
+  apply(project.options('matt', matt));
+  assert.ok(get(matt, 'SOUL.md').startsWith('Matt 项目主控\n\n<!-- matt-orca:begin -->'));
+  const name = project.config.bots.frontend;
+  const offer = project.calls.find(args => args[1] === 'create' && args.includes(name));
+  const field = flag => offer[offer.indexOf(flag) + 1];
+  assert.equal(field('--purpose'), '前端开发');
+  assert.match(field('--does'), /仅首次未登记.*apply --workspace.*日常接单.*doctor --quick --intake/);
+  assert.ok(field('--does').includes(installerCommand(realpathSync(project.root))));
+  const home = project.accept('frontend');
+  const initial = cardSoul(name, field('--purpose'), field('--does'), field('--reports'));
+  put(home, 'SOUL.md', initial);
+  const preview = buildPlan(project.options('frontend', home));
+  assert.ok(preview.changes.some(item => item.action === 'migrate-soul' && item.role === 'frontend'));
+  assert.equal(get(home, 'SOUL.md'), initial);
+  apply(project.options('frontend', home));
+  const installed = get(home, 'SOUL.md');
+  assert.ok(installed.startsWith(`# ${name}\n\n前端开发\n\n## Never\n\n- Keep this rule.\n<!-- matt-orca:begin -->`));
+  assert.doesNotMatch(installed, /apply --workspace|## How I work/);
+  assert.match(installed, /role\.md.*SKILL\.md.*doctor --quick --intake/);
+  assert.deepEqual(apply(project.options()).applied, []);
+});
+
+test('旧 SOUL 仅迁移本项目生成段，受管区未变也能更新，保留自定义内容及身份', () => {
+  const project = fixture(), homes = installAll(project);
+  const state = JSON.parse(get(project.root, statePath));
+  const root = realpathSync(project.root);
+  const reports = '向主控交回安装、派单、测试与审查的实际证据及阻塞项。';
+  const legacy = command => `先从你自己的 bot home 执行 ${command} 完成项目团队登记，再读取 skills/matt-orca/SKILL.md，报告就绪检查和缺项。`;
+  const does = legacy(installerCommand(root));
+  const managed = role => get(homes[role], 'SOUL.md').slice(get(homes[role], 'SOUL.md').indexOf('<!-- matt-orca:begin -->'));
+  const previous = Object.fromEntries(roles.map(role => [role, managed(role)]));
+  const customize = (role, prefix) => put(homes[role], 'SOUL.md', prefix + previous[role] + 'User notes.\n');
+  const oldArchitect = '分析项目需求，调查前后端和旧系统，设计任务包与依赖，向 Matt 提交业务决定和变更影响。';
+  const names = project.config.bots;
+  customize('architect', cardSoul(names.architect, oldArchitect, does, reports).replaceAll('\n', '\r\n'));
+  customize('frontend', cardSoul(names.frontend, '自定义前端', does, '自定义汇报'));
+  const custom = cardSoul(names.quality, '自定义质检', does + ' 仅作参考。', reports);
+  customize('quality', custom);
+  const foreign = cardSoul(names.ux, '自定义原型', legacy(installerCommand(root + '-other')), reports);
+  customize('ux', foreign);
+  customize('matt', `${orcaTeam.roles.matt.purpose}\n\n`);
+  const path = 'skills/matt-orca/project.json';
+  const binding = JSON.parse(get(homes.backend, path));
+  binding.installer = join(root, "old kit's path", 'bin/matt-orca.mjs');
+  put(homes.backend, path, binding);
+  state.bots.backend.files[path] = digest(get(homes.backend, path));
+  put(project.root, statePath, state);
+  customize('backend', cardSoul(names.backend, orcaTeam.roles.backend.purpose, legacy(installerCommand(root, 'apply', binding.installer)), reports));
+  const preview = doctor(project.options());
+  assert.deepEqual(preview.changes.filter(change => change.action === 'migrate-soul').map(change => change.role).sort(), ['architect', 'backend', 'frontend', 'matt']);
+  assert.match(get(homes.architect, 'SOUL.md'), /旧系统/);
+  const original = get(homes.frontend, 'SOUL.md');
+  put(homes.frontend, 'SOUL.md', original.replace('## Matt 项目职责', '## Local change'));
+  assert.equal(apply(project.options()).status, 'conflict');
+  assert.match(get(homes.architect, 'SOUL.md'), /旧系统/);
+  put(homes.frontend, 'SOUL.md', original);
+  assert.equal(apply(project.options()).status, 'ready');
+  assert.ok(get(homes.architect, 'SOUL.md').startsWith(`# ${names.architect}\r\n\r\n需求架构师\r\n\r\n## Never\r\n`));
+  assert.ok(get(homes.frontend, 'SOUL.md').startsWith(`# ${names.frontend}\n\n自定义前端\n\n## How I work\n\n- Reports: 自定义汇报`));
+  assert.ok(get(homes.backend, 'SOUL.md').startsWith(`# ${names.backend}\n\n后端开发\n\n## Never`));
+  assert.ok(get(homes.matt, 'SOUL.md').startsWith('Matt 项目主控\n\n<!-- matt-orca:begin -->'));
+  assert.equal(get(homes.quality, 'SOUL.md'), custom + previous.quality + 'User notes.\n');
+  assert.equal(get(homes.ux, 'SOUL.md'), foreign + previous.ux + 'User notes.\n');
+  for (const role of roles) {
+    assert.ok(get(homes[role], 'SOUL.md').endsWith(previous[role] + 'User notes.\n'));
+    assert.equal(get(homes[role], 'MEMORY.md'), 'User-owned memory.');
+    assert.equal(JSON.parse(get(project.root, statePath)).bots[role].id, state.bots[role].id);
+  }
+  assert.deepEqual(apply(project.options()).applied, []);
 });
 
 test('接受创建卡片不等于已安装；同名远程 bot 不会被绑定，也不从名字猜 home', () => {
