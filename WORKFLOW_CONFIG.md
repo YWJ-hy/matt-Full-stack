@@ -163,7 +163,9 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 升级不改已有需求和定制模板。使用自定义模板的新单也须加上述两行并按父层 `.agents/skills/matt-full-stack/references/coverage.md` 填三张表；旧单不补标记或重审。`node .matt/runtime/tasks.mjs check <需求ID>` 检查分配和用例，`context <任务键>` 查看当前摘要与未就绪能力，`finalize <需求ID>` 查看实际覆盖与未登记键。校验不替代业务确认或真实联调。
 
-`check <需求ID> --session <ID>` 首次返回完整映射。仍持有已核对结果时加 `--if-revision <coverageRevision>`，每次重做结构检查，仅同会话同版且无结构错误时返回 `brief: true`、场景计数及全部未就绪依赖 `blocked`。修订覆盖本端与公共规格正文、`api.md` 及显式 `API-File`，不含交付日志，其他附件另核。变化、缺依据或 `reuseIssue` 时展开完整结果，结构错误仍以非零状态退出。需要完整结果直接去掉条件参数。
+新完整单正式建包后，架构师用 `node .matt/runtime/tasks.mjs check <需求ID> --draft --lean` 核对场景总数 `totalScenes`、各端去重计数 `roleCounts`、分包映射 `roleScenes` 和依赖。草案检查跳过验收用例，不生成正式回执。遇到 `mappingIncomplete` 先处理未能解析的任务包，再核对数量。拆分预审阶段不用此命令。
+
+Matt 收齐 Quality 用例后用 `check <需求ID> --lean` 正式检查。用例缺失时仍会报告已分配的场景，检查失败会阻止生成覆盖回执。加 `--session <ID>` 首次返回完整映射。仍持有已核对结果时加 `--if-revision <coverageRevision>`，每次重做结构检查，仅同会话同版且无结构错误时返回 `brief: true`、场景计数及全部未就绪依赖 `blocked`。修订覆盖本端与公共规格正文、`api.md` 及显式 `API-File`，不含交付日志，其他附件另核。变化、缺依据或 `reuseIssue` 时展开完整结果，结构错误仍以非零状态退出。需要完整结果直接去掉条件参数。
 
 ## 项目映射与工作流开关
 

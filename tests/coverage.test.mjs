@@ -430,6 +430,59 @@ test('存档预览合并同版汇总，预览后任务或文档变化须重新�
   assert.match(denied('checkpoint', '排班', '--if-revision', latest.previewRevision), /apply/);
 });
 
+test('草案按场景与接单端表去重，正式检查缺验收用例时保留实际分配', () => {
+  const { root, path, template, call, denied } = fixture();
+  const scenes = Array.from({ length: 9 }, (_, index) => `S${index + 1}`);
+  const rows = scenes.map(scene => `| ${scene} | 成员 | 领取 | 已领取 |`).join('\n');
+  put(path, 'shared.md', template('shared', rows) + '\n## 调查线索\n| S8 | 历史参考 |\nUX: none 沿用现状\n');
+  put(path, 'task.md', template('task', `| frontend | ${scenes.join(' ')} | 前端 |\n| backend | S8 | 后端 |`));
+  put(path, 'frontend.md', 'S1–S9\n\n## 调查线索\n| S8 | 页面行为 |');
+  put(path, 'backend.md', 'S8');
+  const report = JSON.parse(denied('check', '排班', '--lean'));
+  assert.deepEqual(report.uncovered, []);
+  assert.equal(report.issues.length, 1);
+  assert.match(report.issues[0], /acceptance\.md/);
+  assert.deepEqual(report.packages[0].roleScenes.frontend, scenes);
+  const draft = call('check', '排班', '--draft', '--lean');
+  assert.equal(draft.stage, 'draft');
+  assert.equal(draft.totalScenes, 9);
+  assert.deepEqual(draft.roleCounts, { frontend: 9, backend: 1 });
+  assert.deepEqual(draft.packages[0].roleScenes, { frontend: scenes, backend: ['S8'] });
+  assert.equal(draft.packages[0].sceneCases, undefined);
+  assert.equal(draft.packages[0].scope, undefined);
+  assert.equal(draft.coverageRevision, undefined);
+  assert.match(denied('check', '排班', '--draft', '--session', 'matt'), /--draft/);
+  assert.match(denied('dispatch', 'frontend/排班', ...approval, ...dispatcher), /acceptance\.md/);
+  assert.equal(existsSync(join(root, '.matt/private/tasks.json')), false);
+  put(path, 'acceptance.md', template('acceptance', '| C1 | S8 | 成员 | 领取 | 可见 |'));
+  assert.deepEqual(call('check', '排班', '--draft', '--lean'), draft);
+  const incomplete = JSON.parse(denied('check', '排班', '--session', 'matt'));
+  assert.match(incomplete.issues[0], /缺少验收用例/);
+  assert.deepEqual(incomplete.uncovered, []);
+  assert.equal(incomplete.coverageRevision, undefined);
+  put(path, 'acceptance.md', template('acceptance', `| C1 | ${scenes.join(' ')} | 成员 | 领取 | 可见 |`));
+  assert.equal(call('check', '排班').packages[0].mapping.length, 9);
+});
+
+test('草案仍检查真实遗漏、分端文件、依赖和拆分确认', () => {
+  const { path, shared, card, call, denied, template } = fixture();
+  const check = ['check', '排班', '--draft'];
+  put(path, 'task.md', card);
+  const partial = JSON.parse(denied(...check));
+  assert.match(partial.issues[0], /backend\.md/);
+  assert.equal(partial.mappingIncomplete, true);
+  assert.deepEqual(partial.uncovered, []);
+  put(path, 'backend.md', 'S1');
+  put(path, 'task.md', card + '\nDependency: backend integration roster\n');
+  assert.match(denied(...check), /architecture\.md/);
+  put(path, 'architecture.md', '| 能力 ID | 提供方 | 状态 | 版本与证据 |\n|---|---|---|---|\n| roster | 目录 | missing | 待补 |');
+  assert.equal(call(...check).packages[0].inputs[0].ready, false);
+  put(path, 'shared.md', shared.replace('进入我的排班 |', '进入我的排班 |\n| S2 | 主管 | 分配 | 已分配 |'));
+  assert.deepEqual(JSON.parse(denied(...check)).uncovered, ['S2']);
+  put(path, 'tasks.md', template('tasks', proposalRows(2)));
+  assert.match(denied(...check), /拆分预案/);
+});
+
 test('旧完整单无需补拆分预审，仍检查所有场景、角色与用例，分包批准只约束本包', () => {
   const { root, path, shared, cases, pack, call, denied } = fixture();
   const key = 'backend/排班/T01';

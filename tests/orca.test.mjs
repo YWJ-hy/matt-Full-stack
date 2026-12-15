@@ -1010,6 +1010,8 @@ test('CodeGraph 指令直接进入指定角色的启动正文，架构调查和�
   assert.equal(investigation.access, 'specification');
   assert.equal(investigation.instruction, plan('architect', ...orca).instruction);
   assert.match(investigation.instruction, /调查 SHA/);
+  assert.match(investigation.instruction, /本项目绑定.*旧系统.*用户明确授权.*不探测外部目录.*不列举 Orca 项目/);
+  assert.match(investigation.instruction, /文档转述和源码实证/);
   const single = plan('review', '--tier', 'fast', ...orca, '--repo', 'backend');
   const dual = plan('review', '--tier', 'full');
   assert.equal(single.reviewers.length, 1);
@@ -1926,6 +1928,9 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
     assert.match(instructions, /续接 worker.*instruction.*任务正文/);
   }
   assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /调查 worker.*environment\.session\.instruction.*CodeGraph/);
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /check <需求ID> --draft --lean.*roleCounts.*收齐 Quality 用例/);
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /不查找其他仓库.*不探测目录/);
+  assert.match(get(homes.matt, 'skills/matt-orca/references/protocol.md'), /--draft --lean.*收齐用例后.*check <需求ID> --lean/);
   assert.match(get(homes.backend, 'skills/matt-orca/SKILL.md'), /CodeGraph.*session\.instruction.*reviewInstruction/);
   assert.ok(!existsSync(join(f.root, '.matt/private/orca-bootstrap.md')));
   assert.equal(f.calls.filter(args => args[1] === 'create').length, 5);
@@ -2000,6 +2005,9 @@ test('升级有本地冲突时整批停止；保留记忆和 SOUL 受管区外�
   const f = fixture(), homes = installAll(f);
   const path = 'skills/matt-orca/role.md';
   const state = JSON.parse(get(f.root, statePath));
+  const oldRole = '<!-- matt-orca:begin -->\n## Matt 项目职责\n\n调查前后端和旧系统\n<!-- matt-orca:end -->';
+  put(homes.architect, 'SOUL.md', `User preference.\n${oldRole}\nUser notes.\n`);
+  state.bots.architect.files['SOUL.md'] = digest(oldRole);
   put(homes.backend, path, 'older managed role');
   state.bots.backend.files[path] = digest('older managed role');
   put(f.root, statePath, state);
@@ -2015,6 +2023,9 @@ test('升级有本地冲突时整批停止；保留记忆和 SOUL 受管区外�
   assert.equal(apply(f.options()).status, 'ready');
   assert.equal(get(homes.backend, path), get(source, 'templates/orca/roles/backend.md'));
   assert.ok(get(homes.backend, 'SOUL.md').endsWith('User preference.\n'));
+  const soul = get(homes.architect, 'SOUL.md');
+  assert.match(soul, /^User preference\.\n[\s\S]*本项目绑定.*用户明确授权[\s\S]*User notes\.\n$/);
+  assert.doesNotMatch(soul, /调查前后端和旧系统/);
 });
 
 test('仍向 Quality 派审的旧运行器须先升级，已有 Quality 技能保留在受管清单之外', () => {

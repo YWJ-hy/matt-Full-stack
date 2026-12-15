@@ -14,7 +14,7 @@
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "architect": {
-      "purpose": "分析项目需求，调查前后端和旧系统，标出待决业务与交互选择的范围，设计任务包与依赖，向 Matt 提交业务决定和变更影响。",
+      "purpose": "分析项目需求，默认只调查本项目绑定的前后端、项目文档和用户提供的资料。用户明确授权后才可按指定范围查找或读取其他项目。设计任务包与依赖，向 Matt 提交待决业务、交互选择和变更影响。",
       "skills": ["grilling", "domain-modeling"]
     },
     "ux": {

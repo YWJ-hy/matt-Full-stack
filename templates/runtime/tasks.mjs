@@ -36,7 +36,7 @@ const commands = {
   room: ['apply', 'report', 'if-revision'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
-  check: ['session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
+  check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
   prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
@@ -623,7 +623,7 @@ function main() {
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
   const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer'];
   if (!commands[command].includes('host')) multiple.push('agent');
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run', 'real', 'cases', 'report'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run', 'real', 'cases', 'report', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
   if (['intake', 'context', 'dispatch', 'begin'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
@@ -663,8 +663,9 @@ function execute(command, positionals, values, lean) {
     return splitReview(root, required(positionals[0], '需求 ID'), values);
   }
   if (command === 'check') {
+    if (values.draft && (values.session !== undefined || values['if-revision'] !== undefined)) throw new Error('--draft 不生成或复用正式检查回执，请省略 --session 和 --if-revision');
     if (values.session !== undefined || values['if-revision'] !== undefined) required(values.session, '--session 当前会话标识');
-    const report = checkCoverage(root, required(positionals[0], '需求 ID'));
+    const report = checkCoverage(root, required(positionals[0], '需求 ID'), { draft: values.draft });
     if (report.issues.length) process.exitCode = 1;
     return values.session ? coverageReceipt(root, report, values.session, values['if-revision']) : report;
   }

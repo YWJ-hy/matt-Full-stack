@@ -19,8 +19,9 @@ export function codegraphInstruction(role) {
   if (!implementation && role !== 'architect' && role !== 'review' && !reviewRoles.includes(role)) return;
   const lookup = 'CodeGraph 优先。逐仓在实际工作树根目录核对本树回执，缺回执且有 .codegraph/、CODEGRAPH_DIR 指定目录或 codegraph.json 才查 codegraph status --json .。索引匹配本树和目标版本时先用 codegraph query <符号>、codegraph callers <符号>、codegraph impact <符号> 定位，再读源码核实。未启用、不可用、版本不符或结果不足时用 rg 和源码。';
   if (implementation) return `${lookup}仅本树索引可用时，修改后按需 codegraph sync .，再用 codegraph affected <改动文件...> 找回归测试。照常跑测试。`;
-  const evidence = role === 'architect' ? '按仓交回调查 SHA、路径、符号与未核实项。' : '独立核实本轴完整差异或补丁，基线索引不能代表候选。';
-  return `只读，限用现成索引，禁止初始化或同步索引。${lookup}${evidence}`;
+  const scope = role === 'architect' ? '只查本项目绑定的前后端、项目文档和用户提供的材料。提及旧系统不授权跨项目查找。未经用户明确授权，不探测外部目录、不列举 Orca 项目。' : '';
+  const evidence = role === 'architect' ? '按仓交回调查 SHA、路径、符号与未核实项，区分文档转述和源码实证。' : '独立核实本轴完整差异或补丁，基线索引不能代表候选。';
+  return `${scope}只读，限用现成索引，禁止初始化或同步索引。${lookup}${evidence}`;
 }
 
 function object(value, label, allowed) {

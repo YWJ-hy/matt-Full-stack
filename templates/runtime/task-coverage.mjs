@@ -51,7 +51,24 @@ function externalInputs(dir, card, roles) {
   return inputs.sort((left, right) => phases.indexOf(left.phase) - phases.indexOf(right.phase));
 }
 
-function assignment(root, key, { dir, scenes, split }) {
+function sceneIds(row) {
+  return (row[1] ?? '').split(/[\s,，、]+/);
+}
+
+function acceptanceCases(folder, assigned) {
+  const cases = rows(document(folder, 'acceptance.md'), '用例 ID', 'acceptance.md');
+  for (const row of cases.values()) {
+    for (const scene of sceneIds(row)) {
+      if (!assigned.has(scene)) throw new Error(`acceptance.md 用例 ${row[0]} 引用了本包未分配的场景：${scene}`);
+      assigned.get(scene).cases.push(row[0]);
+    }
+  }
+  const missing = [...assigned.values()].filter(item => !item.cases.length).map(item => item.scene);
+  if (missing.length) throw new Error(`缺少验收用例：${missing.join('、')}`);
+  return cases;
+}
+
+function assignment(root, key, { dir, scenes, split }, { draft, issues } = {}) {
   const { folder } = taskDocuments(root, key);
   const card = document(folder, 'task.md');
   const roles = rows(card, '接单端', 'task.md');
@@ -59,35 +76,33 @@ function assignment(root, key, { dir, scenes, split }) {
   if (split && (!proposed || proposed[3] !== (roles.size === 2 ? '前后端' : roles.has('frontend') ? '前端' : '后端'))) {
     throw new Error('任务编号或接单端与已确认的拆分预案不一致');
   }
-  const cases = rows(document(folder, 'acceptance.md'), '用例 ID', 'acceptance.md');
   const assigned = new Map();
   const keys = [];
-  const ids = row => (row[1] ?? '').split(/[\s,，、]+/);
   for (const [role, row] of roles) {
     if (!['frontend', 'backend'].includes(role)) throw new Error(`task.md 接单端无效：${role}`);
     document(folder, `${role}.md`);
     keys.push(canonicalKey(`${role}/${key.slice(key.indexOf('/') + 1)}`));
-    for (const scene of ids(row)) {
+    for (const scene of sceneIds(row)) {
       if (!scenes.has(scene)) throw new Error(`task.md 未定义的场景：${scene}`);
       if (!assigned.has(scene)) assigned.set(scene, { scene, roles: [], cases: [] });
       assigned.get(scene).roles.push(role);
     }
   }
-  for (const row of cases.values()) {
-    for (const scene of ids(row)) {
-      if (!assigned.has(scene)) throw new Error(`acceptance.md 用例 ${row[0]} 引用了本包未分配的场景：${scene}`);
-      assigned.get(scene).cases.push(row[0]);
-    }
-  }
   const mapping = [...assigned.values()];
-  const missing = mapping.filter(item => !item.cases.length).map(item => item.scene);
-  if (missing.length) throw new Error(`缺少验收用例：${missing.join('、')}`);
   const inputs = externalInputs(dir, card, roles);
   const exceptions = card.match(/^Contract:.*$/gm) ?? [];
   if (exceptions.length && (exceptions.length !== 1 || !/^Contract: none[ \t]+\S/.test(exceptions[0]))) {
     throw new Error('无跨端契约时使用 Contract: none <具体原因>，有契约时删除该行');
   }
   const contract = roles.size === 2 && !exceptions.length;
+  if (draft) return { keys, mapping: mapping.map(({ scene, roles }) => ({ scene, roles })), contract, inputs };
+  let cases;
+  try { cases = acceptanceCases(folder, assigned); }
+  catch (error) {
+    if (!issues) throw error;
+    issues.push(`${key.slice(key.indexOf('/') + 1)}：${error.message}`);
+    return { keys, mapping, contract, inputs };
+  }
   const scope = digest(JSON.stringify([mapping.map(item => scenes.get(item.scene)), [...roles], [...cases], exceptions,
     inputs.map(({ role, phase, name, minimum, provider }) => [role, phase, name, minimum, provider]), ...(proposed ? [proposed] : [])]));
   return { keys, mapping, contract, inputs, scope };
@@ -104,21 +119,27 @@ export function taskPlan(root, key, required = false) {
   return plan;
 }
 
-export function checkCoverage(root, id) {
+export function checkCoverage(root, id, { draft = false } = {}) {
   const spec = requirement(root, id, true);
   const packages = packageIds(spec.dir);
   const keys = packages.length ? packages.map(code => canonicalKey(`frontend/${id}/${code}`)) : [`frontend/${id}`];
   const issues = [];
   if (packages.length && read(spec.dir, 'task.md') !== null) issues.push('不要混用根任务和编号分包');
-  const plans = [];
-  for (const key of new Set(keys)) {
-    try { plans.push(assignment(root, key, spec)); }
+  const plans = [], uniqueKeys = new Set(keys);
+  for (const key of uniqueKeys) {
+    try { plans.push(assignment(root, key, spec, { draft, issues })); }
     catch (error) { issues.push(`${key.slice(key.indexOf('/') + 1)}：${error.message}`); }
   }
-  const mapped = new Set(plans.flatMap(plan => plan.mapping.map(item => item.scene)));
-  const uncovered = [...spec.scenes.keys()].filter(scene => !mapped.has(scene));
+  const mapping = plans.flatMap(plan => plan.mapping);
+  const mapped = new Set(mapping.map(item => item.scene));
+  const uncovered = plans.length === uniqueKeys.size ? [...spec.scenes.keys()].filter(scene => !mapped.has(scene)) : [];
   if (uncovered.length) issues.push(`未分配场景：${uncovered.join('、')}`);
-  return { requirement: id, packages: plans, uncovered, issues };
+  const report = { requirement: id, packages: plans, uncovered, issues };
+  if (plans.length !== uniqueKeys.size) report.mappingIncomplete = true;
+  if (!draft) return report;
+  const roleCounts = Object.fromEntries(['frontend', 'backend'].map(role => [role,
+    new Set(mapping.filter(item => item.roles.includes(role)).map(item => item.scene)).size]));
+  return { ...report, stage: 'draft', totalScenes: spec.scenes.size, roleCounts };
 }
 
 function contractVersion(root, key) {

@@ -12,7 +12,7 @@
 
 ## 评审前委派
 
-新完整功能单遵循父层 `references/coverage.md`。交给架构师的是业务目标、资料及明确排除项，不要求用户补技术稿。交给 Quality 的是本版场景、各端职责与相关协作约束；Matt 收回用例后在共同父目录运行 `node .matt/runtime/tasks.mjs check <需求ID> --lean` 再提交业务评审。
+新完整功能单遵循父层 `references/coverage.md`。Matt 交给架构师业务目标、项目绑定、获准资料和排除项。未获用户明确授权时，架构师及调查者不得为查找旧系统而探测外部目录或列举其他项目。正式建包后架构师只运行 `node .matt/runtime/tasks.mjs check <需求ID> --draft --lean` 自检。Matt 将本版场景、各端职责与协作约束交给 Quality，收齐用例后在共同父目录运行 `node .matt/runtime/tasks.mjs check <需求ID> --lean` 再提交业务评审。
 
 普通单由 Matt 直接整理 `task.md`。仅需补专业意见时按下方命令委派对应角色，限定卡内可写范围或只读取证，复用同一张卡。完整单按以下顺序委派。
 

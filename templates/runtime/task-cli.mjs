@@ -7,7 +7,7 @@ const help = {
   resume: ['按需求 ID 或已绑定的 #编号续查'], issue: ['预览工单同步，获授权后才 --apply'],
   list: ['查重或按键、状态、责任端筛选'], history: ['读取需求事件；--since-version 配合 --task'],
   split: ['查询拆分预案；--return-to 发起，--id + --via 核实答复，不授权开工'],
-  check: ['检查场景、用例和依赖 → packages、issues'], summary: ['按键查询验收组合 → candidate、targets'],
+  check: ['架构师交稿前加 --draft，Matt 收齐 Quality 用例后做正式检查 → packages、issues'], summary: ['按键查询验收组合 → candidate、targets'],
   context: ['查询状态和下一步 → version、next；--view 按用途精简'],
   handoff: ['取交接修订；传 --revision 取得同版依据和角色约束全文'],
   migrate: ['迁移旧任务索引，不需要任务键'], approve: ['登记批准；旧单修订须 --at', 'basis return-to'],
@@ -35,6 +35,7 @@ const descriptions = {
   basis: '批准范围、修订和来源', 'return-to': '原用户会话 ID', needs: '开工依赖键', integration: '组合依赖键',
   at: '当前 version', tier: 'fast|standard|full', actor: '实际操作会话 ID', 'claim-id': '本次 claimId',
   brief: '摘要，不含完整交接材料', lean: '精简 JSON；relativeFiles 相对 specs，sceneCases 按场景列用例',
+  draft: '仅核对草案分配与依赖，返回 totalScenes、roleCounts，跳过验收用例，不与 --session 或 --if-revision 同用',
   guide: '附下一步 args 和待补参数 requires，不授权或执行', view: 'worker|review|verify',
   role: 'matt|architect|ux|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
   pending: '含待办', 'if-pending': '同会话 pendingRevision', 'target-branch': 'frontend=分支 或 backend=分支',
@@ -105,7 +106,7 @@ export function guideTask(task, options) {
 function leanMapping(state) {
   if (!state?.mapping) return state;
   const { mapping, ...rest } = state;
-  const sceneCases = Object.fromEntries(mapping.map(item => [item.scene, item.cases]));
+  const sceneCases = mapping.some(item => item.cases) ? Object.fromEntries(mapping.map(item => [item.scene, item.cases])) : undefined;
   const roleScenes = {};
   for (const { scene, roles } of mapping) for (const role of roles) (roleScenes[role] ??= []).push(scene);
   return { ...rest, sceneCases, roleScenes };
