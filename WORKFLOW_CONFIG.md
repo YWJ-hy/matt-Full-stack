@@ -9,7 +9,8 @@
 | 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
 | 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
 | 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
-| Bot、Worker、Reviewer 工具与模型、独立工作树 | [会话与工作树](#会话与工作树) · `.matt/orca.json`、`.matt/sessions.json`、`.matt/private/models.json` |
+| 各角色推荐的模型、常驻 Bot 与新会话如何分别配置 | [模型选型与配置](#模型选型与配置) · `.matt/orca.json`、`.matt/sessions.json`、`.matt/private/models.json` |
+| Worker、Reviewer 的派单优先级、审查计划、独立工作树 | [会话与工作树](#会话与工作树) · `.matt/sessions.json` |
 | Orca 团队名称、仓库绑定、数据库权限 | [Orca 团队与数据库](#orca-团队与数据库) · `.matt/orca.json`、`.matt/private/database.json` |
 | 前端设计约定、扫描、代码索引 | [Impeccable 与 CodeGraph](#impeccable-与-codegraph) · 前端设计资产、各业务仓的索引配置 |
 | 浏览器用例、视觉模型、测试登录 | [浏览器验收](#浏览器验收) · `<任务包>/task.md`、`acceptance.md` 或父目录 `e2e/` |
@@ -183,6 +184,55 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | `e2e.provider` | `orca` 使用 Orca 原生浏览器，`midscene` 使用 YAML。参数 `--e2e-provider` 可在 E2E 关闭时预选。首次 Orca 预设 `orca`。普通工作区启用 E2E 时默认 `midscene`；关闭且未选择时可无值。升级保留已保存的选择，旧版只有 `enabled: true` 时沿用 Midscene。 |
 | `frontendDesign.provider`、`frontendDesign.choiceSource` | `provider` 为 `none`（默认）或 `impeccable`，通过 `--impeccable on` / `off` 设置。`choiceSource` 为 `explicit`、`default` 或 `unknown`。旧项目为 `unknown` 时用同一参数明确一次。 |
 | `frontendDesign.detect`、`frontendDesign.skillDigest`、`frontendDesign.hooks` | `detect` 为 `review`（默认）或 `off`，控制前端 reviewer 的候选版本扫描。可选 `skillDigest` 用 SHA-256 摘要（64 个小写十六进制字符）锁定项目 skill 内容。`hooks` 当前仅支持 `false`。 |
+
+## 模型选型与配置
+
+想降低日常成本，可以先让轻量模型批量执行步骤和预期都明确的验收用例，把用例设计、失败分析和跨仓决策留给推理能力强的模型。下表是选型建议，安装器不会按任务难度自动切换模型。
+
+| 角色与配置键 | 推荐模型类型 | 适用场景与调整时机 |
+|---|---|---|
+| Matt 主控 `matt` | 工具调用稳定的通用模型 | 日常接单、派单和汇总可用轻量模型。需要澄清冲突需求、判断跨端依赖或交付范围时，选强推理模型。 |
+| 需求架构师 `architect` | 支持长上下文的强推理模型 | 对照两端代码和业务约束，拆分任务、设计数据模型、权衡架构方案。 |
+| UX `ux` | 擅长交互设计的多模态模型 | 对照截图和设计稿制作原型。只整理文字流程时可用通用模型。 |
+| 前端 `frontend` | 擅长 UI 实现的编程模型 | 对照原型还原页面时优先支持图像输入。简单文案和样式调整可用轻量编程模型。 |
+| 后端 `backend` | 擅长跨文件分析的编程模型 | 常规接口开发用编程模型。涉及事务、并发或数据迁移时，优先选强推理编程模型。 |
+| Quality `quality` | 强推理模型 | 设计边界用例、分析失败原因、判断联调证据是否充分。 |
+| Quality 执行 worker `quality.e2e` | 工具调用稳定的轻量模型 | 按既定步骤操作浏览器、记录观察结果。遇到预期不清或结果异常时交回 Quality 判断。 |
+| 规范审查 `standards` | 擅长代码审查的编程模型 | 核对团队约束、实现质量和测试。仅核对明确的规范条目时可用轻量编程模型。 |
+| 需求审查 `spec` | 长上下文、强推理模型 | 对照批准范围、业务场景和实际改动，检查遗漏和行为偏差。 |
+
+**先选配置位置。** Orca 常驻 Bot 的默认模型写在 `.matt/orca.json` 的 `botSettings.<角色>.model`。新派发的 Worker 和 Reviewer 用 `.matt/sessions.json` 的 `roles.<角色>.model`。例如 `botSettings.frontend.model` 管前端 Bot，`roles.frontend.model` 管它新建的实现会话。通用宿主只配置后者中的 `frontend`、`backend`、`standards`、`spec` 四个角色。
+
+### 示例：Quality 设计用例，轻量模型执行
+
+以下示例适用于 Orca。把字段合并到已有文件，保留其他角色、仓库和工作树设置。假设 Quality 和执行 worker 使用同一工具。
+
+1. 在本机 `.matt/private/models.json` 中定义两个别名。把尖括号内的占位符连同尖括号换成该工具可用的模型 ID。别名键不带 `@`，引用时加 `@`。
+
+   ```json
+   { "reasoning": "<强推理模型ID>", "light": "<轻量模型ID>" }
+   ```
+
+2. 在 `.matt/orca.json` 中设置常驻 Quality Bot 的默认模型。从工具包根目录运行 `node bin/matt-orca.mjs plan --workspace "<父目录>"` 预览，核对后将 `plan` 换成 `apply` 同步，再用 `doctor` 检查。
+
+   ```json
+   { "botSettings": { "quality": { "model": "@reasoning" } } }
+   ```
+
+3. 在 `.matt/sessions.json` 中给新建的 Quality worker 选强推理模型，单独给批量执行用的 `e2e` worker 选轻量模型。新派单时读取这些设置。
+
+   ```json
+   {
+     "roles": {
+       "quality": {
+         "model": "@reasoning",
+         "e2e": { "model": "@light" }
+       }
+     }
+   }
+   ```
+
+在共同父目录运行 `node .matt/runtime/sessions.mjs quality --host orca --e2e` 预览执行计划。`mode` 为 `worker` 时核对 `workerArgs` 中的模型 ID。`not-run` 表示 E2E 已关闭，`direct` 表示未单独配置执行 worker，由原负责人验收。分层执行只适用于普通单和完整单，轻量单仍由接单方验收。Midscene 的视觉模型在[浏览器验收](#浏览器验收)中单独配置。
 
 ## 会话与工作树
 
