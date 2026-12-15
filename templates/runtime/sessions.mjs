@@ -14,6 +14,15 @@ const defaultRoles = [...repoRoles, ...reviewRoles];
 const orcaRoles = [...defaultRoles, 'architect', 'ux', 'matt', 'quality'];
 const workspace = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
+export function codegraphInstruction(role) {
+  const implementation = repoRoles.includes(role);
+  if (!implementation && role !== 'architect' && role !== 'review' && !reviewRoles.includes(role)) return;
+  const lookup = 'CodeGraph 优先。逐仓在实际工作树根目录核对本树回执，缺回执且有 .codegraph/、CODEGRAPH_DIR 指定目录或 codegraph.json 才查 codegraph status --json .。索引匹配本树和目标版本时先用 codegraph query <符号>、codegraph callers <符号>、codegraph impact <符号> 定位，再读源码核实。未启用、不可用、版本不符或结果不足时用 rg 和源码。';
+  if (implementation) return `${lookup}仅本树索引可用时，修改后按需 codegraph sync .，再用 codegraph affected <改动文件...> 找回归测试。照常跑测试。`;
+  const evidence = role === 'architect' ? '按仓交回调查 SHA、路径、符号与未核实项。' : '独立核实本轴完整差异或补丁，基线索引不能代表候选。';
+  return `只读，限用现成索引，禁止初始化或同步索引。${lookup}${evidence}`;
+}
+
 function object(value, label, allowed) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} 需要 JSON 对象`);
   for (const key of Object.keys(value)) {
@@ -190,14 +199,19 @@ export function sessionPlan(args, botBindings) {
     const [standards, spec] = reviewRoles.map(axis => session(axis, values.repo));
     const dual = tier === 'full' || values.dual || [...launchKeys, 'worktree'].some(key => standards[key] !== spec[key]);
     const reviewers = dual ? [standards, spec].map(item => ({ ...item, axes: [item.role] })) : [{ ...standards, role: 'review', axes: reviewRoles }];
-    return { tier, reviewers };
+    return { tier, reviewers, instruction: codegraphInstruction(selected) };
   }
-  return selected ? session(selected, values.repo) : Object.fromEntries(roles.map(role => [role, session(role)]));
+  if (!selected) return Object.fromEntries(roles.map(role => [role, session(role)]));
+  const plan = session(selected, values.repo);
+  const instruction = codegraphInstruction(selected);
+  if (instruction) plan.instruction = instruction;
+  return plan;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
+    console.log('指定实现、架构调查或审查角色时，把 instruction 原文交给每位 worker，续接也传。');
     console.log('quality --host orca --e2e → mode: not-run（关闭）| direct（原流程）| worker（本批 workerArgs），不启动。');
     console.log('sessions.mjs [frontend|backend|standards|spec|review|matt|architect|ux|quality] [--models 映射文件]\nOrca：--host orca [--agent 工具] [--model 模型或别名] [--effort 强度]；审查另需 --repo frontend|backend。\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
   } else try { console.log(JSON.stringify(sessionPlan(args), null, 2)); }

@@ -998,6 +998,38 @@ test('派单工具按责任仓与审查轴解析，临时切换工具不沿用�
   }
 });
 
+test('CodeGraph 指令直接进入指定角色的启动正文，架构调查和独立审查只用现成索引', () => {
+  const team = fixture(), homes = installAll(team);
+  const plan = (...args) => JSON.parse(run(team.root, process.execPath, ['.matt/runtime/sessions.mjs', ...args]));
+  const orca = ['--host', 'orca'];
+  const implementation = plan('backend', ...orca);
+  assert.equal(plan('frontend').instruction, implementation.instruction);
+  assert.match(implementation.instruction, /codegraph sync .*codegraph affected .*测试/);
+  const intake = doctor({ ...team.options('architect', homes.architect), quick: true, intake: true, lean: true });
+  const investigation = intake.environment.session;
+  assert.equal(investigation.access, 'specification');
+  assert.equal(investigation.instruction, plan('architect', ...orca).instruction);
+  assert.match(investigation.instruction, /调查 SHA/);
+  const single = plan('review', '--tier', 'fast', ...orca, '--repo', 'backend');
+  const dual = plan('review', '--tier', 'full');
+  assert.equal(single.reviewers.length, 1);
+  assert.equal(dual.reviewers.length, 2);
+  assert.equal(single.instruction, dual.instruction);
+  assert.match(single.instruction, /完整差异.*补丁.*基线/);
+  for (const axis of ['standards', 'spec']) assert.equal(plan(axis, ...orca, '--repo', 'frontend').instruction, dual.instruction);
+  for (const { instruction } of [single, investigation]) {
+    assert.match(instruction, /只读.*禁止初始化或同步/);
+    assert.doesNotMatch(instruction, /codegraph (?:init|sync|affected)/);
+  }
+  for (const { instruction } of [implementation, single, investigation]) {
+    assert.match(instruction, /CodeGraph 优先.*实际工作树.*codegraph status --json .*目标版本/);
+    assert.match(instruction, /codegraph query .*codegraph callers .*codegraph impact .*未启用.*结果不足.*rg.*源码/);
+  }
+  for (const role of ['matt', 'ux', 'quality']) assert.equal(plan(role, ...orca).instruction, undefined);
+  assert.doesNotMatch(JSON.stringify(plan(...orca)), /CodeGraph/);
+  for (const checkout of [team.frontend, team.backend]) assert.equal(existsSync(join(checkout, '.codegraph')), false);
+});
+
 test('Orca 合并接单和交付使用同一派审参数，返修续接原 worker，新单读取新配置', () => {
   const { root } = fixture();
   const entry = '.matt/runtime/tasks.mjs', key = 'frontend/label';
@@ -1026,6 +1058,8 @@ test('Orca 合并接单和交付使用同一派审参数，返修续接原 worke
   const resume = call('context', key, ...host);
   assert.equal(resume.session.freshContext, false);
   assert.equal(resume.session.resumeWorker, 'worker-A');
+  assert.equal(resume.session.instruction, fresh.environment.session.instruction);
+  assert.deepEqual(resume.session.workerArgs, []);
   call('start', key, ...owner, '--claim-id', retry.claimId, '--at', '7');
   assert.equal(call('context', key, ...host).session.resumeWorker, 'worker-A');
   const complete = ['complete', key, ...owner, '--at', '8', '--revision', 'sha', '--tests', 'test', '--standards', 'A', '--spec', 'B', '--reviewer', 'other:standards,spec', '--evidence', 'ok', ...host];
@@ -1057,7 +1091,9 @@ test('工作流按子命令查帮助不触发写入，精简交接、启动核�
   const claimed = call('dispatch', key, '--tier', 'fast', '--actor', 'matt', '--basis', 'approved', '--return-to', 'chat', '--brief', '--guide');
   const revision = ['--revision', claimed.handoffRevision];
   const prepare = ['prepare', key, ...revision, '--checkout', frontend, '--base', base, '--scope', 'S1', '--tests', 'unit', '--host', 'orca', '--for'];
-  assert.equal(call(...prepare, 'dispatch').claimId, claimed.claimId);
+  const dispatch = call(...prepare, 'dispatch');
+  assert.equal(dispatch.claimId, claimed.claimId);
+  assert.doesNotMatch(dispatch.instruction, /CodeGraph/);
   assert.match(denied(...prepare, 'worker'), /接单/);
   assert.equal(call(...claimed.next.args, '--evidence', 'sent').status, 'sent');
   const intake = call('intake', key, ...revision, '--host', 'orca', '--session', 'owner', '--lean', '--guide');
@@ -1068,6 +1104,9 @@ test('工作流按子命令查帮助不触发写入，精简交接、启动核�
   assert.equal(accepted.next.action, 'record-start');
   const job = call(...prepare, 'worker');
   assert.deepEqual(job.session.workerArgs, ['--agent', 'codex', '--model', 'test', '--effort', 'high']);
+  assert.match(job.instruction, /CodeGraph 优先.*codegraph affected/);
+  assert.ok(job.instruction.includes(intake.environment.session.instruction));
+  assert.equal(JSON.stringify(job).match(/CodeGraph/g).length, 1);
   put(root, 'docs/agents/roles/frontend.md', '新约束');
   const packet = JSON.parse(run(frontend, process.execPath, job.read));
   assert.equal(packet.roleConstraints.content, '使用团队组件');
@@ -1081,10 +1120,19 @@ test('工作流按子命令查帮助不触发写入，精简交接、启动核�
   put(root, receipt, actual);
   assert.equal(call(...start).status, 'working');
   assert.match(denied(...start), /接单状态/);
-  assert.equal(call(...prepare, 'worker').session.resumeWorker, 'worker');
-  assert.equal(call(...prepare, 'review', '--input', base).reviewers[0].access, 'read-only');
+  const resumed = call(...prepare, 'worker');
+  assert.equal(resumed.session.resumeWorker, 'worker');
+  assert.equal(resumed.instruction, job.instruction);
+  const review = call(...prepare, 'review', '--input', base, '--dual');
+  assert.equal(review.reviewers.length, 2);
+  assert.ok(review.reviewers.every(item => item.access === 'read-only'));
+  assert.equal(JSON.stringify(review).match(/CodeGraph/g).length, 1);
+  assert.match(review.instruction, /只读.*CodeGraph 优先.*完整差异/);
+  assert.doesNotMatch(review.instruction, /codegraph (?:init|sync|affected)/);
   const context = call('context', key, '--view', 'review', '--guide', '--host', 'orca');
   assert.equal(context.session, undefined);
+  assert.equal(context.reviewInstruction, intake.environment.reviewInstruction);
+  assert.ok(review.instruction.includes(context.reviewInstruction));
   const complete = [...context.next.args, '--revision', 'patch', '--tests', 'unit', '--standards', 'report-A', '--spec', 'report-B', '--evidence', 'delivery'];
   const index = get(root, '.matt/private/tasks.json');
   assert.match(denied(...complete, '--reviewer', 'worker:standards,spec', '--dry-run'), /独立/);
@@ -1875,7 +1923,10 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   for (const role of ['frontend', 'backend']) {
     const instructions = get(homes[role], 'skills/matt-orca/role.md');
     assert.match(instructions, /优先使用 CodeGraph.*references\/dispatch\.md.*worker/);
+    assert.match(instructions, /续接 worker.*instruction.*任务正文/);
   }
+  assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /调查 worker.*environment\.session\.instruction.*CodeGraph/);
+  assert.match(get(homes.backend, 'skills/matt-orca/SKILL.md'), /CodeGraph.*session\.instruction.*reviewInstruction/);
   assert.ok(!existsSync(join(f.root, '.matt/private/orca-bootstrap.md')));
   assert.equal(f.calls.filter(args => args[1] === 'create').length, 5);
   assert.equal(doctor(f.options()).status, 'ready');

@@ -30,7 +30,7 @@ Matt 按父层分流选定完整功能流程后，将核实的需求正文、影
 node "<installer>" delegate-review --workspace "<workspaceRoot>" --to architect --request "<需求ID>/v1" --subject "<需求名> · 架构调查" --body-file "<正文文件绝对路径>" --json
 ```
 
-命令核对当前 Matt 会话、双方 bot home 的项目身份标记和已登记的 bot ID。核对成功后，首次以 `bot:<已核实的ID>` 向收件方的新聊天发送 `question`，按角色和请求标识保存回执到 `.matt/private/review-requests/`。收件 bot 在自己的会话分析，按需启动调查 worker。完成后用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 交回规格或用例的路径、修订和待决定问题。
+命令核对当前 Matt 会话、双方 bot home 的项目身份标记和已登记的 bot ID。核对成功后，首次以 `bot:<已核实的ID>` 向收件方的新聊天发送 `question`，按角色和请求标识保存回执到 `.matt/private/review-requests/`。收件 bot 在自己的会话分析。架构师启动调查 worker 时将 `environment.session.instruction` 原文放进只读任务正文，缺项用 `node .matt/runtime/sessions.mjs architect --host orca` 取 `instruction`。完成后用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 交回规格或用例的路径、修订和待决定问题。
 
 - 拿到 `sent` 和 `messageId` 后报告「已发给目标 bot，等待接单」。看到目标会话的接单消息或执行记录后才报告「已接单」。收到产物并核对路径和修订后报告「草案已返回」。
 - 重查同一委派使用相同请求标识和正文。补充或修订使用新的请求标识，并传 `--chat <原聊天ID>`。从目标 bot 的回信或 `orca bot chats --bot <目标 bot 名>` 核对该 ID。
@@ -63,6 +63,8 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 业务批准和适用交互手续齐备后，按父层 `references/claims.md` 的日常派单步骤操作：`dispatch` → 核实送达 `sent` → 合并接单校验 `--revision` → `begin` 接单及登记真实建树、启动回执 → `complete`。登记加 `--brief`。直收亲自执行或中断按 `references/recovery.md`。返修续原会话，先核实已有运行。
 
 生成交接正文用父层 `references/claims.md` 的 `prepare --for dispatch|worker|review`，带 `--host orca`。补上相关场景、契约及附件引用。worker 与 reviewer 各执行一次 `read` 参数数组，`relativeFiles` 相对 `specs`，无需层层复制。新会话无法读取才附同版正文。只传当前职责的约束和证据，不转发项目私有配置。
+
+将 `prepare --for worker|review` 的 `instruction` 原文放进每位执行者的启动或续接消息，双审各传一次。实现和返修附本树 CodeGraph 回执。只读调查和审查禁止建索引或同步，补丁审查不得把基线索引当作补丁后的代码。旧运行器缺少指令时，按父层 `references/dispatch.md` 或 `references/review.md` 把对应规则直接写入正文。
 
 已取得可核验的 Orca 启动回执文件时，在接单后的 `begin` 用 `--receipt .matt/private/<回执>.json` 替代 `--worker` 和 `--evidence`。文件需含本次 `key`、`claimId`、实际 `worker`、`agent`、启动证据引用 `evidence`，隔离时加 `tree`，配置了模型或强度时加实际 `model`、`effort`。核对宿主原始记录，不从计划填造回执。无此格式或临时指定实现参数时，核对后用原手工登记方式。
 

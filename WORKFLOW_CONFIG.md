@@ -283,6 +283,10 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 前端仓或后端仓 `codegraph.json`、`.codegraph/` | CodeGraph 按仓启用。各仓分别执行 `codegraph status --json .` 查看状态，选中的新仓在仓根用 `codegraph init --yes .` 建索引。在独立工作树内按 `sessions.mjs` 输出的 `worktreeSetup.argv` 初始化或同步本树索引。 |
 | 本机环境 `CODEGRAPH_DIR` | 覆盖默认索引目录名 `.codegraph`，工作树脚本要求本地单层目录名。脚本也向 CLI 传递已设置的 `CODEGRAPH_TELEMETRY`、`DO_NOT_TRACK`、`CODEGRAPH_NO_DAEMON`。团队可共享仓内配置，索引在各 checkout 本地生成。 |
 
+`tasks.mjs prepare --for worker|review` 和指定角色的 `sessions.mjs` 在 `instruction` 中直接给出 CodeGraph 指令。复用接单或 `context` 时，执行方取 `session.instruction`，每位 reviewer 取 `reviewInstruction`。派发者把原文放进启动或续接消息，只传一次。架构调查和审查只查与目标版本一致的现成索引，不初始化或同步。未启用、索引不可用或结果不足时用 `rg` 和源码核实。
+
+已初始化的项目沿用原配置。更新父层运行器和 Orca 角色技能后，新派及返修消息会带上指令。升级不会自动启用 CodeGraph、修改已有索引或重启 worker。
+
 ## 浏览器验收
 
 **Orca 可选分层**：[配置 Quality 执行模型](ORCA_SETUP.md#可选quality-分层验收)后，Quality 负责设计、异常分析与复杂判断，新 worker 按包批量执行。未配置保持原流程。父目录 `node .matt/runtime/tasks.mjs e2e-prepare|e2e-record|e2e-summary --help` 分别查询用例提取、单例记录、报告汇总的入参。脚本只准备和核验记录，不启动浏览器、派发会话或替代业务判断；`--real` 是执行者对真实验证的确认，不是脚本自动验证了页面语义。执行细则见父层 `references/acceptance.md`。

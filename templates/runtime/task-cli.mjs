@@ -12,7 +12,7 @@ const help = {
   handoff: ['取交接修订；传 --revision 取得同版依据和角色约束全文'],
   migrate: ['迁移旧任务索引，不需要任务键'], approve: ['登记批准；旧单修订须 --at', 'basis return-to'],
   dispatch: ['批准并认领 → claimId、version、handoffRevision、next；不发送消息', 'tier basis return-to actor'],
-  prepare: ['生成同版派单正文或启动计划，不发送、不启动。review 需 --input；工具覆盖仅派审', 'for revision scope tests checkout base'],
+  prepare: ['生成同版派单正文或启动计划，不发送、不启动。把 instruction 原文交给每位执行者。review 需 --input；工具覆盖仅派审', 'for revision scope tests checkout base'],
   begin: ['先接单；建树后加 --tree + --tree-evidence；启动后加 --worker + --evidence 或 --receipt', 'at actor claim-id'],
   complete: ['登记同版交付；双审分别传两位独立 reviewer；--dry-run 只校验', 'at actor revision tests standards spec reviewer evidence'],
   finalize: ['只读汇总交付、验收和未决项'], claim: ['认领已批准任务', 'at actor'],
@@ -159,5 +159,5 @@ export function taskView(task, view) {
     return { ...common, candidate, targets, acceptance, dispatcher, deliveryEvidence, e2e, integration };
   }
   const { claimId, tree, owner, worker } = task;
-  return { ...common, claimId, tree, owner, worker, ...view === 'worker' ? { session: leanSession(task.session) } : { reviewers: task.reviewers.map(leanSession) } };
+  return { ...common, claimId, tree, owner, worker, ...view === 'worker' ? { session: leanSession(task.session) } : { reviewers: task.reviewers.map(leanSession), reviewInstruction: task.reviewInstruction } };
 }

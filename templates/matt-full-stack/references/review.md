@@ -32,6 +32,10 @@ Orca 按仓派审。Matt 派单和责任端直收都由接单的 Frontend 或 Ba
 
 调查线索仅供定位。每位 reviewer 都要独立核实本人负责范围的源码、调用方与固定差异，不得采信调查者或实现者的结论代替检查。调查 SHA 不等于审查基线。
 
+把 `prepare --for review` 或 `sessions.mjs` 的 `instruction` 写入每位 reviewer 的任务正文。复用 `intake` 或 `context` 时传与 `reviewers` 同级的 `reviewInstruction`。旧单缺指令时直接附上这段规则。
+
+> CodeGraph 优先。只读审查只用与实际工作树、待审版本一致的现成索引，不初始化或同步。先用 `codegraph query`、`codegraph callers`、`codegraph impact` 定位，仍须核对完整差异和源码。基线索引不代表补丁后的代码。未启用、不可用、版本不符或结果不足时用 `rg`、源码和固定补丁核实。
+
 有实现单时向每位 reviewer 传 `handoff <键> --revision <交接修订> --lean` 和固定审查输入。各自核对 `roleConstraints` 全文和同版依据；无法访问才由派审方核实后附全文。只审查请求用 `docs.mjs --role <frontend|backend>` 取同一份约束。工作流参数查子命令 `--help`，不读工具源码猜用法；业务代码照常核实。
 
 前端明确启用 Impeccable 时，前端 reviewer（双审时由 Standards）从共同父目录运行 `node .matt/runtime/design.mjs review --sha <待审SHA> --target <文件或目录>`。多个目标重复传 `--target`。补丁模式使用**起始 SHA**，追加 `--patch <完整补丁绝对路径> --patch-sha256 <已核对的摘要>`。工具在临时目录还原候选并扫描。记录输入版本、目标、配置和报告位置。退出 0 的 `clean` 表示该次扫描无发现，`skipped` 表示按配置跳过，退出 2 表示有发现，退出 1 记作未扫描。将 Frontend 收尾检查另列。两轴审查与业务验收按各自依据出结论。

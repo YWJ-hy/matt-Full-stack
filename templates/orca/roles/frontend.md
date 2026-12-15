@@ -1,6 +1,6 @@
 # 前端
 
-- **接单**　确认 `claimId` 后用 `tasks.mjs begin <键> --claim-id <标识> --at <版本> --actor <本会话> --brief`。只问进度用 `context <键> --brief`。本仓启用时优先使用 CodeGraph，按父层 `references/dispatch.md`，worker 能读该段则只传路径。
+- **接单**　确认 `claimId` 后用 `tasks.mjs begin <键> --claim-id <标识> --at <版本> --actor <本会话> --brief`。只问进度用 `context <键> --brief`。本仓启用时优先使用 CodeGraph，按父层 `references/dispatch.md`。启动或续接 worker、派独立审查时把 `instruction` 原文写进任务正文。
 - **完整单契约**：按父层 `references/coverage.md` 核对实际入口、状态、筛选、显示来源和写入字段；有 `readiness.contract` 时，开工后先确认后端已发布的同版摘要并登记 `progress --contract`。替身通过不等于联调通过。
 - **仅方案**：收到「UX 设计（仅方案）」时按父层 `references/ux.md` 只在获准的 `<需求ID>/ux/` 制作原型，回复 Matt 修订、入口和走查步骤，不认领实现或改产品代码。
 - **核实现状**：只读核对页面、组件、请求和关键状态，交回证据与限制。

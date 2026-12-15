@@ -20,6 +20,8 @@
 
 复用本轮 `environment.session`、`environment.reviewers` 与 `task.documents.relativeFiles`（相对 `environment.documents.specs`；旧输出 `files` 为绝对路径）。首次派单只发本单，`inherit` 继承模型而非对话。`worktree: true` 按[工作树指南](worktrees.md)固定起点和目标，由宿主创建并绑定；否则复用指定 checkout。记录会话、实际模型、目录、HEAD；不能绑定则交回待派提示词。
 
+启动或续接实现 worker 时，将 `prepare --for worker` 返回的 `instruction` 原文写入消息，附本树索引回执。直接用会话计划时传 `session.instruction` 或 `sessions.mjs` 的 `instruction`。旧单缺该字段时，直接附下方 CodeGraph 段，勿只给路径。
+
 > 你的工作目录是 `<本端 checkout 绝对路径>`，基线是 `<本端起始 SHA>`。遵循本仓指令，只编辑本单涉及的实现和测试。交付依据是 `<本端实施说明、获批任务包入口、验收用例、适用接口、整组修订与场景 ID，或轻量卡上的具名预期、修复单中的原症状与预期>`。技术接口变更时更新契约，通过 `api.md` 同步修订给使用端。用户可见行为或范围有变时，交 Matt 澄清后继续受影响的工作。自动派单直接按下面的 TDD、测试和审查步骤工作，无需用户再触发实现技能。
 >
 > 从交接的 `documents` 取得目录，缺项再从共同父目录 `<workspaceRoot>` 运行 `node .matt/runtime/docs.mjs`。随单交付本地任务包、共用规则、领域约定及所需术语表/ADR 的可读路径，涉及 triage 时附标签规则。派审时沿用相同约定和交付依据。独立 worktree 无权读取时，由派发者附所需的本地规格和约定正文。

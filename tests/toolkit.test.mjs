@@ -833,6 +833,11 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   assert.match(workerPrompt, /skipped.*`rg`/);
   assert.match(workerPrompt, /截断.*继续核实/);
   assert.match(workerPrompt, /调查线索.*调查 SHA.*重新调查/);
+  assert.match(prompts, /续接实现 worker.*instruction.*直接附下方 CodeGraph/);
+  for (const guideText of [guide('full'), review]) {
+    assert.match(guideText, /instruction.*任务正文/);
+    assert.match(guideText, /CodeGraph.*现成索引.*不初始化或同步.*codegraph query.*`rg`/);
+  }
   assert.match(guide('full'), /## 调查线索[\s\S]*调查 SHA/);
   assert.match(review, /调查线索.*独立核实/);
   assert.match(workerPrompt, /退出状态.*跳过项.*警告/);

@@ -21,4 +21,5 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 - 调查、设计和用例只读[评审前委派](references/protocol.md#评审前委派)相应段。派实现或启动读[派单协议](references/protocol.md#实现派单与回执)和父层 `references/claims.md` 本步；直收按 `references/dispatch.md`。排查无修复授权交证据即停，跨端变更、升档或业务未决交 Matt。
 - 新派优先用本轮同参 `environment.session` 或 `reviewers`，缺失或配置变更用父目录 `node .matt/runtime/tasks.mjs context <键> --host orca --view worker` 或 `--view review`。无键或临时指定实现参数用 `sessions.mjs <角色> --host orca`，按需加 `--agent`、`--model`、`--effort`。任务命令上这三项覆盖派审。新建只传 `workerArgs`，不重复加 `workerModelArgs`；`resumeWorker` 续接原会话。
+- 实现、返修、架构调查和每位 reviewer 的启动或续接正文都要写入 CodeGraph 指令。优先原样传 `prepare` 或 `sessions.mjs` 的 `instruction`。复用接单或 `context` 时取 `session.instruction`，派审取与 `reviewers` 同级的 `reviewInstruction`。每人只传一次，不只传路径，不加进 `workerArgs`。
 - 实现、返修、试合并及只审查均由本端按 `references/review.md` 派独立只读审查。遵循 `references/ux.md` 适用限制。同版同接收人只报变化、证据、风险及下一步；换人或换版补齐依据，审批和实际回执不可省。
