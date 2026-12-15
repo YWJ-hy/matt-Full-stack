@@ -10,7 +10,7 @@
 
 ### 团队 GitHub 登记开关与仓库地址
 
-在**业务后端 Git 仓库根目录**创建 `.github/db-changes.json`，填入团队登记仓库的主页地址，并随业务仓提交。Orca 从绑定的后端仓读取，独立 skill 从本次指定的业务仓读取。下面用示例地址演示开启方式。
+个人使用时，在前后端共同父目录创建 `.matt/private/db-changes.json`。Matt 初始化时已将 `.matt/private/` 加入 Git 忽略规则。团队需要随仓共享时，仍可在后端 Git 仓根目录维护 `.github/db-changes.json`。两个位置采用相同格式，将下面的地址替换成实际登记仓库的主页地址。
 
 ```json
 {
@@ -21,9 +21,17 @@
 
 `database` 为可选的库别名，默认 `development`。例如两个独立开发库都在该仓登记，可分别使用 `orders-dev`、`payments-dev`。同一个共享开发库的所有成员要使用同一别名。首次登记会创建 `db-change` 标签，成员需要给 Issue 加标签的权限。团队在 GitHub 用 `is:issue is:open label:db-change` 查看进行中的任务，切换为 `is:closed` 查看结果。
 
-把 `enabled` 改为 `false` 或移除配置即可关闭 GitHub 登记。Matt 继续使用本机登记、用户确认和 MCP 执行。旧版启用的 `issueUrl` 会提示迁移。先清点原 Issue 的活动评论，办结或迁入新任务单，并补录需要参与查重的已交付表。保留原 Issue 链接供追溯，全员切换后再恢复写库。[旧登记迁移步骤](../skills/github-db-changes/SKILL.md#从单-issue-登记迁移)
+Orca 从绑定的后端仓定位，独立 skill 从指定的 Git 仓定位。每次操作先查该仓根目录的**直接父目录**下的私有文件。仅当它不存在时，才使用仓内文件。两处配置不会合并。生效文件读取失败、JSON 无效或启用配置校验失败时，先按报错路径修正配置。两处都缺失时默认关闭 GitHub 登记，本机登记、用户确认和 MCP 执行流程保留。
 
-成员同步文件后，下一次登记或复查会读取新值。独立 skill 可用 `node "<skill>/scripts/check.mjs" config "<业务后端仓路径>"` 离线查看生效文件和地址。Orca 的 `doctor --json` 在 `database.githubRegistry` 显示同一配置。[配置样例](../examples/backend/.github/db-changes.json)
+#### 将个人配置迁到共同父目录
+
+1. 升级工作区和 Matt、Backend 的 Orca skill，独立使用时更新 `github-db-changes`。保留原配置也能继续使用。升级不会自动迁移文件。
+2. 将后端仓 `.github/db-changes.json` 的内容复制到共同父目录 `.matt/private/db-changes.json`，保持 `repositoryUrl` 和 `database` 一致。若已有私有文件，先对照内容。旁边的 `.matt/private/db-changes/` 目录保存本机任务登记，迁移配置时保留该目录。
+3. 运行 `node "<skill>/scripts/check.mjs" config "<业务后端仓路径>"` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。Orca 的 `plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示同一结果。确认路径指向私有文件后，可按团队需要保留共享文件。[配置样例](../examples/backend/.github/db-changes.json)
+
+只在本机关闭时，在私有文件中写 `{"enabled":false}`。删除私有文件会恢复仓内配置，可能重新启用登记。切换仓库、库别名或关闭前，先核对活动登记。
+
+旧版启用的 `issueUrl` 会提示迁移。先清点原 Issue 的活动评论，办结或迁入新任务单，并补录需要参与查重的已交付表。保留原 Issue 链接供追溯，全员切换后再恢复写库。[旧登记迁移步骤](../skills/github-db-changes/SKILL.md#从单-issue-登记迁移)
 
 ## 2. 写 SQL 前，登记任务和改动范围
 

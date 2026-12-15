@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 export const configFile = '.github/db-changes.json';
+const privateConfigFile = '.matt/private/db-changes.json';
 
 export function databaseAlias(value) {
   if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(value)) {
@@ -15,20 +16,32 @@ export function repositoryRoot(cwd = process.cwd()) {
   return execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true }).trimEnd();
 }
 
-// The installer passes its mapped backend checkout. Standalone callers resolve the working repo.
 export function readRegistryConfig(root) {
-  const path = join(root, configFile);
-  const dir = lstatSync(join(root, '.github'), { throwIfNoEntry: false });
-  if (dir && !dir.isDirectory()) throw new Error(`请核对 ${path} 所在目录`);
+  const backend = resolve(root);
+  return readConfigAt(dirname(backend), privateConfigFile) ?? readConfigAt(backend, configFile) ?? disabled(join(backend, configFile));
+}
+
+function disabled(path) {
+  return { path, enabled: false, repositoryUrl: null, database: null };
+}
+
+function readConfigAt(root, relativePath) {
+  const path = join(root, relativePath);
+  let directory = root;
+  for (const part of relativePath.split('/').slice(0, -1)) {
+    directory = join(directory, part);
+    const dir = lstatSync(directory, { throwIfNoEntry: false });
+    if (!dir) return null;
+    if (!dir.isDirectory()) throw new Error(`请核对 ${path} 所在目录 ${directory}，需要实际目录`);
+  }
   const file = lstatSync(path, { throwIfNoEntry: false });
-  const disabled = { path, enabled: false, repositoryUrl: null, database: null };
-  if (!file) return disabled;
+  if (!file) return null;
   if (!file.isFile()) throw new Error(`${path} 需要普通 JSON 文件`);
   let config;
   try { config = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')); }
   catch { throw new Error(`无法读取 ${path}，请核对 JSON 配置`); }
   if (typeof config?.enabled !== 'boolean') throw new Error(`${path} 需要布尔字段 enabled`);
-  if (!config.enabled) return disabled;
+  if (!config.enabled) return disabled(path);
   if (Object.hasOwn(config, 'issueUrl')) {
     throw new Error(`${path} 的 issueUrl 属于旧版单 Issue 登记。请先核对原 Issue 的活动任务和建表历史，再将 issueUrl 替换为 repositoryUrl 仓库地址`);
   }

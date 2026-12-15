@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { run as runRegistry } from '../skills/github-db-changes/scripts/check.mjs';
 import { put, repo, temp } from './helpers.mjs';
@@ -10,6 +11,7 @@ const script = fileURLToPath(new URL('../skills/github-db-changes/scripts/check.
 
 const repositoryUrl = 'https://github.com/acme/shared';
 const configPath = '.github/db-changes.json';
+const privatePath = '.matt/private/db-changes.json';
 
 function registryFixture() {
   const project = repo(temp('task-issues-'), 'api', false);
@@ -75,6 +77,60 @@ test('off/missing and invalid or legacy enabled config never touch GitHub', () =
     assert.throws(() => f.run('scan', 'public.orders'), /db-changes\.json/);
   }
   assert.equal(f.calls.length, 0);
+});
+
+test('config, github and snapshot prefer the direct parent override and reread it for each operation', () => {
+  const fixture = registryFixture();
+  const workspace = dirname(fixture.project);
+  const nested = join(fixture.project, 'src');
+  mkdirSync(nested);
+  const config = () => runRegistry('config', [nested]);
+  const legacy = { enabled: true, repositoryUrl: 'https://github.com/acme/team' };
+  put(fixture.project, configPath, legacy);
+  put(workspace, privatePath, { enabled: true, repositoryUrl, database: 'personal' });
+  assert.deepEqual(config(), { path: join(workspace, privatePath), enabled: true, repositoryUrl, database: 'personal' });
+  assert.equal(fixture.run('scan', 'public.orders').database, 'personal');
+  assert.ok(fixture.calls.length > 0);
+  const snapshot = run([[]], 'snapshot', nested, 'scan', 'public.orders');
+  assert.equal(snapshot.status, 0, snapshot.stderr);
+  assert.equal(JSON.parse(snapshot.stdout).repositoryUrl, repositoryUrl);
+  put(workspace, privatePath, { enabled: false });
+  const disabled = { path: join(workspace, privatePath), enabled: false, repositoryUrl: null, database: null };
+  assert.deepEqual(config(), disabled);
+  const count = fixture.calls.length;
+  assert.deepEqual(fixture.run('register', 'unused.json'), { status: 'disabled', ...disabled });
+  assert.equal(fixture.calls.length, count);
+  assert.equal(JSON.parse(run([], 'snapshot', nested, 'scan', 'public.orders').stdout).status, 'disabled');
+  unlinkSync(join(workspace, privatePath));
+  assert.deepEqual(config(), { path: join(fixture.project, configPath), ...legacy, database: 'development' });
+  unlinkSync(join(fixture.project, configPath));
+  assert.deepEqual(config(), { ...disabled, path: join(fixture.project, configPath) });
+});
+
+test('invalid private files stop before any GitHub call, and a valid override ignores an invalid legacy file', () => {
+  const fixture = registryFixture();
+  const workspace = dirname(fixture.project);
+  const path = join(workspace, privatePath);
+  for (const value of ['{', { enabled: 'false' }, { enabled: true }, { enabled: true, repositoryUrl, database: ' ' },
+    { enabled: true, issueUrl: repositoryUrl + '/issues/17' }]) {
+    put(workspace, privatePath, value);
+    assert.throws(() => fixture.run('scan', 'public.orders'), error => error.message.includes(path));
+  }
+  put(fixture.project, configPath, '{');
+  put(workspace, privatePath, { enabled: true, repositoryUrl });
+  assert.equal(runRegistry('config', [fixture.project]).database, 'development');
+  unlinkSync(path);
+  mkdirSync(path);
+  assert.throws(() => fixture.run('scan', 'public.orders'), /普通 JSON 文件/);
+  assert.equal(fixture.calls.length, 0);
+});
+
+test('a standalone checkout does not inherit a registry from higher ancestors', () => {
+  const outer = temp('standalone-');
+  const backend = repo(join(outer, 'projects'), 'api', false);
+  put(outer, privatePath, { enabled: false });
+  put(backend, configPath, { enabled: true, repositoryUrl });
+  assert.equal(runRegistry('config', [backend]).repositoryUrl, repositoryUrl);
 });
 
 test('independent task issues, same-field proposals, ownership, revision, retry and closure', () => {

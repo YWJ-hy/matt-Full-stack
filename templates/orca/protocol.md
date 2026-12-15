@@ -80,7 +80,9 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 ## 开发库 SQL
 
-每次开始改库、发起审批、执行或结束登记前，按 `github-db-changes` 的 `config` 命令读取 `project.json` 中 `repos.backend.checkout` 对应仓库的 `.github/db-changes.json`。文件缺失或 `enabled: false` 时跳过下文所有 GitHub 步骤，按本机登记、人工确认与 MCP 执行流程办理。`enabled: true` 时，Matt、Backend 与独立成员在 `repositoryUrl` 指向的仓库每个改库任务创建或续接一条 `db-change` Issue，按 `database` 别名（默认 `development`）跨 Issue 复查。启用后的地址或队列无法核实时，暂停本次写库。具体命令和冲突判定见该 skill 的 `SKILL.md`。
+每次开始改库、发起审批、执行或结束登记前，Matt 和 Backend 从 `project.json` 取 `repos.backend.checkout`，在 bot home 运行 `node skills/github-db-changes/scripts/check.mjs config "<后端仓路径>"`。以返回的 `path` 和 `enabled` 为准。共同父目录的 `.matt/private/db-changes.json` 优先，仅缺失时读取后端仓 `.github/db-changes.json`。两处都缺失或生效配置明确关闭时跳过 GitHub 步骤，继续本机登记、人工确认与 MCP 执行。配置报错时暂停并核实，禁止自行换仓。
+
+`enabled: true` 时，Matt、Backend 与独立成员在 `repositoryUrl` 指向的仓库每个改库任务创建或续接一条 `db-change` Issue，按 `database` 别名（默认 `development`）跨 Issue 复查。启用后的地址或队列无法核实时，暂停本次写库。具体命令和冲突判定见该 skill 的 `SKILL.md`。
 
 Backend 在本机 `impact` 和 GitHub `summary` 中写明目标定义与业务理由。重复建同一张表时，先对照已交付的设计或迁移记录，由一个任务建表，其余任务复用或补差异。复查同一字段时，既看前序任务也看后面排队的任务。若长度、类型或约束要求不同，两位负责人在 Issue 说明最终定义和执行人，Matt 按议定版本发起确认。
 

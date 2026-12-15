@@ -9,13 +9,15 @@ description: 用 GitHub 任务 Issue 协调共享开发库的建表、字段变�
 
 ## 选仓和开关
 
-独立成员使用业务后端 Git 仓。Orca 的 Matt 和 Backend 从 `skills/matt-orca/project.json` 取 `repos.backend.checkout`。每次操作运行下方 helper，它会重读该业务仓的 `.github/db-changes.json`。`config` 可离线查看生效值。
+独立成员传业务后端 Git 仓路径。Orca 的 Matt 和 Backend 从 `skills/matt-orca/project.json` 取 `repos.backend.checkout`，即使任务另开了 worktree 也传这个路径。先用 `config` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。
 
 ```sh
 node "<skill>/scripts/check.mjs" config "<业务仓路径>"
 ```
 
-负责人在配置中填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}`。`database` 是可选的团队库别名，默认 `development`。共用一个库的所有业务仓填写相同仓库和别名；一个登记仓管理多个库时为不同的库显式分配不同别名。缺文件或 `enabled: false` 时回到项目原流程。启用中碰到旧 `issueUrl`，先完成下方迁移步骤。
+`config`、`github`、`snapshot` 每次都先查后端 Git 根目录的直接父目录下的 `.matt/private/db-changes.json`，仅当该文件不存在时才读后端仓的 `.github/db-changes.json`。两处都缺失或生效配置为 `{"enabled":false}` 时，跳过 GitHub 登记。读取或校验报错时停止并核对报错路径。使用连接器时也遵循同一结果。
+
+在生效文件中填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}`。`database` 是可选的团队库别名，默认 `development`。共用一个库的成员使用相同仓库和别名。一个登记仓管理多个库时为不同的库显式分配不同别名。启用中碰到旧 `issueUrl`，先完成下方迁移步骤。
 
 ## 登记与复查
 

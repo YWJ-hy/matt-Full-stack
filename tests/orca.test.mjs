@@ -1693,6 +1693,32 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
   assert.throws(() => doctor(f.options()), error => !error.message.includes('secret') && error.message.includes('connectionString'));
 });
 
+test('Matt、Backend 已安装的登记 helper 与 Orca plan、doctor 采用同一份私有配置', () => {
+  const team = fixture();
+  const homes = installAll(team, ['matt', 'backend']);
+  const privateFile = '.matt/private/db-changes.json';
+  const path = join(team.root, privateFile);
+  const shared = { enabled: true, repositoryUrl: 'https://github.com/team/shared' };
+  put(team.backend, '.github/db-changes.json', shared);
+  const helper = (role, status = 0) => run(homes[role], process.execPath, ['skills/github-db-changes/scripts/check.mjs', 'config', team.backend], status);
+  const check = expected => {
+    assert.deepEqual(buildPlan(team.options()).database.githubRegistry, expected);
+    assert.deepEqual(doctor(team.options()).database.githubRegistry, expected);
+    for (const role of ['matt', 'backend']) assert.deepEqual(JSON.parse(helper(role)), expected);
+  };
+  const personal = { enabled: true, repositoryUrl: 'https://github.com/personal/changes', database: 'local-dev' };
+  put(team.root, privateFile, personal);
+  check({ path, ...personal });
+  put(team.root, privateFile, { enabled: false });
+  check({ path, enabled: false, repositoryUrl: null, database: null });
+  put(team.root, privateFile, '{');
+  assert.throws(() => buildPlan(team.options()), error => error.message.includes(path));
+  assert.throws(() => doctor(team.options()), error => error.message.includes(path));
+  for (const role of ['matt', 'backend']) assert.ok(helper(role, 1).includes(path));
+  unlinkSync(path);
+  check({ path: join(team.backend, '.github/db-changes.json'), ...shared, database: 'development' });
+});
+
 test('本机建表按同库业务实体识别不同表名，审批复用原登记', async () => {
   const f = fixture();
   put(f.root, '.matt/private/database.json', { version: 1, developmentWriteConnectionString: 'postgres://fixture@localhost/dev' });

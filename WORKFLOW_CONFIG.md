@@ -5,7 +5,7 @@
 | 我想查或修改什么 | 从哪里开始 |
 |---|---|
 | 待办、阶段交付、原需求续做、独立 GitHub 工单仓 | [需求进度与可选 GitHub Issues](#需求进度与可选-github-issues) · `.matt/workflow.json` 的 `issueTracker` |
-| 开关团队 GitHub 改库登记、设置登记仓库 | [Orca 团队与数据库](#orca-团队与数据库) · 业务后端仓根目录 `.github/db-changes.json` |
+| 开关 GitHub 改库登记、设置登记仓库 | [Orca 团队与数据库](#orca-团队与数据库) · `.matt/private/db-changes.json` 优先，缺失时用后端仓 `.github/db-changes.json` |
 | 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
 | 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
 | 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
@@ -259,7 +259,9 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
 | 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。未托管的默认值、个人记忆与连接由 Orca 管理。 |
 
-**团队 GitHub 改库登记。** 在绑定的后端仓根目录创建 `.github/db-changes.json`，填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}` 并替换为团队登记仓库地址。每个改库任务一条 `db-change` Issue。共用该库的成员使用同一 `database` 别名（默认 `development`）。旧 `issueUrl` 配置先清点旧登记再迁移。文件缺失或 `enabled: false` 时关闭。配置随业务仓共享，下次读取生效，`doctor --json` 的 `database.githubRegistry` 显示生效路径与开关。
+**GitHub 改库登记。** 个人配置放在共同父目录的 `.matt/private/db-changes.json`，填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}` 并替换为登记仓库地址。每个改库任务一条 `db-change` Issue。共用该库的成员使用同一仓库和 `database` 别名（默认 `development`）。旧 `issueUrl` 配置先清点旧登记再迁移。
+
+只有私有文件不存在时，才读取后端仓根目录的 `.github/db-changes.json`。两处都缺失时关闭。私有文件写 `{"enabled":false}` 可覆盖团队开关。配置错误会报错并停止。每次操作重新读取，`plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示生效路径和设置。迁移时复制原配置到私有路径，核对返回结果后再决定是否保留原文件。
 
 **可选 PostgreSQL。** 首次 Orca `apply` 在父目录创建 `.matt/private/database.json`，`version` 为 `1`，以下三项初始都是空字符串。连接 URL 仅在本机填写。
 

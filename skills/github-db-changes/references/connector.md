@@ -1,6 +1,6 @@
 # 用 GitHub 连接器登记
 
-从 `config` 取 `repositoryUrl` 和 `database`。列出该仓库所有 `db-change` 标签的 Issue，用 `state=all`、`sort=created`、`direction=asc` 从第一页跟随 `Link: rel="next"` 直到末页，再组成快照。`snapshot` 只能核对收到的数据。保留每条 Issue 的正文、编号、URL、状态、作者和标签。用仓库 Issues API 可以同时取得开放任务与建表历史。过滤 PR。把每页的原始 REST 数组组成一个数组交给 helper，与 `gh` 使用相同的判定。
+每次操作前先运行 `config` 核对生效路径。仅在 `enabled: true` 时使用返回的 `repositoryUrl` 和 `database` 访问 GitHub。配置报错时停止并核实。列出该仓库所有 `db-change` 标签的 Issue，用 `state=all`、`sort=created`、`direction=asc` 从第一页跟随 `Link: rel="next"` 直到末页，再组成快照。`snapshot` 只能核对收到的数据。保留每条 Issue 的正文、编号、URL、状态、作者和标签。用仓库 Issues API 可以同时取得开放任务与建表历史。过滤 PR。把每页的原始 REST 数组组成一个数组交给 helper，与 `gh` 使用相同的判定。
 
 ```sh
 node "<skill>/scripts/check.mjs" snapshot "<业务仓路径>" scan public.orders.nickname < pages.json
