@@ -13,11 +13,11 @@ const help = {
   migrate: ['迁移旧任务索引，不需要任务键'], approve: ['登记批准；旧单修订须 --at', 'basis return-to'],
   dispatch: ['批准并认领 → claimId、version、handoffRevision、next；不发送消息', 'tier basis return-to actor'],
   prepare: ['生成同版派单正文或启动计划，不发送、不启动。把 instruction 原文交给每位执行者。review 需 --input；工具覆盖仅派审', 'for revision scope tests checkout base'],
-  begin: ['先接单；建树后加 --tree + --tree-evidence；启动后加 --worker + --evidence 或 --receipt', 'at actor claim-id'],
+  begin: ['委派 worker 才用；建树后加 --tree + --tree-evidence；启动后加 --worker + --evidence 或 --receipt', 'at actor claim-id'],
   complete: ['登记同版交付；双审分别传两位独立 reviewer；--dry-run 只校验', 'at actor revision tests standards spec reviewer evidence'],
   finalize: ['只读汇总交付、验收和未决项'], claim: ['认领已批准任务', 'at actor'],
   sent: ['登记已核实送达', 'at actor claim-id evidence'], receipt: ['登记送达不明，先核对再续接', 'at actor claim-id evidence'],
-  accept: ['接单，不登记启动', 'at actor claim-id'], start: ['登记开工，已接单须附启动证据', 'at actor claim-id'],
+  accept: ['接单，不登记启动', 'at actor claim-id'], start: ['主会话直接开工；隔离时写代码前用 progress --tree 登记工作树', 'at actor claim-id'],
   progress: ['登记阶段进展、实际树或契约', 'at actor evidence'], deliver: ['仅旧未分档任务交付', 'at actor evidence'],
   notify: ['责任端复核本端契约或交付的下游通知，同版不重发'],
   'e2e-prepare': ['Orca Quality 提取同包用例 → mode、run、workerArgs、read；不启动', 'candidate deployment'],
@@ -87,7 +87,7 @@ export function guideTask(task, options) {
   switch (next.action) {
     case 'claim': return suggest('claim', {}, ['actor']);
     case 'confirm-dispatch': return suggest('sent', { ...claim, actor: dispatcher }, ['evidence']);
-    case 'begin': return suggest('begin', claim, ['actor']);
+    case 'start': case 'begin': return suggest(next.action, claim, ['actor']);
     case 'record-tree': return task.status === 'accepted'
       ? suggest('begin', { ...claim, actor: owner }, ['tree', 'tree-evidence']) : suggest('progress', { actor: owner }, ['tree', 'evidence']);
     case 'record-start': return suggest('begin', { ...claim, actor: owner }, ['worker', 'evidence']);

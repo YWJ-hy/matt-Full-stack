@@ -24,6 +24,9 @@ export function prepareTask(root, state, worker, packet, options) {
     if (status !== 'claimed') throw new Error('仅为本次认领准备派单；已派任务先核对原消息');
     return { ...common, runtime, instruction: `接单时校验 claimId 和 --revision；先核对回执，不重复派发。${rule}` };
   }
+  if (target === 'worker' && status !== 'accepted' && !(status === 'working' && worker && options.host === 'orca')) {
+    throw new Error('委派须先 begin 接单；主会话已开工不得再派 worker');
+  }
   const plan = taskSessions(state, { ...options, view: target }, worker);
   if (target === 'review') {
     if (status !== 'working') throw new Error('实现开工后才准备本单派审');
@@ -31,7 +34,6 @@ export function prepareTask(root, state, worker, packet, options) {
       instruction: `用 node 执行 read。${plan.reviewInstruction}核对规范和规格，报告版本、证据、遗留项。${rule}` };
   }
   const { instruction, ...session } = plan.session;
-  if (status !== 'accepted' && !(status === 'working' && session.resumeWorker)) throw new Error('先 begin 接单；已开工须核实原 worker，不重复启动');
   if (state.isolated !== info.isolated || state.isolated !== session.worktree) throw new Error('实际工作树、任务隔离方式与配置不一致');
   if (!session.resumeWorker && info.isolated && info.head !== info.base) throw new Error('新工作树 HEAD 与起点不符');
   return { ...common, read, session, guide: join(root, '.agents/skills/matt-full-stack/references/dispatch.md'),

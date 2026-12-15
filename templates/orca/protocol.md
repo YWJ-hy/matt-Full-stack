@@ -40,7 +40,11 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --
 
 按父层 `references/claims.md` 先查重、核实授权。跨端先 `approve` 登记等待契约或开发依赖的键与依赖，再派上游。就绪项用 `dispatch` → `prepare --for dispatch` → 按 `recipientArgs` 发 `handoff`，私聊加 `--chat new` 或原聊天，群内省略 → 核实后 `sent`。不明用 `receipt`，不重发。架构师到此停止。不能把审批失败、收件人不可用当作代办理由。
 
-只有对应 Frontend / Backend 核实同版 `claimId`、`--revision` 后 `begin`，本端建树、启动、独立派审、`complete`。直收及等待依赖的已批准单由本端 `claim` 后自行接单，不向自己发信。已经有人认领就核实原会话，不重复开工。
+只有对应 Frontend / Backend 核实同版 `claimId`、`--revision` 后开工。直收及等待依赖的已批准单由本端 `claim`，不向自己发信。已经有人认领就核实原会话，不重复开工。
+
+- **默认直接开发**：轻量修复、普通功能和可独立完成的完整单都用 `start`，主会话按 `session.instruction` 亲自实现、自测。隔离时先按父层 `references/worktrees.md` 建树或续用原树，用 `progress --tree` 登记实际回执后再写入。无需 `prepare --for worker`、启动或重复交接。
+- **按需委派**：仅复杂任务确需独立上下文或多个独立任务需并行时，开工前用 `begin` 代替 `start`，再按下文准备 worker。每键只允许一个写入者，主会话不与 worker 同写。`accepted` 先核对现有启动回执，`resumeWorker` 续接原执行者，不另开会话。
+- **两种路径都要独立审查**：本端固定版本后 `prepare --for review`，按独立报告及测试证据 `complete`。返修复用原执行者和原树，复审仍独立。用户确认和跨端问题由本端 Bot 直接沟通。
 
 `progress --contract`、`complete` 后看 `notifications`。运行器对已批准且解阻的另一端、启用 E2E 的普通或完整单就绪组合定向发送一次通知。`blocked` 表示登记已完成但通知受阻，核实实际消息后用 `tasks notify <键>` 复查，不重交付；送达不明不自动重发。已有接单者的契约修改、缺陷或其他依赖直接联系受影响者。E2E 关闭时各端登记 `not-run`；启用时轻量单由本端验证，普通和完整单由 Quality 核实后 `verify`，缺陷直接交责任端。合回、清理另取授权，由本端办理。
 
@@ -78,7 +82,7 @@ Backend 在本机 `impact` 和 GitHub `summary` 中写明目标定义与业务�
 
 ## 隔离与审查
 
-实现 worker 按角色的 `worktree` 配置运行。启用时由 Orca 从本任务的 startSha 创建并绑定，使用 `--setup inherit`。分别核对最终目标、仓库身份、HEAD 与初始化结果；详见父层 `references/worktrees.md`。独立任务各有自己的任务分支。共享 checkout 时同仓的写入任务串行执行。
+主会话和实现 worker 都按角色的 `worktree` 配置运行。启用时由 Orca 从本任务的 startSha 创建并绑定，使用 `--setup inherit`。分别核对最终目标、仓库身份、HEAD 与初始化结果；详见父层 `references/worktrees.md`。独立任务各有自己的任务分支。共享 checkout 时同仓的写入任务串行执行。
 
 前后端 bot 在本端派独立 reviewer。实现交付、只审查、返修或试合并时按父层 `references/review.md` 选择审查输入、解析本端两轴配置并交回同版报告。跨端任务各端分别派审。按 `references/acceptance.md` 分工，E2E 关闭时各端登记 not-run。
 

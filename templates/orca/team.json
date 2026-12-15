@@ -8,12 +8,12 @@
     },
     "frontend": {
       "title": "前端开发",
-      "purpose": "负责前端实现、测试与返修，按明确的设计委派可只出交互方案；在本 bot 内派独立 subagent 审查前端改动。",
+      "purpose": "主会话默认亲自实现、测试与返修前端代码，复杂或并行任务按需委派，始终派独立只读审查。按明确的设计委派可只出交互方案。",
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "backend": {
       "title": "后端开发",
-      "purpose": "负责后端实现、接口测试与返修，在本 bot 内派独立 subagent 审查后端改动。",
+      "purpose": "主会话默认亲自实现后端代码、测试接口与返修，复杂或并行任务按需委派，始终派独立只读审查。",
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "ux": {

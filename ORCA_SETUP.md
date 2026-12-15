@@ -197,6 +197,8 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 架构师只规划与首次派单，不汇总进度或中转问题。明确的本端小改或修复可直收。用户问进度时，各 Bot 直接用 `node .matt/runtime/tasks.mjs finalize <需求ID> --brief` 查询，不定时轮询。
 
+前后端收到实现单后，默认由当前 Bot 主会话 `start` 并自测。`worktree: true` 仍需先核实和登记本端独立树。只有复杂任务需要独立上下文或多单并行时，才在开工前选择 `begin` → `prepare --for worker` → 登记启动回执。每键一个写入者，返修沿用原会话和原树。无论哪种方式，均由本端派独立只读 Reviewer，不能自审。
+
 跨端先登记获批的等待项。契约发布或交付后，运行器对解阻的另一端、已开启 E2E 且就绪的普通或完整单组合定向通知，回执见 `notifications`。轻量单由本端验收。问题由发现方直接问用户或用 `node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request orders/status-v1 --subject "字段含义" --body-file "<问题文件>" --json` 联系责任端。详见[点对点协作](templates/orca/protocol.md#点对点协作)。
 
 Architect 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 按 `recipientArgs` 发送 `handoff` → 核实后 `sent`。私聊首次另加 `--chat new`，续派用原聊天，群内不加。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由架构师开工。
@@ -319,6 +321,7 @@ Orca 运行器返回 `workerArgs` 参数数组，旧字段 `workerModelArgs` 仅
 
 更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`，按第 3 节核对团队和 E2E 状态。已登记团队的配置文件升级可从普通终端进行，提出新 bot 卡片仍须架构师会话。
 
+- **2.1 默认直接开发。** 无需改配置。更新运行器及 Bot 角色卡后重新打开会话。`accepted` 先核实原启动状态，已有 `resumeWorker` 时续接原 Worker，不切回主会话重复实现。独立会话的模型设置不会改变主会话模型。
 - **2.0 移除 Matt Bot。** 升级前先核实在途派单、未决确认和旧回执，完成或暂停相关工作，备份本机配置。`plan` 预览，`apply` 移除 `bots.matt`、`botSettings.matt` 和旧安装绑定、创建回执；不复制旧模型、权限或个人记忆。缺少 `architect` 时补默认名称。旧 `sessions.json` 的 `roles.matt` 忽略，可手动移除。保留原有专业 Bot、任务账本及历史证据。
 - 在 Orca 停用旧 Matt、移出项目群、撤下其旧数据库工具并关闭旧会话，Replies 改为架构师。安装器不删除宿主 Bot 或聊天。重新打开团队会话，检查架构师 `/hooks`。旧话题继续按原需求绑定，旧用户答复不会改签；无法核实的未决项保持阻塞，不冒用旧身份或重复开工。
 - `.matt/private/orca-install.json` 保存 bot ID、实际 home、受管文件摘要和卡片状态；每个 bot home 的 `.matt-orca.json` 标识其项目与角色。

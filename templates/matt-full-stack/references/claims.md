@@ -4,7 +4,7 @@
 
 - **查重**：`list --brief`，按需求、项目、工单、症状和场景核对同义任务，疑似重复联系执行者。筛选示例 `list --requirement <ID> --role frontend --active --brief`，不含已交付待验收项，不替代全量查重。多入口用 `follow <键> --return-to <新会话> --brief`，不重派。
 - **进度**：`context <键> --brief`，答复前核对实际版本。单键增量用 `history <需求ID> --task <键> --since-version <已读版本>`，缺证据查完整历史。
-- **需要下一步参数**：`intake`、`context`、`dispatch`、`begin` 加 `--guide`。逐项使用 `next.args`，补齐 `--<requires所列字段> <实际值>`，不拼 shell。仅提示，不授权、不代执行。阻塞、版本竞争、送达不明、返修和取消按[恢复指南](recovery.md)，禁止自动重发。
+- **需要下一步参数**：`intake`、`context`、`dispatch`、`start`、`begin` 加 `--guide`。逐项使用 `next.args`，补齐 `--<requires所列字段> <实际值>`，不拼 shell。仅提示，不授权、不代执行。阻塞、版本竞争、送达不明、返修和取消按[恢复指南](recovery.md)，禁止自动重发。
 
 ## 同版交接
 
@@ -23,6 +23,6 @@ Orca 加 `--host orca`。架构师只用 `--for dispatch` 向 `recipientArgs` �
 ## 日常派单
 
 1. **派发**：新完整单先按[场景与契约](coverage.md)执行 `check <需求ID> --lean`。仅获准且可开工时 `dispatch <键> --tier <档位> --basis <批准依据> --return-to <原会话> --actor <派发会话> --brief`。分开批准和开工用 `approve`、`claim`。普通单按卡片、`Coverage: v1` 同包双端自动登记对端组合依赖，不代派；额外组合依赖用 `--integration`，开工依赖用 `--needs`。跨端 Backend 先派。确认送达才 `sent <键> --actor <派发会话> --claim-id <标识> --at <版本> --evidence <消息回执> --brief`。
-2. **接单**：`begin <键> --actor <接单会话> --claim-id <标识> --at <版本> --brief`。建树后以最新版本追加 `--tree <树ID> --tree-evidence <建树回执>`，启动后追加 `--worker <实际ID> --evidence <启动回执>`。可合并登记；启动失败也须登记已建树。共享 checkout 串行，亲自执行见[分步操作](recovery.md#分步操作与恢复)。按 `readiness.dependencies` 核实阶段条件；发布或核对契约用 `progress <键> --contract <readiness.contract.digest> --actor <执行者> --at <版本> --evidence <证据> --brief`。
+2. **接单**：Orca 默认由本端主会话 `start <键> --actor <接单会话> --claim-id <标识> --at <版本> --brief --guide`。启用隔离时先核实工作树，按 `progress --tree <树ID> --evidence <建树回执>` 登记再写入；共享 checkout 串行。只有委派实现时才改用 `begin`，建树后以最新版本追加 `--tree <树ID> --tree-evidence <建树回执>`，启动后追加 `--worker <实际ID> --evidence <启动回执>`。可合并登记；启动失败也须登记已建树。按 `readiness.dependencies` 核实阶段条件；发布或核对契约用 `progress <键> --contract <readiness.contract.digest> --actor <执行者> --at <版本> --evidence <证据> --brief`。
 3. **交付**：核实同版测试与独立审查后 `complete <键> --actor <接单会话> --at <版本> --revision <SHA或补丁摘要> --tests <结果引用> --standards <规范结论> --spec <需求结论> --reviewer <ID>:standards,spec --evidence <场景与交付引用> --brief`。双审改传 `--reviewer <ID1>:standards --reviewer <ID2>:spec`，ID 互异且独立于实现者。沿用本次派审的 `--host orca` 及覆盖参数。未验证项加 `--unchecked <说明>`。仅预检加 `--dry-run`，不写记录，字段齐全不代表通过。
 4. **收尾**：只读用 `finalize <需求ID> --brief`，存档直接用[阶段预览](issues.md)。核对未登记项、实际组合与证据，`stale` 须复验。按[验收与收尾](recovery.md#验收与收尾)登记 `verify`、`merged` 和清理回执，再报告用户。私有回执不写入共享规格。

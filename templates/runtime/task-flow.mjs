@@ -1,4 +1,4 @@
-import { codegraphInstruction, sessionPlan } from './sessions.mjs';
+import { directSession, sessionPlan } from './sessions.mjs';
 import { pendingInput } from './task-coverage.mjs';
 
 function evidence(value, field) {
@@ -18,19 +18,22 @@ function reviewPlan(task, { host, agent, model, effort, models, dual }) {
   return { reviewers, reviewInstruction: instruction };
 }
 
-export function implementationSession(role, options) {
+export function implementationSession(role, options, task, worker) {
+  const orca = options.host === 'orca' && ['frontend', 'backend'].includes(role);
+  if (orca && worker) return { ...directSession(role, task.isolated), mode: 'worker', resumeWorker: worker, workerArgs: [], workerModelArgs: [] };
+  if (orca && options.view !== 'worker' && task?.status !== 'accepted') return directSession(role, task?.isolated);
   const args = [role];
   if (options.host !== undefined) args.push('--host', options.host);
   if (options.models !== undefined) args.push('--models', options.models);
-  return sessionPlan(args);
+  const session = sessionPlan(args);
+  if (orca) session.mode = 'worker';
+  return session;
 }
 
 export function taskSessions(task, options, worker) {
   if (options.view === 'review') return reviewPlan(task, options);
   const role = task.key.split('/')[0];
-  const session = options.host === 'orca' && worker
-    ? { role, botRole: role, repository: role, access: 'implementation', worktree: task.isolated, freshContext: false, resumeWorker: worker, workerArgs: [], workerModelArgs: [], instruction: codegraphInstruction(role) }
-    : implementationSession(role, options);
+  const session = implementationSession(role, options, task, worker);
   return options.view === 'worker' ? { session } : { session, ...reviewPlan(task, options) };
 }
 
@@ -52,7 +55,7 @@ export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e }
   if (task.status === 'claimed') return next('confirm-dispatch', '先核对消息，登记 sent 或 receipt；直收亲自执行用 start');
   if (task.status === 'sent') return next('begin', '接单方核对 claimId，使用 worker 时先 begin，亲自执行用 start');
   if (task.status === 'accepted' || task.status === 'working') {
-    if (task.isolated && !task.tree) return next('record-tree', '核对实际工作树后，接单时用 begin，已开工用 progress 登记');
+    if (task.isolated && !task.tree) return next('record-tree', task.status === 'accepted' ? '核对工作树后用 begin 登记建树回执' : '写代码前核对本端工作树与初始化回执，用 progress --tree 登记');
     if (task.status === 'accepted') return next('record-start', '取得 worker 实际启动回执后用 begin 登记');
     if (state?.contract && !state.contract.current) {
       return next(task.key.startsWith('backend/') ? 'publish-contract' : 'confirm-contract',
@@ -101,14 +104,15 @@ export function advance(command, options, task, step) {
     for (const name of ['revision', 'tests', 'standards', 'spec']) evidence(options[name], `--${name}`);
     const { reviewer = [], models, model, agent, effort, host, ...delivery } = options;
     const minimum = reviewPlan(task, options).reviewers.length;
-    const authors = new Set(task.history.filter(event => event.command === 'start').flatMap(event => [event.actor, event.worker]));
-    authors.add(task.owner);
+    const identity = id => id?.replace(/^orca_session_id:/, '');
+    const authors = new Set(task.history.filter(event => event.command === 'start').flatMap(event => [identity(event.actor), identity(event.worker)]));
+    authors.add(identity(task.owner));
     const reports = reviewer.map(value => {
       const match = /^(.+):(standards(?:,spec)?|spec(?:,standards)?)$/u.exec(value);
       if (!match) throw new Error('独立 reviewer 格式为 --reviewer ID:standards,spec 或分别标注 ID:standards、ID:spec');
       return { id: match[1], axes: match[2].split(',') };
     });
-    const ids = reports.map(report => report.id);
+    const ids = reports.map(report => identity(report.id));
     const covered = new Set(reports.flatMap(report => report.axes));
     if (reports.length < minimum || new Set(ids).size !== ids.length || covered.size !== 2 ||
         (minimum === 2 && reports.some(report => report.axes.length !== 1)) ||

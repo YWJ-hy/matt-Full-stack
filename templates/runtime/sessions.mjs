@@ -126,6 +126,19 @@ function worktreeBase(role, options) {
   return { checkout, branch, sha, dirty, startSha, targetBranch, targetSha };
 }
 
+function sessionSettings() {
+  const config = object(load('.matt/sessions.json'), 'sessions', ['version', 'roles']);
+  if (config.version !== 1) throw new Error('需要 sessions.json version 1');
+  if (config.roles) delete config.roles.matt;
+  object(config.roles, 'roles', orcaRoles);
+  for (const [role, settings] of Object.entries(config.roles)) roleSettings(settings, role, repoRoles.includes(role));
+  return config;
+}
+
+export function directSession(role, worktree = sessionSettings().roles[role]?.worktree ?? false) {
+  return { mode: 'direct', role, botRole: role, repository: role, access: 'implementation', worktree, freshContext: false, instruction: codegraphInstruction(role) };
+}
+
 export function sessionPlan(args, botBindings, caller) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     models: { type: 'string' }, model: { type: 'string' }, agent: { type: 'string' }, effort: { type: 'string' },
@@ -153,11 +166,7 @@ export function sessionPlan(args, botBindings, caller) {
   } else if (values.repo !== undefined) throw new Error('--repo 仅用于 --host orca 的 standards 或 spec 审查');
   if (values['worktree-base'] && !repoRoles.includes(selected)) throw new Error('--worktree-base 仅用于 frontend 或 backend 实现角色');
   if (!values['worktree-base'] && ['target-branch', 'start-sha', 'requires-sha'].some(key => values[key] !== undefined)) throw new Error('起点、依赖和目标选项需要 --worktree-base');
-  const config = object(load('.matt/sessions.json'), 'sessions', ['version', 'roles']);
-  if (config.version !== 1) throw new Error('需要 sessions.json version 1');
-  if (config.roles) delete config.roles.matt;
-  object(config.roles, 'roles', orcaRoles);
-  for (const [role, settings] of Object.entries(config.roles)) roleSettings(settings, role, repoRoles.includes(role));
+  const config = sessionSettings();
   const bindings = values.host === 'orca' ? botBindings ?? json(workspace, '.matt/private/orca-install.json', {}).bots : undefined;
   let aliases;
   if (values.models !== undefined) aliases = object(load(values.models), '模型映射');
@@ -184,7 +193,8 @@ export function sessionPlan(args, botBindings, caller) {
         result.access = access[role];
       }
       const layers = [['role', settings], ['role', e2e ? execution : override], ['dispatch', values]];
-      Object.assign(result, workerLaunch(role, bindings?.[result.botRole], layers, loadAliases));
+      if (values['worktree-base'] && !launchKeys.some(key => values[key] !== undefined)) Object.assign(result, directSession(role, worktree));
+      else Object.assign(result, workerLaunch(role, bindings?.[result.botRole], layers, loadAliases));
       if (role === 'architect') {
         result.worktree = false;
         result.workerArgs = [];

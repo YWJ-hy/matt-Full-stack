@@ -261,11 +261,25 @@ function latestReceipts(history, host) {
     lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null };
 }
 
-function receivingStep(task, role, e2eEnabled) {
+function checkExecutor(task, command, options) {
+  if (command === 'start' && task.status === 'accepted') throw new Error('已选择委派，请用 begin 登记实际 worker 和启动回执');
+  const previous = task.history.findLast(event => ['start', 'transfer'].includes(event.command));
+  if (previous?.command !== 'start') return;
+  const { worker } = latestReceipts(task.history, 'orca');
+  if (worker) {
+    if (command === 'start' || options.worker !== undefined && options.worker !== worker) throw new Error('返修请用 begin 续接原 worker');
+  } else if (command !== 'start') {
+    throw new Error('返修请由原主会话直接 start，无法续接时先核实停写并 transfer');
+  }
+}
+
+function receivingStep(task, role, e2eEnabled, worker) {
   if (!task.key.startsWith(`${role}/`)) return;
   if (task.next.action === 'claim') task.next.hint = '核实本端批准与依赖后认领，直收无需向自己派单';
-  if (task.next.action === 'confirm-dispatch') {
-    task.next = { action: 'begin', hint: '仅限本端直收或已收到同版交接，核对 claimId 后接单，不替派发者登记送达' };
+  if (['confirm-dispatch', 'begin'].includes(task.next.action)) {
+    task.next = worker
+      ? { action: 'begin', hint: '核对 claimId 后接单，续接原 worker 和原树，不另行开工' }
+      : { action: 'start', hint: '仅限本端直收或收到同版交接，核对 claimId 后主会话直接开发；复杂或并行任务确需委派才改用 begin' };
   }
   if (task.next.action === 'verify') {
     if (e2eEnabled && task.tier !== 'fast') task.next = { action: 'wait-owner', hint: '由 quality Bot 登记验收状态' };
@@ -277,10 +291,17 @@ function context(db, ref, options) {
   const { state, history, e2e } = taskState(db, ref, options);
   const role = state.key.split('/')[0];
   const caller = orcaCaller(root, { preview: !options.view || options.view === 'verify' });
+  if (caller) options.host = 'orca';
   if (options.view && options.view !== 'verify' && caller) checkTaskRole(caller, 'begin', role, state.owner);
   const receipts = latestReceipts(history, options.host);
   const otherRole = caller && (caller.role !== role || state.owner && ![caller.actor, process.env.ORCA_AGENT_SESSION_ID].includes(state.owner));
-  if (caller && !otherRole) receivingStep(state, role, e2e.enabled);
+  if (options.host === 'orca' && !otherRole && (caller || state.status === 'sent' || options.view === 'worker')) {
+    receivingStep(state, role, e2e.enabled, receipts.worker);
+    if (options.view === 'worker' && !receipts.worker) {
+      if (state.status === 'working') throw new Error('主会话已开工，不可重复派 worker');
+      if (state.next.action === 'start') state.next = { action: 'begin', hint: '仅在确需委派时接单，再准备 worker' };
+    }
+  }
   if (otherRole && state.next.action === 'verify') {
     const verifier = e2e.enabled && state.tier !== 'fast' ? 'quality' : role;
     if (caller.role === 'quality' && verifier === 'quality') state.next.actor = caller.actor;
@@ -295,11 +316,12 @@ function context(db, ref, options) {
 }
 
 function intake(ref, options, lean) {
+  const caller = orcaCaller(root, { preview: true });
+  if (caller) options.host ??= 'orca';
   const { session, host, 'if-revision': previous } = options;
   const role = required(options.role ?? ref?.split('/')[0], '--role 角色');
   if (host !== undefined && host !== 'orca') throw new Error('--host 仅支持 orca');
   if (ref !== undefined && !ref.startsWith(`${role}/`)) throw new Error('接单角色必须与任务责任端一致');
-  const caller = orcaCaller(root, { preview: true });
   requireRole(caller, role);
   if (!ref && options.revision !== undefined) throw new Error('交接修订需要已有任务键');
   if (options['if-pending'] !== undefined && (!session || !options.pending)) throw new Error('--if-pending 需要 --pending 和 --session');
@@ -316,12 +338,12 @@ function intake(ref, options, lean) {
   let task;
   if (ref !== undefined) {
     const { state, history } = taskState(db, ref, options, workflow, layout);
-    if (caller || host === 'orca') receivingStep(state, role, workflow.e2e.enabled);
+    const receipts = latestReceipts(history, host);
+    if (host === 'orca') receivingStep(state, role, workflow.e2e.enabled, receipts.worker);
     if (options.revision !== undefined) state.handoffRevision = handoff(state, options.revision).handoffRevision;
     const { roleConstraints: pinned, documents, ...live } = state;
     const claimed = history.some(event => event.command === 'claim');
     environment.roleConstraints = claimed ? pinned ?? null : roleConstraints(root, role, layout);
-    const receipts = latestReceipts(history, host);
     Object.assign(environment, taskSessions(state, options, receipts.worker));
     task = { ...live, documents: documents && { folder: documents.folder, files: documents.files }, ...receipts };
   } else {
@@ -705,7 +727,7 @@ function main() {
   const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run', 'real', 'cases', 'report', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
-  if (['intake', 'context', 'dispatch', 'begin'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
+  if (['intake', 'context', 'dispatch', 'begin', 'start'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
   if (args.includes('--help')) return commandHelp(command, flags);
   const { positionals, values: { brief, lean, guide, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
@@ -777,6 +799,7 @@ function execute(command, positionals, values, lean) {
     const [role, requirement] = state.key.split('/');
     const room = requireRoom(root, requirement, state.returns[0]);
     const caller = orcaCaller(root, { room });
+    if (caller) values.host = 'orca';
     if (values.for === 'dispatch') {
       requireRole(caller, 'architect');
       checkTaskRole(caller, 'dispatch', role, state.dispatcher);
@@ -796,7 +819,9 @@ function execute(command, positionals, values, lean) {
   if (command === 'complete' && values['dry-run']) {
     const db = loadLedger();
     const key = taskKey(db.tasks, positionals[0]);
-    checkTaskRole(orcaCaller(root), command, key.split('/')[0], values.actor);
+    const caller = orcaCaller(root);
+    checkTaskRole(caller, command, key.split('/')[0], values.actor);
+    if (caller) values.host ??= 'orca';
     const tasks = db.tasks.map(task => task.key === key ? detailedTask(db, task) : task);
     const current = findTask(tasks, key);
     const { 'dry-run': dryRun, ...options } = values;
@@ -850,6 +875,7 @@ function execute(command, positionals, values, lean) {
       const [role, requirement] = key.split('/');
       const room = requireRoom(root, requirement, values['return-to'] ?? findTask(ledger.tasks, key)?.returns[0]);
       caller = orcaCaller(root, { room });
+      if (caller && command === 'complete') values.host ??= 'orca';
       if (!['follow', 'use', 'release'].includes(command)) {
         const e2e = command === 'verify' && findTask(ledger.tasks, key)?.tier !== 'fast' && parseWorkflow(read(root, workflowPath)).e2e.enabled;
         checkTaskRole(caller, command, role, values.actor, e2e);
@@ -869,6 +895,7 @@ function execute(command, positionals, values, lean) {
     let handoffRevision;
     const changed = updateTask(db, key, tasks => {
       const current = tasks.find(task => task.key === key);
+      if (caller && current && ['begin', 'accept', 'start'].includes(command)) checkExecutor(current, command, values);
       const options = command === 'begin' && values.receipt !== undefined && current
         ? startReceipt(root, current, latestReceipts(current.history, 'orca').worker, values) : values;
       const result = advance(command, options, current,
@@ -879,13 +906,18 @@ function execute(command, positionals, values, lean) {
       }
       return result;
     });
-    if (['dispatch', 'begin', 'complete'].includes(command)) {
-      const { history, designDecisions, ...current } = inspect(db.tasks, changed);
-      return { ...current, handoffRevision, next: nextStep(current, { integrationIssue: integrationIssue(root, changed) }) };
+    const result = inspect(db.tasks, changed);
+    if (['dispatch', 'begin', 'start', 'complete'].includes(command)) {
+      result.next = nextStep(result, { integrationIssue: integrationIssue(root, changed) });
+      if (caller && command === 'dispatch') receivingStep(result, caller.role, undefined, latestReceipts(changed.history, 'orca').worker);
+      if (command !== 'start') {
+        delete result.history;
+        delete result.designDecisions;
+        result.handoffRevision = handoffRevision;
+      }
     }
-    return inspect(db.tasks, changed);
+    return result;
   });
-  if (caller && command === 'dispatch') receivingStep(result, caller.role);
   if (caller && (['complete', 'deliver'].includes(command) || command === 'progress' && values.contract)) {
     try { result.notifications = downstream(caller, result.key); }
     catch (error) { result.notifications = [{ status: 'blocked', detail: error.message }]; }

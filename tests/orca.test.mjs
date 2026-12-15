@@ -355,7 +355,8 @@ test('context 从独立目录读取本单固定约束、分包路径和下一步
   const handoff = context();
   assert.equal(handoff.key, claim.key);
   assert.equal(handoff.version, 3);
-  assert.equal(handoff.next.action, 'begin');
+  assert.equal(handoff.next.action, 'start');
+  assert.equal(handoff.session.mode, 'direct');
   assert.equal(handoff.lastReceipt.evidence, 'message 45');
   assert.equal(handoff.claimId, claim.claimId);
   assert.deepEqual(handoff.returns, ['original']);
@@ -1044,7 +1045,9 @@ test('Orca 合并接单和交付使用同一派审参数，返修续接原 worke
   save();
   const first = call(...dispatch);
   const fresh = call('intake', key, ...host, '--session', 'chat');
-  assert.equal(fresh.environment.session.model, 'first');
+  assert.equal(fresh.environment.session.mode, 'direct');
+  assert.equal(fresh.environment.session.model, undefined);
+  assert.equal(call('context', key, ...host, '--view', 'worker').session.model, 'first');
   assert.equal(fresh.environment.reviewers.length, 2);
   const begin = ['begin', key, ...owner, '--claim-id', first.claimId];
   call(...begin, '--at', '2');
@@ -1054,7 +1057,8 @@ test('Orca 合并接单和交付使用同一派审参数，返修续接原 worke
   const active = call('intake', key, ...host, '--session', 'chat', '--if-revision', fresh.environmentRevision);
   assert.equal(active.environment.session.resumeWorker, 'worker-A');
   assert.deepEqual(active.environment.session.workerArgs, []);
-  assert.equal(call('intake', '--role', 'frontend', ...host).environment.session.model, 'second');
+  assert.equal(call('intake', '--role', 'frontend', ...host).environment.session.mode, 'direct');
+  assert.equal(JSON.parse(run(root, process.execPath, ['.matt/runtime/sessions.mjs', 'frontend', ...host])).model, 'second');
   call('hold', key, '--at', '4', '--reason', 'rework', '--evidence', 'fix');
   const retry = call(...dispatch, '--at', '5');
   const resume = call('context', key, ...host);
@@ -1102,7 +1106,10 @@ test('工作流按子命令查帮助不触发写入，精简交接、启动核�
   assert.deepEqual(intake.task.next.requires, ['actor']);
   assert.equal(JSON.parse(denied('intake', key, '--revision', 'old', '--guide')).code, 'TASK_BLOCKED');
   assert.match(denied(...prepare, 'worker', '--agent', 'claude'), /仅覆盖派审/);
-  const accepted = call(...intake.task.next.args, '--actor', 'owner', '--guide');
+  assert.equal(intake.task.next.args[0], 'start');
+  const delegate = call('context', key, '--host', 'orca', '--view', 'worker', '--guide');
+  assert.equal(delegate.next.args[0], 'begin');
+  const accepted = call(...delegate.next.args, '--actor', 'owner', '--guide');
   assert.equal(accepted.next.action, 'record-start');
   const job = call(...prepare, 'worker');
   assert.deepEqual(job.session.workerArgs, ['--agent', 'codex', '--model', 'test', '--effort', 'high']);
@@ -1171,6 +1178,89 @@ function privateChat(team, role, session = `chat-${role}`) {
   return { actor: `orca_session_id:${session}`, call: (...args) => JSON.parse(invoke('tasks', args, 0)),
     denied: (...args) => invoke('tasks', args, 1), deniedSession: (...args) => invoke('sessions', args, 1) };
 }
+
+test('Orca 普通单主会话直接开工、绑定工作树、原会话返修并独立派审，不解析未用的实现模型', () => {
+  const team = fixture();
+  installAll(team);
+  const { root, frontend } = team;
+  snapshot(frontend);
+  const base = run(frontend, 'git', ['rev-parse', 'HEAD']).trim();
+  const lead = privateChat(team, 'architect'), owner = privateChat(team, 'frontend');
+  const key = 'frontend/filters';
+  put(root, 'spec/filters/task.md', 'UX: none 沿用现状\n## 分端职责\n| 键 | 场景 |\n|---|---|\n| frontend/filters | S1 筛选 |\n');
+  put(root, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true, model: '@unused' } } });
+  const dispatch = ['dispatch', key, '--tier', 'standard', '--basis', 'v1', '--actor', lead.actor, '--return-to', lead.actor];
+  const claim = lead.call(...dispatch);
+  lead.call('sent', key, '--at', '2', '--claim-id', claim.claimId, '--actor', lead.actor, '--evidence', 'message');
+  const intake = owner.call('intake', key, '--revision', claim.handoffRevision, '--lean', '--guide');
+  const { session, reviewers } = intake.environment;
+  assert.equal(session.mode, 'direct');
+  assert.equal(session.freshContext, false);
+  assert.equal(session.worktree, true);
+  assert.equal(session.workerArgs, undefined);
+  assert.equal(reviewers[0].access, 'read-only');
+  assert.equal(intake.task.next.args[0], 'start');
+  const treePlan = JSON.parse(run(root, process.execPath, ['.matt/runtime/sessions.mjs', 'frontend', '--host', 'orca', '--worktree-base']));
+  assert.equal(treePlan.worktreeBase.startSha, base);
+  assert.equal(treePlan.workerArgs, undefined);
+  const actor = ['--actor', owner.actor];
+  const started = owner.call(...intake.task.next.args, ...actor, '--guide');
+  assert.equal(started.status, 'working');
+  assert.equal(started.next.args[0], 'progress');
+  assert.deepEqual(started.next.requires, ['tree', 'evidence']);
+  const prepare = ['prepare', key, '--revision', claim.handoffRevision, '--checkout', frontend, '--base', base, '--scope', 'S1', '--tests', 'unit', '--for'];
+  assert.match(owner.denied(...prepare, 'worker'), /主会话已开工/);
+  assert.match(owner.denied('context', key, '--view', 'worker'), /主会话已开工/);
+  const complete = ['complete', key, ...actor, '--revision', 'patch', '--tests', 'unit', '--standards', 'A', '--spec', 'B', '--evidence', 'ok'];
+  assert.match(owner.denied(...complete, '--at', '4', '--reviewer', 'other:standards,spec'), /隔离工作树/);
+  owner.call(...started.next.args, '--tree', 'tree-A', '--evidence', 'checked');
+  owner.call('hold', key, '--at', '5', '--reason', 'rework', '--evidence', 'fix');
+  const retry = lead.call(...dispatch, '--at', '6');
+  const resume = owner.call('intake', key, '--revision', retry.handoffRevision, '--guide');
+  assert.equal(resume.task.next.args[0], 'start');
+  assert.equal(resume.task.tree, 'tree-A');
+  assert.match(owner.denied('begin', key, '--claim-id', retry.claimId, ...actor, '--at', '8'), /原主会话/);
+  const other = privateChat(team, 'frontend', 'other');
+  assert.match(other.denied(...resume.task.next.args, '--actor', other.actor), /原执行会话/);
+  assert.equal(owner.call(...resume.task.next.args, ...actor).next.action, 'complete');
+  for (const id of [owner.actor, 'chat-frontend']) {
+    assert.match(owner.denied(...complete, '--at', '9', '--reviewer', `${id}:standards,spec`), /独立/);
+  }
+  assert.equal(owner.call(...complete, '--at', '9', '--reviewer', 'other:standards,spec').status, 'delivered');
+  const history = owner.call('history', 'filters');
+  assert.ok(history.every(event => !event.worker && event.command !== 'accept'));
+  assert.equal(history.filter(event => event.command === 'start').length, 2);
+});
+
+test('Orca 明确委派后只续接原 Worker，停写交接后才可切回主会话', () => {
+  const team = fixture();
+  installAll(team);
+  const owner = privateChat(team, 'backend');
+  const key = 'backend/order';
+  const actor = ['--actor', owner.actor];
+  const dispatch = ['dispatch', key, ...actor, '--tier', 'fast', '--basis', 'repair', '--return-to', owner.actor, '--guide'];
+  const first = owner.call(...dispatch);
+  const begin = ['begin', key, ...actor, '--claim-id', first.claimId];
+  owner.call(...begin, '--at', '2');
+  assert.equal(owner.call('intake', key).environment.session.mode, 'worker');
+  assert.match(owner.denied('start', key, ...actor, '--at', '3', '--claim-id', first.claimId, '--evidence', 'run'), /实际 worker/);
+  owner.call(...begin, '--at', '3', '--worker', 'worker-A', '--evidence', 'started');
+  owner.call('hold', key, '--at', '4', '--reason', 'rework', '--evidence', 'fix');
+  const retry = owner.call(...dispatch, '--at', '5');
+  assert.equal(retry.next.args[0], 'begin');
+  const resume = owner.call('intake', key, '--guide');
+  assert.equal(resume.environment.session.resumeWorker, 'worker-A');
+  assert.equal(resume.task.next.args[0], 'begin');
+  assert.match(owner.denied('start', key, ...actor, '--at', '7', '--claim-id', retry.claimId), /原 worker/);
+  const accepted = owner.call(...retry.next.args, ...actor, '--guide');
+  assert.match(owner.denied(...accepted.next.args, '--worker', 'worker-B', '--evidence', 'wrong'), /原 worker/);
+  owner.call(...accepted.next.args, '--worker', 'worker-A', '--evidence', 'resumed');
+  owner.call('hold', key, '--at', '9', '--evidence', 'stopped');
+  owner.call('transfer', key, '--at', '10', ...actor, '--evidence', 'worker stopped');
+  const transferred = owner.call(...dispatch, '--at', '11');
+  assert.equal(transferred.next.args[0], 'start');
+  assert.equal(owner.call(...transferred.next.args, ...actor).status, 'working');
+});
 
 test('升级注销旧主控，不迁移其权限、聊天或模型到架构师', () => {
   const team = fixture();
@@ -1335,7 +1425,7 @@ test('Orca 合并接单绑定当前 bot，命中环境修订也重新验证身�
   const claim = architect.call('dispatch', task, '--tier', 'fast', '--actor', architect.actor, '--return-to', 'origin', '--basis', 'approved');
   assert.equal(quick({ task, revision: claim.handoffRevision }).task.claimId, claim.claimId);
   const lean = quick({ task, revision: claim.handoffRevision, lean: true, guide: true });
-  assert.equal(lean.task.next.args[0], 'begin');
+  assert.equal(lean.task.next.args[0], 'start');
   assert.equal(quick({ task, lean: true, ifRevision: lean.environmentRevision }).reused, true);
   assert.equal(quick({ task, ifRevision: lean.environmentRevision }).reused, false);
   assert.throws(() => quick({ task, revision: 'wrong' }), /交接修订/);
@@ -1582,8 +1672,8 @@ test('Orca 私聊 Architect 只派给责任 Bot，不能代接、跨端开工或
   for (const command of ['progress', 'deliver', 'complete']) assert.match(lead.denied(command, key, '--actor', owner.actor), /仅 frontend/);
   const backend = privateChat(team, 'backend');
   const direct = backend.call('dispatch', 'backend/direct', '--actor', backend.actor, '--return-to', backend.actor, '--basis', 'repair', '--tier', 'fast', '--guide');
-  assert.equal(direct.next.args[0], 'begin');
-  assert.equal(backend.call('context', direct.key, '--guide').next.args[0], 'begin');
+  assert.equal(direct.next.args[0], 'start');
+  assert.equal(backend.call('context', direct.key, '--guide').next.args[0], 'start');
   assert.match(backend.denied('sent', direct.key, '--actor', backend.actor, '--at', '2', '--claim-id', direct.claimId, '--evidence', 'self'), /仅 architect/);
   assert.match(backend.denied('prepare', direct.key, '--for', 'dispatch', '--revision', direct.handoffRevision), /仅 architect/);
   assert.equal(backend.call('start', direct.key, '--actor', backend.actor, '--claim-id', direct.claimId, '--at', '2').status, 'working');
@@ -2236,6 +2326,7 @@ test('plan 只读；apply 注册项目，bot 从各自 home 登记；重复执�
   }
   for (const role of ['frontend', 'backend']) {
     const instructions = get(homes[role], 'skills/matt-orca/role.md');
+    assert.match(instructions, /默认由主会话.*tasks\.mjs start.*委派.*begin/);
     assert.match(instructions, /优先使用 CodeGraph.*references\/dispatch\.md.*worker/);
     assert.match(instructions, /续接 worker.*instruction.*任务正文/);
   }

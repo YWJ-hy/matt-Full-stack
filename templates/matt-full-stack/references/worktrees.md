@@ -6,9 +6,9 @@
 
 1. 从消费父目录运行 `node .matt/runtime/sessions.mjs <frontend|backend> --worktree-base`（Orca 追加 `--host orca`）。记录本端原 checkout、branch、sha、dirty 及最终目标 targetBranch、targetSha。默认目标是本端当前分支，指定其他已约定的本地目标用 `--target-branch <分支>`。本端处于 detached HEAD、尚无提交或目录无法核实时，须先确认基线。
 2. 实际开工点为 startSha。独立任务默认从目标提交开始。依赖前序代码时追加 `--requires-sha <前序交付的本仓完整提交>`，多项可重复。需要组合起点时追加 `--start-sha <已核实提交>`，解析器核对它包含每项指定依赖。核对起点到目标的差异，排除无关的未合入工作。依赖只有补丁、未提交的本地改动或属于另一仓时，分别等待同仓提交或登记为跨仓交付条件。
-3. Orca 接单方按[派单记录](claims.md)先 accept，再选择本仓，从 startSha 创建独立任务分支，使用 `--setup inherit`，由 Orca 执行仓库 `orca.yaml` 的策略。成功回执对应的一次初始化供所有阶段复用。创建结果不明时先用任务分支、工作树 ID 及原运行回执查找；钩子仍在运行则等待，失败则记录具体步骤。其他宿主优先复用成功的创建钩子，剩余初始化按仓库约定完成。
+3. Orca 接单方按[派单记录](claims.md)先 `start`（委派实现才用 `begin`）。已有树只核对并续用；新树选择本仓，从 startSha 创建独立任务分支，使用 `--setup inherit`，由 Orca 执行仓库 `orca.yaml` 的策略。成功回执对应的一次初始化供所有阶段复用。创建结果不明时先用任务分支、工作树 ID 及原运行回执查找；钩子仍在运行则等待，失败则记录具体步骤。其他宿主优先复用成功的创建钩子，剩余初始化按仓库约定完成。
 4. 运行 `node .matt/runtime/review.mjs worktree <frontend|backend> --checkout <新树根> --base <startSha> --target <最终目标分支> --branch <任务分支>` 核对同仓、隔离、分支和 HEAD。对照实际建树及初始化回执；不能绑定则记为待派。保留他人工作区和未提交改动。
-5. 宿主 setup 完成后，接单方在实际任务树根目录执行第 1 步返回的 `worktreeSetup.argv`，把输出与工作树 ID 一起记入 `progress --evidence`。worker 启动后用 `start` 登记启动回执。返修或续接时核对原树和回执，在原树再次执行该命令。
+5. 宿主 setup 完成后，接单方在实际任务树根目录执行第 1 步返回的 `worktreeSetup.argv`，把输出与工作树 ID 一起记入 `progress --tree <树ID> --evidence <回执>`。主会话在核实的任务树内直接开发，不在 bot home 或原 checkout 修改。委派时用 `begin --worker <ID> --evidence <回执>` 登记实际启动。返修或续接时核对原树和回执，在原树再次执行索引命令。
 
 **CodeGraph 按仓识别。** 本端原 checkout 或任务树根目录有 `.codegraph/`（支持 `CODEGRAPH_DIR`）或 `codegraph.json` 时，运行器在任务树内执行 `codegraph status --json .`。缺索引时执行 `codegraph init --yes .`，有待索引改动时执行 `codegraph sync .`，宿主钩子已准备好最新索引时直接复用。两端分别判断，未启用的一端返回 `skipped`。CLI 缺失或索引失败时，把错误记入回执，查询改用源码和 `rg`。工作树身份不符时先纠正绑定。派单补丁只包含业务改动，CodeGraph 生成的本地文件留在各自的树中。
 
