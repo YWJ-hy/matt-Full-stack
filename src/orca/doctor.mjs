@@ -35,6 +35,7 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot(), inta
     throw new Error('请从已登记的本项目 bot 运行快速检查；登记异常请运行完整 doctor');
   }
   if (caller.paused) throw new Error('当前 bot 已暂停');
+  if (binding.agent && binding.agent !== caller.agent) throw new Error('当前 bot 工具已变化，请运行完整 doctor 并核对后重新 apply');
   const { home } = checkBotHome({ root, projectId: config.projectId, role, botId: caller.id, home: binding.home, homes, bound: true });
   if (!samePath(realpathSync(cwd), home)) throw new Error(`请从本 bot home ${home} 运行`);
   for (const file of ['project.json', 'SKILL.md', 'role.md', 'references/protocol.md']) {
@@ -62,5 +63,5 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot(), inta
 export function doctor(options) {
   if (options.quick) return quickCheck(options);
   const plan = buildPlan(options);
-  return { ...report(plan), status: plan.conflicts.length ? 'conflict' : plan.pending.length || plan.changes.length ? 'pending' : 'ready', validation: '配置与受管文件检查；未启动 worker、未打开 UX 原型、未运行业务测试，实际执行状态由任务启动回执核实。' };
+  return { ...report(plan), status: plan.conflicts.length ? 'conflict' : plan.pending.length || plan.changes.length ? 'pending' : 'ready', validation: '配置与受管文件检查；bot 模型按上次同步回执核对，并非实时查询。未启动 worker、未打开 UX 原型、未运行业务测试，实际执行状态由任务启动回执核实。' };
 }

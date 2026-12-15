@@ -617,6 +617,193 @@ function installAll(f, activeRoles = roles) {
   return homes;
 }
 
+function launchFixture() {
+  const team = fixture();
+  const original = team.client.run;
+  const updates = [];
+  const agents = ['claude', 'codex', 'copilot', 'opencode'];
+  team.client.run = args => {
+    if (args[0] === 'agent-context') {
+      const schema = original(args);
+      const flags = ['agent', 'model', 'effort'];
+      schema.commands.find(item => item.command === 'bot create').flags.push(...flags);
+      schema.commands.push({ command: 'bot set', flags: ['bot', 'model', 'effort'] },
+        { command: 'agent installed' }, { command: 'orchestration worker-start', flags });
+      return schema;
+    }
+    if (args.join(' ') === 'agent installed') return { agents: agents.map(id => ({ id })) };
+    if (args[0] === 'bot' && args[1] === 'set') {
+      updates.push(args);
+      const value = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
+      const bot = team.bots.find(item => item.id === value('--bot'));
+      return { bot: { ...bot, launch: { model: value('--model'), options: { effort: value('--effort') } } } };
+    }
+    return original(args);
+  };
+  return { ...team, updates, agents };
+}
+
+test('按角色创建 Orca 卡片，只向已核实的本机 bot 同步变动，工具不符不重建', () => {
+  const team = launchFixture();
+  const settings = team.config.botSettings = {
+    matt: { agent: 'codex', model: '@lead', effort: 'high' },
+    quality: { agent: 'claude', model: 'quality-model', effort: 'medium' },
+    backend: { agent: 'claude', model: 'wrong-provider' },
+  };
+  put(team.root, configPath, team.config);
+  put(team.root, '.matt/private/models.json', { lead: 'lead-one' });
+  const preview = doctor(team.options());
+  assert.match(preview.bootstrap, /--agent codex --model lead-one --effort high/);
+  assert.equal(team.updates.length, 0);
+  const home = team.accept('matt');
+  apply(team.options('matt', home));
+  const cards = team.calls.filter(args => args[1] === 'create');
+  assert.equal(cards.length, 5);
+  assert.deepEqual(cards.find(args => args.includes('tickets-quality')).slice(-6), ['--agent', 'claude', '--model', 'quality-model', '--effort', 'medium']);
+  assert.ok(!cards.find(args => args.includes('tickets-frontend')).includes('--agent'));
+  assert.deepEqual(team.updates, [['bot', 'set', '--bot', 'bot-matt', '--model', 'lead-one', '--effort', 'high']]);
+  const quality = team.accept('quality');
+  apply(team.options());
+  assert.equal(team.updates.length, 1);
+  const registered = apply(team.options('quality', quality));
+  assert.deepEqual(registered.sessions.quality.workerArgs, ['--agent', 'claude', '--model', 'quality-model', '--effort', 'medium']);
+  const backend = team.accept('backend');
+  const mismatch = apply(team.options('backend', backend));
+  assert.ok(mismatch.pending.some(item => item.kind === 'bot-agent' && item.role === 'backend'));
+  assert.deepEqual(mismatch.sessions.backend.workerArgs, ['--agent', 'codex']);
+  assert.equal(team.updates.length, 2);
+  assert.equal(team.calls.filter(args => args[1] === 'create').length, 5);
+  put(team.root, '.matt/private/models.json', { lead: 'lead-two' });
+  settings.quality.effort = 'high';
+  put(team.root, configPath, team.config);
+  const pending = doctor(team.options());
+  assert.equal(pending.pending.filter(item => item.kind === 'bot-settings').length, 2);
+  assert.equal(pending.sessions.matt.model, 'lead-one');
+  assert.equal(team.updates.length, 2);
+  const result = apply(team.options());
+  assert.equal(result.sessions.matt.model, 'lead-two');
+  assert.deepEqual(team.updates.slice(2), [['bot', 'set', '--bot', 'bot-matt', '--model', 'lead-two'], ['bot', 'set', '--bot', 'bot-quality', '--effort', 'high']]);
+  assert.deepEqual(apply(team.options()).applied, []);
+  delete team.config.botSettings;
+  put(team.root, configPath, team.config);
+  assert.ok(doctor(team.options()).pending.some(item => item.kind === 'bot-unmanage'));
+  assert.deepEqual(apply(team.options()).sessions.matt.workerArgs, ['--agent', 'codex']);
+  assert.equal(team.updates.length, 4);
+  assert.equal(get(home, 'MEMORY.md'), 'User-owned memory.');
+});
+
+test('旧 Orca 项目升级保留会话配置和身份，未显式配置不调用新增命令，回执不符不记成功', () => {
+  const team = fixture();
+  const home = team.accept('matt');
+  const settings = { version: 1, roles: { frontend: { worktree: true, model: 'old-model' }, spec: { model: 'inherit' } } };
+  put(team.root, '.matt/sessions.json', settings);
+  apply(team.options('matt', home));
+  const state = JSON.parse(get(team.root, statePath));
+  state.toolkitVersion = '1.37.0';
+  delete state.bots.matt.agent;
+  put(team.root, statePath, state);
+  const marker = get(home, markerPath);
+  const before = get(team.root, '.matt/sessions.json');
+  run(team.root, process.execPath, [join(source, 'bin/matt.mjs'), 'update', '--host', 'orca', '--apply']);
+  const upgraded = apply(team.options());
+  assert.equal(get(team.root, '.matt/sessions.json'), before);
+  assert.deepEqual(JSON.parse(get(team.root, configPath)), team.config);
+  assert.equal(get(home, markerPath), marker);
+  assert.deepEqual(upgraded.sessions.frontend.workerModelArgs, ['--model', 'old-model']);
+  assert.deepEqual(upgraded.sessions.matt.workerModelArgs, []);
+  assert.ok(!team.calls.some(args => ['installed', 'set'].includes(args[1])));
+  team.config.botSettings = { matt: { model: 'new-model' } };
+  put(team.root, configPath, team.config);
+  assert.throws(() => apply(team.options()), /不支持 bot set/);
+  const original = team.client.run;
+  let attempts = 0;
+  team.client.run = args => {
+    if (args[1] === 'set') { attempts++; return { bot: { id: 'replacement', launch: { model: 'new-model' } } }; }
+    const result = original(args);
+    if (args[0] === 'agent-context') result.commands.push({ command: 'bot set', flags: ['bot', 'model'] });
+    return result;
+  };
+  assert.throws(() => apply(team.options()), /bot set 回执/);
+  assert.equal(attempts, 1);
+  assert.equal(JSON.parse(get(team.root, statePath)).bots.matt.synced, undefined);
+  assert.ok(doctor(team.options()).pending.some(item => item.kind === 'bot-settings'));
+});
+
+test('派单工具按责任仓与审查轴解析，临时切换工具不沿用其他工具的模型', () => {
+  const team = launchFixture();
+  const { root } = team;
+  const entry = '.matt/runtime/sessions.mjs';
+  const invoke = (...args) => JSON.parse(run(root, process.execPath, [entry, '--host', 'orca', ...args]));
+  const review = (repo, ...args) => invoke('review', '--tier', 'standard', '--repo', repo, ...args).reviewers;
+  const shared = { agent: 'codex', model: '@review', effort: 'high' };
+  const roles = {
+    frontend: { agent: 'claude', model: 'ui-model', effort: 'medium', reviewers: { standards: { effort: 'low' } } },
+    backend: { reviewers: { standards: { agent: 'copilot' }, spec: { agent: 'copilot' } } },
+    standards: shared, spec: shared, matt: { agent: 'codex' }, quality: { agent: 'claude' },
+  };
+  put(root, '.matt/sessions.json', { version: 1, roles });
+  put(root, '.matt/private/models.json', { review: 'review-model' });
+  const preview = doctor(team.options());
+  assert.equal(preview.sessions.frontend.reviewers.standards.effort, 'low');
+  assert.deepEqual(invoke('frontend').workerArgs, ['--agent', 'claude', '--model', 'ui-model', '--effort', 'medium']);
+  assert.deepEqual(invoke('frontend', '--agent', 'codex').workerArgs, ['--agent', 'codex']);
+  assert.deepEqual(invoke('frontend', '--agent', 'codex', '--model', '@review', '--effort', 'high').workerArgs, ['--agent', 'codex', '--model', 'review-model', '--effort', 'high']);
+  assert.deepEqual(review('frontend').map(item => item.effort), ['low', 'high']);
+  assert.equal(review('frontend', '--effort', 'medium').length, 1);
+  assert.equal(review('backend').length, 1);
+  assert.deepEqual(review('backend')[0].workerArgs, ['--agent', 'copilot']);
+  roles.frontend.reviewers = { spec: { agent: 'claude', model: '@review', effort: 'high' } };
+  put(root, '.matt/sessions.json', { version: 1, roles });
+  assert.deepEqual(review('frontend').map(item => item.agent), ['codex', 'claude']);
+  assert.equal(invoke('spec', '--repo', 'frontend').access, 'read-only');
+  assert.equal(JSON.parse(run(root, process.execPath, [entry, 'review', '--tier', 'standard'])).reviewers.length, 1);
+  team.agents.splice(team.agents.indexOf('copilot'), 1);
+  assert.throws(() => apply(team.options()), /未检测到工具：copilot/);
+  assert.equal(team.repos.length, 0);
+  assert.equal(team.updates.length, 0);
+  for (const invalid of [{ effort: 'high' }, { agent: '--bad' }, { reviewers: { specc: {} } }, { reviewers: { spec: { agent: 'opencode', model: 'one', effort: 'medium' } } }]) {
+    put(root, '.matt/sessions.json', { version: 1, roles: { frontend: invalid } });
+    assert.match(run(root, process.execPath, [entry, '--host', 'orca'], 1), /effort|agent|specc/);
+  }
+});
+
+test('Orca 合并接单和交付使用同一派审参数，返修续接原 worker，新单读取新配置', () => {
+  const { root } = fixture();
+  const entry = '.matt/runtime/tasks.mjs', key = 'frontend/label';
+  const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
+  const host = ['--host', 'orca'];
+  const dispatch = ['dispatch', key, '--tier', 'fast', '--actor', 'matt', '--return-to', 'origin', '--basis', 'approved'];
+  const owner = ['--actor', 'front-chat'];
+  const role = { agent: 'claude', model: 'first', reviewers: { spec: { agent: 'codex' }, standards: { agent: 'claude' } } };
+  const save = () => put(root, '.matt/sessions.json', { version: 1, roles: { frontend: role } });
+  save();
+  const first = call(...dispatch);
+  const fresh = call('intake', key, ...host, '--session', 'chat');
+  assert.equal(fresh.environment.session.model, 'first');
+  assert.equal(fresh.environment.reviewers.length, 2);
+  const begin = ['begin', key, ...owner, '--claim-id', first.claimId];
+  call(...begin, '--at', '2');
+  call(...begin, '--at', '3', '--worker', 'worker-A', '--evidence', 'started');
+  role.agent = 'copilot'; role.model = 'second';
+  save();
+  const active = call('intake', key, ...host, '--session', 'chat', '--if-revision', fresh.environmentRevision);
+  assert.equal(active.environment.session.resumeWorker, 'worker-A');
+  assert.deepEqual(active.environment.session.workerArgs, []);
+  assert.equal(call('intake', '--role', 'frontend', ...host).environment.session.model, 'second');
+  call('hold', key, '--at', '4', '--reason', 'rework', '--evidence', 'fix');
+  const retry = call(...dispatch, '--at', '5');
+  const resume = call('context', key, ...host);
+  assert.equal(resume.session.freshContext, false);
+  assert.equal(resume.session.resumeWorker, 'worker-A');
+  call('start', key, ...owner, '--claim-id', retry.claimId, '--at', '7');
+  assert.equal(call('context', key, ...host).session.resumeWorker, 'worker-A');
+  const complete = ['complete', key, ...owner, '--at', '8', '--revision', 'sha', '--tests', 'test', '--standards', 'A', '--spec', 'B', '--reviewer', 'other:standards,spec', '--evidence', 'ok', ...host];
+  assert.match(run(root, process.execPath, [entry, ...complete], 1), /至少 2 位/);
+  const override = ['--agent', 'codex', '--model', 'new', '--effort', 'high'];
+  assert.deepEqual(call('context', key, ...host, ...override).reviewers[0].workerArgs, override);
+  assert.equal(call(...complete, ...override).status, 'delivered');
+});
+
 test('Orca 合并接单绑定当前 bot，命中环境修订也重新验证身份与仓库', () => {
   const team = fixture(), homes = installAll(team);
   const quick = extra => doctor({ ...team.options('frontend', homes.frontend), quick: true, intake: true, session: 'chat', ...extra });

@@ -19,7 +19,7 @@ import { systemEnv } from './system-env.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
-const reviewFlags = ['dual', 'host', 'model', 'models'];
+const reviewFlags = ['dual', 'host', 'agent', 'model', 'effort', 'models'];
 const progressStages = ['implementation', 'test', 'review'];
 const taskStatuses = ['approved', 'claimed', 'sent', 'accepted', 'working', 'held', 'delivered', 'canceled'];
 const reportCommands = new Set(['finalize', 'checkpoint', 'resume']);
@@ -196,16 +196,19 @@ function currentState(tasks, task, options, workflow, layout) {
   return { state, history, e2e };
 }
 
-function latestReceipts(history) {
+function latestReceipts(history, host) {
   const receipt = history.findLast(event => event.evidence);
-  const start = history.findLast(event => ['start', 'approve'].includes(event.command));
+  const start = host === 'orca'
+    ? history.findLast(event => event.command === 'transfer' || (event.command === 'start' && event.worker))
+    : history.findLast(event => ['start', 'approve'].includes(event.command));
   return { worker: start?.worker ?? null,
     lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null };
 }
 
 function context(db, ref, options) {
   const { state, history, e2e } = taskState(db, ref, options);
-  return { ...state, ...taskSessions(state, options), e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...latestReceipts(history) };
+  const receipts = latestReceipts(history, options.host);
+  return { ...state, ...taskSessions(state, options, receipts.worker), e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...receipts };
 }
 
 function intake(ref, options) {
@@ -215,7 +218,7 @@ function intake(ref, options) {
   if (ref !== undefined && !ref.startsWith(`${role}/`)) throw new Error('接单角色必须与任务责任端一致');
   if (!ref && options.revision !== undefined) throw new Error('交接修订需要已有任务键');
   if (options['if-pending'] !== undefined && (!session || !options.pending)) throw new Error('--if-pending 需要 --pending 和 --session');
-  if (!ref && (options.dual || options.model !== undefined || options['target-branch'])) throw new Error('派审和目标分支选项需要已有任务键');
+  if (!ref && (options.dual || options.model !== undefined || options.agent !== undefined || options.effort !== undefined || options['target-branch'])) throw new Error('派审和目标分支选项需要已有任务键');
   if (previous !== undefined || session !== undefined) required(session, '--session 当前会话标识');
   if (previous !== undefined && !/^[a-f0-9]{64}$/.test(previous)) throw new Error('--if-revision 需要上次的 environmentRevision');
   const manifest = json(root, '.matt/manifest.json');
@@ -232,11 +235,12 @@ function intake(ref, options) {
     const { roleConstraints: pinned, documents, ...live } = state;
     const claimed = history.some(event => event.command === 'claim');
     environment.roleConstraints = claimed ? pinned ?? null : roleConstraints(root, role, layout);
-    Object.assign(environment, taskSessions(state, options));
-    task = { ...live, documents: documents && { folder: documents.folder, files: documents.files }, ...latestReceipts(history) };
+    const receipts = latestReceipts(history, host);
+    Object.assign(environment, taskSessions(state, options, receipts.worker));
+    task = { ...live, documents: documents && { folder: documents.folder, files: documents.files }, ...receipts };
   } else {
     environment.roleConstraints = roleConstraints(root, role, layout);
-    if (['frontend', 'backend'].includes(role) || host === 'orca' && ['architect', 'ux'].includes(role)) {
+    if (['frontend', 'backend'].includes(role) || host === 'orca' && ['architect', 'ux', 'matt', 'quality'].includes(role)) {
       environment.session = implementationSession(role, options);
     }
   }
@@ -597,7 +601,9 @@ function briefTask(task) {
 function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending'].includes(name) ? 'boolean' : 'string', multiple: ['needs', 'integration', 'option', 'target-branch', 'agent', 'reviewer'].includes(name) }]);
+  const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer'];
+  if (!commands[command].includes('host')) multiple.push('agent');
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   const { positionals, values: { brief, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');

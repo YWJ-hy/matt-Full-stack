@@ -41,5 +41,5 @@ export function inventory(client) {
   if (!Array.isArray(roster.bots) || !Array.isArray(projects.repos)) throw new Error('无法识别 Orca bot/repo 列表，未进行安装');
   const bots = roster.bots.filter(bot => !bot.server);
   for (const bot of bots) if (typeof bot.id !== 'string' || typeof bot.name !== 'string' || typeof bot.agent !== 'string') throw new Error('无法识别 Orca bot 记录');
-  return { bots, repos: projects.repos };
+  return { bots, repos: projects.repos, commands: schema.commands };
 }

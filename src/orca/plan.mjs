@@ -9,8 +9,10 @@ import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { documentLocations } from '../../templates/runtime/docs.mjs';
 import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider } from '../../templates/runtime/workflow.mjs';
 import { inspectImpeccable } from '../../templates/runtime/frontend-design.mjs';
+import { launchArgs } from '../../templates/runtime/launch.mjs';
 import { digest, encode, json, read, soulSection } from './files.mjs';
 import { inventory } from './cli.mjs';
+import { botSettings, planLaunches } from './launch.mjs';
 import { planDatabase } from './database.mjs';
 
 export const configPath = '.matt/orca.json';
@@ -36,9 +38,10 @@ function defaults(root) {
 export function configuration(root) {
   const old = read(root, configPath);
   const config = old === null ? defaults(root) : JSON.parse(old.replace(/^\uFEFF/, ''));
-  object(config, configPath, ['version', 'projectId', 'bots', 'repos']);
+  object(config, configPath, ['version', 'projectId', 'bots', 'repos', 'botSettings']);
   if (config.version !== 1 || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(config.projectId) || config.projectId.length > 24) throw new Error('orca.json 需要 version 1 和至多 24 字符的 projectId（小写字母、数字、连字符）');
   object(config.bots, 'bots', roles);
+  if (config.botSettings !== undefined) object(config.botSettings, 'botSettings', roles);
   // Seed only newly introduced roles, never rename existing bindings.
   const missing = ['architect'].filter(role => !Object.hasOwn(config.bots, role));
   for (const role of missing) config.bots[role] = `${config.projectId}-${role}`;
@@ -123,8 +126,9 @@ export function installerCommand(root, operation = 'apply') {
   return `node ${quote(join(source, 'bin/matt-orca.mjs'))} ${operation} --workspace ${quote(root)}`;
 }
 
-export function bootstrap(root, config) {
-  return `团队 ${config.projectId}：先在 Orca 创建名为 ${config.bots.matt} 的主控 bot。\n在它的会话中发送：请从你自己的 bot home 执行以下安装命令，按回执完成团队安装与目录登记，安装后报告待处理项。\n${installerCommand(root)}\n其他 bot 接受创建后，也从各自 home 执行同一命令。已有绑定后可从普通终端升级。\n`;
+export function bootstrap(root, config, matt) {
+  const choices = launchArgs(matt ?? {}).join(' ');
+  return `团队 ${config.projectId}：先在 Orca 创建名为 ${config.bots.matt} 的主控 bot。${choices ? `创建时选择：${choices}。` : ''}\n在它的会话中发送：请从你自己的 bot home 执行以下安装命令，按回执完成团队安装与目录登记，安装后报告待处理项。\n${installerCommand(root)}\n其他 bot 接受创建后，也从各自 home 执行同一命令。已有绑定后可从普通终端升级。\n`;
 }
 
 function desiredFiles(root, config, role, repos, documents) {
@@ -157,7 +161,7 @@ export function workspaceSettings(root, role, { resolveSessions = true } = {}) {
   const workflow = parseWorkflow(read(root, '.matt/workflow.json') ?? '');
   const runtime = join(root, '.matt/runtime/sessions.mjs');
   if (!existsSync(runtime)) throw new Error('请先用 matt init 初始化消费工作区');
-  if (!resolveSessions || ['matt', 'quality'].includes(role)) return { documents, workflow, layout };
+  if (!resolveSessions) return { documents, workflow, layout };
   let sessions;
   try { sessions = JSON.parse(execFileSync(process.execPath, [runtime, '--host', 'orca', ...(role ? [role] : [])], { cwd: root, encoding: 'utf8', env: systemEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })); }
   catch (error) { throw new Error(`无法解析 Orca 派单配置，请运行 matt update 并核对 sessions.json：${error.stderr?.toString().trim() || error.message}`); }
@@ -168,11 +172,13 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   root = realpathSync(root);
   if (samePath(root, source)) throw new Error('请选择已初始化的消费工作区父目录，不是工具包仓库');
   const { config, change: configChange } = configuration(root);
+  const settings = botSettings(root, config);
   const state = loadState(root, config);
   const { documents, workflow, sessions, layout } = workspaceSettings(root);
   const { e2e } = workflow;
   if (['standards', 'spec'].some(axis => sessions[axis]?.botRole !== null)) throw new Error('请先运行 matt update --host orca --apply 更新父目录运行器，以支持按责任仓派审');
   if (sessions.ux?.botRole !== 'ux' || sessions.ux?.access !== 'prototype') throw new Error('父目录运行器不支持 UX 原型角色，请先运行 matt update --host orca --apply');
+  if (!Array.isArray(sessions.matt?.workerArgs)) throw new Error('父目录运行器不支持分角色启动配置，请先运行 matt update --host orca --apply');
   const listing = inventory(client);
   const repos = projectRepos(root, config, listing.repos);
   const impeccable = inspectImpeccable(root, repos.frontend.checkout ? relativeRepo(root, repos.frontend.checkout) : null);
@@ -215,7 +221,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       else if (!samePath(realpathSync(cwd), home)) throw new Error(`请从 ${home} 执行本 bot 的登记/升级`);
     }
     if (!home) {
-      bots.push({ role, name, id: bot.id, status: 'unbound' });
+      bots.push({ role, name, id: bot.id, agent: bot.agent, status: 'unbound' });
       pending.push({ kind: 'binding', role, detail: `在 ${name} 的会话中从自己的 home 运行 apply` });
       continue;
     }
@@ -234,12 +240,13 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       else conflicts.push({ role, path: join(home, path), scope: path === 'SOUL.md' ? 'section' : 'file', expected: upstream, local, base: saved?.files[path] ?? null, proposed: section.fresh });
     }
     bots.push({ role, name, id: bot.id, agent: bot.agent, home, status: bot.paused ? 'paused' : 'bound', files: hashes });
-    if (!saved || digest(encode(saved.files)) !== digest(encode(hashes))) pending.push({ kind: 'registration', role, detail: `${name} 需要 apply 登记当前文件版本` });
+    if (saved?.agent !== bot.agent || digest(encode(saved.files)) !== digest(encode(hashes))) pending.push({ kind: 'registration', role, detail: `${name} 需要 apply 登记当前工具和文件版本` });
     if (bot.paused && role !== 'ux') pending.push({ kind: 'paused', role, detail: `${name} 在 Orca 中已暂停` });
   }
+  planLaunches({ bots, settings, state, commands: listing.commands, sessions, pending, client });
   const database = planDatabase(root, bots, state, client, changes, conflicts, pending);
   database.githubRegistry = readRegistryConfig(repos.backend.checkout);
-  return { root, config, database, state, documents, issueTracker: issueSettings(workflow.issueTracker), e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: savedFrontendDesign(workflow.frontendDesign), impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config) };
+  return { root, config, database, state, documents, issueTracker: issueSettings(workflow.issueTracker), e2e: e2e.enabled, e2eProvider: savedProvider(e2e) ?? null, frontendDesign: savedFrontendDesign(workflow.frontendDesign), impeccable, repos, sessions, callerRole, bots, changes, conflicts, pending, bootstrap: bootstrap(root, config, settings.matt) };
 }
 
 function relativeRepo(root, checkout) {

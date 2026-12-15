@@ -38,7 +38,7 @@ Orca 按仓派审。Matt 派单和责任端直收都由接单的 Frontend 或 Ba
 
 **解析两轴配置。** 复用本轮同键同参数 `intake` 的 `environment.reviewers` 或 `context` 的 `reviewers`。换档、参数或配置变化时重新解析，不从 `handoff` 推断审查计划。只审查时运行 `node .matt/runtime/sessions.mjs review --tier fast|standard|full`（三选一，省略档位默认双审）。用户或团队要求双审时追加 `--dual`。按 `reviewers` 逐个启动，只读检查其 `axes`。交付时按[派单记录](claims.md)用实际 reviewer ID 和负责的轴登记。两轴分别指定不同模型时沿用单轴命令 `sessions.mjs standards`、`sessions.mjs spec` 独立派审。
 
-- Orca 责任端追加 `--host orca --repo <frontend|backend>`，用本 bot 的角色替换占位符。按 `matt-orca` skill 使用返回的 `workerModelArgs`。本 bot 无法启动独立 reviewer 时，向原会话报告哪一轴待审及原因。
+- Orca 责任端追加 `--host orca --repo <frontend|backend>`，用本 bot 的角色替换占位符。每次派审前核对最新配置，按 `matt-orca` skill 使用各自的 `workerArgs`，即使跨工具也由责任端启动独立只读 reviewer。两轴工具、模型、强度或工作树设置不同，分开派审。无法按要求启动时，向原会话报告哪一轴待审及原因。
 - 其他宿主按 `repository: implementation` 绑定选定的目标仓。`inherit` 继承实现会话模型，独立审查时继承发起审查的父会话模型。宿主无法嵌套时由父会话代派。
 
 每位 reviewer 在全新只读上下文中直接读取本仓规范、固定 diff 或完整补丁。完整功能单的 Spec 依据包括获批场景、实现时使用的本端实施说明、公共契约和用例。轻量、普通单用任务卡及适用契约，修复单用已确认的修复预期。使用 `code-review` 时，派审方把本地规格路径或正文指定为 Spec 输入。双审并行，分别报告。Standards 核对本仓规范和 Matt 的代码异味基线，Spec 按本地场景核对任务预期与公共契约。独立审查缺少行为依据时请接单方补齐预期，用户确认没有则标记 Spec 未审，交付 Standards 结果。

@@ -6,11 +6,13 @@ function evidence(value, field) {
   return value;
 }
 
-function reviewPlan(task, { host, model, models, dual }) {
+function reviewPlan(task, { host, agent, model, effort, models, dual }) {
   const args = ['review', '--tier', task.tier ?? 'full'];
   if (dual) args.push('--dual');
   if (host !== undefined) args.push('--host', host, '--repo', task.key.split('/')[0]);
+  if (agent !== undefined) args.push('--agent', agent);
   if (model !== undefined) args.push('--model', model);
+  if (effort !== undefined) args.push('--effort', effort);
   if (models !== undefined) args.push('--models', models);
   return sessionPlan(args).reviewers;
 }
@@ -22,8 +24,12 @@ export function implementationSession(role, options) {
   return sessionPlan(args);
 }
 
-export function taskSessions(task, options) {
-  return { session: implementationSession(task.key.split('/')[0], options), reviewers: reviewPlan(task, options) };
+export function taskSessions(task, options, worker) {
+  const role = task.key.split('/')[0];
+  const session = options.host === 'orca' && worker
+    ? { role, botRole: role, repository: role, access: 'implementation', worktree: task.isolated, freshContext: false, resumeWorker: worker, workerArgs: [], workerModelArgs: [] }
+    : implementationSession(role, options);
+  return { session, reviewers: reviewPlan(task, options) };
 }
 
 export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e } = {}) {
@@ -91,7 +97,7 @@ export function advance(command, options, task, step) {
   if (command === 'complete') {
     if (!task) throw new Error('缺少此任务的批准或明确修复授权记录');
     for (const name of ['revision', 'tests', 'standards', 'spec']) evidence(options[name], `--${name}`);
-    const { reviewer = [], models, model, host, ...delivery } = options;
+    const { reviewer = [], models, model, agent, effort, host, ...delivery } = options;
     const minimum = reviewPlan(task, options).length;
     const authors = new Set(task.history.filter(event => event.command === 'start').flatMap(event => [event.actor, event.worker]));
     authors.add(task.owner);

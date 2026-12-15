@@ -188,7 +188,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 | `e2e: true`，`orca` | 报告「已启用 Orca 原生浏览器验收」。执行需求用例时，按父层 `.agents/skills/matt-full-stack/references/acceptance.md` 核验业务版本。 |
 | `e2e: true`，`midscene` | 首次安装或升级均按 AI 手册第 2 节准备环境，在消费父目录运行 `node .matt/runtime/run.mjs setup <前端夹具端口> <后端夹具端口>`。模型验证和隔离自测 `ENV-01` 都通过，才报告「Midscene 环境就绪」和报告位置。若缺少配置或授权，或验证失败，报告「Midscene 初始化未完成」及原因。[Midscene 环境准备](AI_SETUP.md#2-准备-midscene-运行环境) |
 
-当前安装器同步角色说明、工作流和各角色需要的随包 Matt skills。外部连接器和事件自动化属于后续接入；已有 bot 的个人记忆、连接和默认模型由 Orca 维护。
+当前安装器同步角色说明、工作流和各角色需要的随包 Matt skills。个人记忆与连接由 Orca 维护。只有显式配置 `botSettings` 时，安装器才管理相应 bot 的模型或推理强度。
 
 ### 需求评审与本机 UX 预览
 
@@ -206,21 +206,65 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 
 ## 4. 模型规则
 
-从消费父目录执行：
+两个配置文件仍用 `version: 1`。**已安装的项目不必重新初始化或重建 bot。** 先按第 5 节升级，再只合并需要的字段。不要覆盖现有 `bots`、`projectId`、仓库映射或 `worktree`。先用 `orca agent installed --environment local --json` 查本机工具 ID；模型用对应工具实际可用的 ID。下例的 `@lead`、`@review` 需要在父目录 `.matt/private/models.json` 映射成真实模型，例如 `{"lead":"opus","review":"gpt-6-astra"}`。别名只表示模型，不会自动选择工具。
+
+### 常驻 Bot：创建时选工具，apply 同步模型
+
+把以下 `botSettings` 字段合并到消费父目录 `.matt/orca.json` 的顶层，键名对应 `bots` 中已有的角色。没有配置的角色和字段不受管理。
+
+```json
+{
+  "botSettings": {
+    "matt": { "agent": "claude", "model": "@lead", "effort": "high" },
+    "frontend": { "agent": "claude", "model": "sonnet" },
+    "backend": { "agent": "codex", "model": "@review" }
+  }
+}
+```
+
+- 用本工具包的 `node bin/matt-orca.mjs plan --workspace "$project" --json` 预览。首次手动创建 Matt 时按 `bootstrap` 选择工具；其他角色由 Matt 提出的创建卡片携带设置，用户确认才创建。已发出的卡片不重发。
+- 核对后运行同一命令将 `plan` 换成 `apply`，再用 `doctor` 检查。仅对已核实身份并登记的本机 bot 执行 `bot set`。已有工具不同会报告 `bot-agent`，不重建、不切换，也不把另一工具的模型写进去。保留原工具时修正或移除 `agent`，并核对模型兼容性。
+- `bot list` 不返回实时模型。`bots[].lastSynced` 表示本机上次核实的 `bot set` 回执，`sync` 是待同步项。重复 `apply` 不重复设置。删除字段后 `apply` 只停止管理，不重置 Orca。如果在 Orca 手动更改后需重新下发相同值，先移除对应字段并 `apply`，再恢复并 `apply`。已有聊天是否在下一轮跟随默认设置取决于宿主和该聊天是否单独选过模型，不中断当前轮次。
+
+### Worker 和 Reviewer：新派发时读取
+
+编辑消费父目录 `.matt/sessions.json`。以下示例让前端用 Claude Code 开发、Codex 审查，后端用 Codex 开发、Claude Code 审查。也能只改一个审查轴。修改此文件不需要 `apply`。
+
+```json
+{
+  "version": 1,
+  "roles": {
+    "frontend": { "agent": "claude", "model": "sonnet", "worktree": true },
+    "backend": {
+      "agent": "codex", "model": "@review", "worktree": true,
+      "reviewers": {
+        "standards": { "agent": "claude", "model": "sonnet" },
+        "spec": { "agent": "claude", "model": "@lead", "effort": "high" }
+      }
+    },
+    "standards": { "agent": "codex", "model": "@review", "effort": "high" },
+    "spec": { "agent": "codex", "model": "@review", "effort": "high" }
+  }
+}
+```
+
+`matt`、`architect`、`ux`、`frontend`、`backend`、`quality` 分别控制各自新建的 worker，不改变角色权限。`standards` 和 `spec` 是两端共用的审查默认值；`roles.frontend.reviewers`、`roles.backend.reviewers` 可按轴覆盖。两轴的工具、模型、推理强度或 `worktree` 不同就分开审查，完整单始终双审。
+
+从消费父目录预览，不会启动会话：
 
 ```powershell
 node .matt/runtime/sessions.mjs ux --host orca
 node .matt/runtime/sessions.mjs frontend --host orca
-node .matt/runtime/sessions.mjs frontend --host orca --model '@coding'
+node .matt/runtime/sessions.mjs frontend --host orca --agent codex --model '@review' --effort high
 node .matt/runtime/sessions.mjs review --tier standard --host orca --repo backend
 node .matt/runtime/sessions.mjs spec --host orca --repo backend --model 'bot-default'
 ```
 
-优先级为：**本次 `--model` → `.matt/sessions.json` 对应角色的显式模型 → 省略 worker 模型参数**。别名仍由 `.matt/private/models.json` 或 `--models <文件>` 解析，无法解析就报错。
+优先级为：**本次参数 → 本端对应审查轴（仅审查）→ 角色设置 → 接单 bot 的默认值**。工具改变时不沿用另一工具的模型和强度。`inherit`、`bot-default` 回到所选工具的默认值；与接单 bot 使用相同工具时可继承已同步的模型和强度。旧项目未托管 bot 模型时仍省略 `--model`。也可用 `--models <文件>` 临时替换模型映射。
 
-省略 model、旧配置中的 `inherit`，以及显式 `bot-default`，在 Orca 模式均输出 `model: null`、`modelSource: "bot-default"`。模型参数直接取解析结果的 `workerModelArgs`。前后端 bot 启动本端 Standards 和 Spec 审查时，用 `--repo frontend` 或 `--repo backend` 指定责任仓。无角色参数的配置预览中，两轴的 `botRole: null` 表示待选择目标仓。其他宿主省略 `--host orca`。
+Orca 运行器返回 `workerArgs` 参数数组，旧字段 `workerModelArgs` 仅供兼容，不要重复传入。无角色预览时，顶层两轴的 `botRole: null` 表示尚未选仓；实际结果看 `frontend.reviewers`、`backend.reviewers`。`tasks.mjs intake <键>`、`context <键>` 和 `complete <键>` 的 `--agent`、`--model`、`--effort` 都只覆盖派审，交付时须使用与派审相同的参数。临时覆盖实现用 `sessions.mjs <角色>`。已有 `resumeWorker` 时续接原会话，不传新启动参数；确实无法续接时按恢复指南先核实停写和交接。
 
-Orca 的 bot 消息接口没有模型覆盖参数，因此显式模型随任务传给接单 bot，由它在独立执行/审查会话中使用。workerModelArgs 为空时直接启动 worker，记录来源为默认。
+`worker-start` 的 `--effort` 需要模型。不同工具的模型与强度支持不同，例如 OpenCode 只在核实过的已有工作树中支持指定模型，不支持强度。`plan` 和完整 `doctor` 对显式选择的工具检查本机安装情况，不验证账号权限或保证模型可用，以实际启动回执为准。给 bot 发送消息不能切换它的工具或模型；临时参数只用于独立会话。
 
 ## 5. 升级与恢复
 

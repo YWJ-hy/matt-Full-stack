@@ -4,11 +4,13 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { systemEnv } from './system-env.mjs';
+import { json } from './workspace-files.mjs';
+import { checkLaunch, launchArgs, launchKeys, resolveModel } from './launch.mjs';
 
 const repoRoles = ['frontend', 'backend'];
 const reviewRoles = ['standards', 'spec'];
 const defaultRoles = [...repoRoles, ...reviewRoles];
-const orcaRoles = [...defaultRoles, 'architect', 'ux'];
+const orcaRoles = [...defaultRoles, 'architect', 'ux', 'matt', 'quality'];
 const workspace = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
 function object(value, label, allowed) {
@@ -25,8 +27,54 @@ function load(file) {
   catch { throw new Error(`${file} 的 JSON 格式无效`); }
 }
 
-function validModel(value) {
-  return typeof value === 'string' && value.trim() === value && value.length > 0 && !/[\x00-\x1f]/.test(value);
+function roleSettings(value, label, allowReviewers = false) {
+  const keys = [...launchKeys, 'worktree'];
+  if (allowReviewers) keys.push('reviewers');
+  const settings = object(value, label, keys);
+  checkLaunch(settings, label);
+  if (settings.worktree !== undefined && typeof settings.worktree !== 'boolean') throw new Error(`${label} 需要布尔 worktree`);
+  if (settings.reviewers !== undefined) {
+    const reviewers = object(settings.reviewers, `${label}.reviewers`, reviewRoles);
+    for (const [axis, choices] of Object.entries(reviewers)) roleSettings(choices, `${label}.reviewers.${axis}`);
+  }
+  return settings;
+}
+
+function workerLaunch(role, binding, layers, loadAliases) {
+  const defaults = binding?.synced ?? {};
+  let agent = binding?.agent ?? null, agentSource = 'bot-default';
+  let model = defaults.model ?? null, modelSource = 'bot-default';
+  let effort = model ? defaults.effort ?? null : null;
+  for (const [source, choices] of layers) {
+    if (!choices) continue;
+    if (choices.agent !== undefined) {
+      if (choices.agent !== agent) {
+        agent = choices.agent;
+        model = agent === binding?.agent ? defaults.model ?? null : null;
+        effort = model ? defaults.effort ?? null : null;
+        modelSource = 'bot-default';
+      }
+      agentSource = source;
+    }
+    if (choices.model !== undefined) {
+      const inherit = ['inherit', 'bot-default'].includes(choices.model);
+      if (inherit) {
+        model = agent === binding?.agent ? defaults.model ?? null : null;
+        effort = model ? defaults.effort ?? null : null;
+        modelSource = 'bot-default';
+      } else {
+        if (modelSource === 'bot-default') effort = null;
+        model = choices.model;
+        modelSource = source;
+      }
+    }
+    if (choices.effort !== undefined) effort = choices.effort;
+  }
+  if (model) model = resolveModel(model, role, loadAliases);
+  if (effort && !model) throw new Error(`${role} 的 worker --effort 需要同时指定 --model`);
+  if (effort && ['opencode', 'opencode2'].includes(agent)) throw new Error(`${agent} worker 不支持 --effort`);
+  const workerArgs = launchArgs({ agent, model, effort });
+  return { agent, agentSource, model, modelSource, effort, workerArgs, workerModelArgs: model ? ['--model', model] : [] };
 }
 
 function worktreeBase(role, options) {
@@ -66,7 +114,8 @@ function worktreeBase(role, options) {
 
 export function sessionPlan(args) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
-    models: { type: 'string' }, model: { type: 'string' }, host: { type: 'string' }, repo: { type: 'string' }, 'worktree-base': { type: 'boolean' },
+    models: { type: 'string' }, model: { type: 'string' }, agent: { type: 'string' }, effort: { type: 'string' },
+    host: { type: 'string' }, repo: { type: 'string' }, 'worktree-base': { type: 'boolean' },
     tier: { type: 'string' }, dual: { type: 'boolean' },
     'target-branch': { type: 'string' }, 'start-sha': { type: 'string' }, 'requires-sha': { type: 'string', multiple: true },
   } });
@@ -78,7 +127,8 @@ export function sessionPlan(args) {
   const tier = values.tier ?? 'full';
   if (!['fast', 'standard', 'full'].includes(tier)) throw new Error('--tier 使用 fast、standard 或 full');
   if (values.host !== undefined && values.host !== 'orca') throw new Error('--host 仅支持 orca；其他宿主省略该参数');
-  if (values.model !== undefined && (values.host !== 'orca' || !selected)) throw new Error('--model 仅用于 --host orca 且已指定角色的派单');
+  if (launchKeys.some(key => values[key] !== undefined) && (values.host !== 'orca' || !selected)) throw new Error('--agent、--model、--effort 仅用于 --host orca 且已指定角色的派单');
+  checkLaunch(values, '派单');
   if (values.host === 'orca' && (reviewing || reviewRoles.includes(selected))) {
     if (!repoRoles.includes(values.repo)) throw new Error('请用 --repo frontend 或 --repo backend 指定本次审查的责任端');
   } else if (values.repo !== undefined) throw new Error('--repo 仅用于 --host orca 的 standards 或 spec 审查');
@@ -87,52 +137,45 @@ export function sessionPlan(args) {
   const config = object(load('.matt/sessions.json'), 'sessions', ['version', 'roles']);
   if (config.version !== 1) throw new Error('需要 sessions.json version 1');
   object(config.roles, 'roles', orcaRoles);
+  for (const [role, settings] of Object.entries(config.roles)) roleSettings(settings, role, repoRoles.includes(role));
+  const bindings = values.host === 'orca' ? json(workspace, '.matt/private/orca-install.json', {}).bots : undefined;
   let aliases;
   if (values.models !== undefined) aliases = object(load(values.models), '模型映射');
-  const result = {};
-  for (const role of roles) {
-    const settings = object(Object.hasOwn(config.roles, role) ? config.roles[role] : {}, role, ['model', 'worktree']);
-    const { model = 'inherit', worktree = false } = settings;
-    if (!validModel(model) || typeof worktree !== 'boolean') throw new Error(`${role} 需要非空 model 字符串和布尔 worktree`);
-    if (reviewing ? !reviewRoles.includes(role) : selected && selected !== role) continue;
-    const requested = values.model ?? model;
-    if (!validModel(requested)) throw new Error('派单 model 需要非空字符串');
-    let resolved = requested;
-    if (requested.startsWith('@')) {
-      aliases ??= object(load('.matt/private/models.json'), '模型映射');
-      const alias = requested.slice(1);
-      resolved = Object.hasOwn(aliases, alias) ? aliases[alias] : undefined;
-      if (!alias || !validModel(resolved) || resolved.startsWith('@') || ['inherit', 'bot-default'].includes(resolved)) throw new Error(`请为 ${role} 的 ${requested} 映射当前工具支持的模型 ID`);
-    }
-    if (resolved === 'bot-default' && values.host !== 'orca') throw new Error('bot-default 仅适用于 --host orca');
+  const loadAliases = () => aliases ??= object(load('.matt/private/models.json'), '模型映射');
+  function session(role, repo) {
+    const settings = config.roles[role] ?? {};
     const review = reviewRoles.includes(role);
-    result[role] = { role, model: resolved, worktree, workspaceRoot: workspace, repository: review ? 'implementation' : role, access: review ? 'read-only' : 'implementation', freshContext: true };
+    const override = review && repo ? config.roles[repo]?.reviewers?.[role] : undefined;
+    const worktree = override?.worktree ?? settings.worktree ?? false;
+    const result = { role, worktree, workspaceRoot: workspace, repository: review ? repo ?? 'implementation' : role, access: review ? 'read-only' : 'implementation', freshContext: true };
     if (values.host === 'orca') {
-      const defaultModel = ['inherit', 'bot-default'].includes(resolved);
-      if (role === 'architect' || role === 'ux') {
-        result[role].repository = 'workspace';
-        result[role].access = role === 'ux' ? 'prototype' : 'specification';
+      result.botRole = review ? repo ?? null : role;
+      const access = { architect: 'specification', ux: 'prototype', matt: 'coordination', quality: 'verification' };
+      if (access[role]) {
+        result.repository = 'workspace';
+        result.access = access[role];
       }
-      result[role].model = defaultModel ? null : resolved;
-      result[role].workerModelArgs = defaultModel ? [] : ['--model', resolved];
-      result[role].modelSource = defaultModel ? 'bot-default' : values.model !== undefined ? 'dispatch' : 'role';
-      result[role].botRole = review ? values.repo ?? null : role;
-      if (review && values.repo) result[role].repository = values.repo;
+      const layers = [['role', settings], ['role', override], ['dispatch', values]];
+      Object.assign(result, workerLaunch(role, bindings?.[result.botRole], layers, loadAliases));
+      if (!selected && repoRoles.includes(role)) result.reviewers = Object.fromEntries(reviewRoles.map(axis => [axis, session(axis, role)]));
+    } else {
+      result.model = resolveModel(settings.model ?? 'inherit', role, loadAliases);
+      if (result.model === 'bot-default') throw new Error('bot-default 仅适用于 --host orca');
     }
     if (values['worktree-base']) {
       if (!worktree) throw new Error(`${role} 未配置 worktree: true`);
-      result[role].worktreeBase = worktreeBase(role, values);
-      result[role].worktreeSetup = { cwd: 'task-worktree-root', argv: [process.execPath, fileURLToPath(new URL('./worktree-codegraph.mjs', import.meta.url)), role] };
+      result.worktreeBase = worktreeBase(role, values);
+      result.worktreeSetup = { cwd: 'task-worktree-root', argv: [process.execPath, fileURLToPath(new URL('./worktree-codegraph.mjs', import.meta.url)), role] };
     }
+    return result;
   }
   if (reviewing) {
-    const { standards, spec } = result;
-    const dual = tier === 'full' || values.dual || standards.model !== spec.model || standards.worktree !== spec.worktree;
-    const reviewers = dual ? reviewRoles.map(axis => ({ ...result[axis], axes: [axis] }))
-      : [{ ...standards, role: 'review', axes: reviewRoles }];
+    const [standards, spec] = reviewRoles.map(axis => session(axis, values.repo));
+    const dual = tier === 'full' || values.dual || [...launchKeys, 'worktree'].some(key => standards[key] !== spec[key]);
+    const reviewers = dual ? [standards, spec].map(item => ({ ...item, axes: [item.role] })) : [{ ...standards, role: 'review', axes: reviewRoles }];
     return { tier, reviewers };
   }
-  return selected ? result[selected] : result;
+  return selected ? session(selected, values.repo) : Object.fromEntries(roles.map(role => [role, session(role)]));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

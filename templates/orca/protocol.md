@@ -56,6 +56,10 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 主控管理需求范围和跨端契约，各 bot 管理自己启动的 worker。加载 Orca 当前的 `orchestration` 指南后启动受监督任务，保留 Run/Task/Dispatch 标识。根据回执的 `next` 行动；等待时结束本轮，让 Orca 唤醒。发生失败或结果不明时按回执恢复，保留原请求，避免重复派单。
 
+每次新建执行或只读审查会话时，在 `orca orchestration worker-start` 的任务、工作树等参数之外，逐项传入对应 `workerArgs`（参数数组，不拼成 shell 字符串）。若没有 `--agent`，从 `orca bot list` 核实接单 bot 的实际工具并补一次 `--agent`。未给出的模型或强度不要自行补齐。不同工具的 reviewer 也在本 bot 管理下独立启动，不用当前工具的内置 subagent 代替。核对启动回执中的实际工具、模型与强度；不支持或不符时报告阻塞，不能静默替换。临时覆盖随本单交接，不调用 `bot set`。
+
+有 `resumeWorker` 或实际运行回执时，先核对原 Task、Dispatch 和工作树；返修向原会话续发，不向复用的终端追加启动参数。原 worker 无法续接时按恢复指南确认停写并 `transfer` 后再新派。复审新建的 reviewer 仍读最新派审配置。
+
 ## 数据库结构
 
 需求或实现取决于数据库结构时，已绑定数据库工具的 bot 用 `matt_db_schema` 的 `list_tables` 和 `describe_table` 核对相关表。独立 worker 在自己的会话中查找该工具；工具不可用时，把表名和待核实的字段或约束交回派发 bot。由 bot 查表后回传所需元数据。连接串只保存在项目父目录的私有配置中。

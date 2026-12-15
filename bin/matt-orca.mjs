@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { realpathSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { launchArgs } from '../templates/runtime/launch.mjs';
 import { createClient } from '../src/orca/cli.mjs';
 import { apply } from '../src/orca/install.mjs';
 import { doctor } from '../src/orca/doctor.mjs';
@@ -38,7 +39,10 @@ try {
     else {
       console.log(`${command}: ${result.status} · ${result.projectId}`);
       console.log(`共享工程约定 ${result.documents.agentDocs}\n需求规格 ${result.documents.specs}`);
-      for (const bot of result.bots) console.log(`${bot.role}: ${bot.name} · ${bot.status}${bot.home ? ` · ${bot.home}` : ''}`);
+      for (const bot of result.bots) {
+        const settings = launchArgs(bot.settings ?? {}).join(' ');
+        console.log(`${bot.role}: ${bot.name} · ${bot.status}${bot.agent ? ` · ${bot.agent}` : ''}${settings ? ` · 配置 ${settings}` : ''}${bot.home ? ` · ${bot.home}` : ''}`);
+      }
       if (result.database.enabledRoles.length) console.log(`数据库结构 MCP · ${result.database.enabledRoles.join('、')} · ${result.database.configPath}`);
       for (const item of result.applied ?? []) console.log(`applied ${item.action} ${item.path ?? item.name}`);
       for (const item of result.changes) console.log(`${item.action} ${item.path}`);

@@ -22,4 +22,5 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 - 评审前调查、原型或用例委派读[评审前委派](references/protocol.md#评审前委派)；跨 bot 派实现、启动 worker 或恢复回执读[实现派单与回执](references/protocol.md#实现派单与回执)。其他情况只读角色指向的相关段落。
 - 前后端直收或派修读父层 `references/dispatch.md` 公共正文和本端段。按 `references/ux.md` 核对适用的交互和业务限制。只排查交付定位证据即停；涉及跨端范围变更、风险升档或未决业务交 Matt。实现交付、返修、试合并和只审查按 `references/review.md` 在本端派独立只读审查。
 
-- 启动 worker 用本轮接单对应的 `session` 或 `reviewers`。跨端、派审参数不同或缺项时用 `node .matt/runtime/tasks.mjs context <键> --host orca` 加适用参数。无对应会话配置或另指定实现模型时用 `node .matt/runtime/sessions.mjs <architect|ux|frontend|backend> --host orca`，指定模型加 `--model <模型或别名>`。展开 `workerModelArgs`；空数组沿用本 bot 默认模型。
+- 每次新派 worker 或 reviewer 都从共同父目录取当前配置。有任务键用 `node .matt/runtime/tasks.mjs context <键> --host orca` 的 `session` 或 `reviewers`；刚取得的同参数 `intake` 也可用。无任务键或临时指定实现工具时用 `node .matt/runtime/sessions.mjs <matt|architect|ux|frontend|backend|quality> --host orca`，按需加 `--agent`、`--model`、`--effort`。`context` 上的这三项只覆盖派审。
+- 新建时按[派单与回执](references/protocol.md#实现派单与回执)展开 `workerArgs`，不重复加 `workerModelArgs`。有 `resumeWorker` 则核实并续接原 worker，不新建或换工具、模型、推理强度。配置不会授权新任务或改变角色职责。

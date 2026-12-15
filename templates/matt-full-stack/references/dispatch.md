@@ -16,7 +16,7 @@
 
 **Orca 代码审查。** 本单 `owner`（接单的前端或后端 bot 会话）收到实现结果后，在本 bot 内派只读 subagent 审查。直收且亲自实现时也另派 reviewer。接单方将同版审查报告和测试证据交回 `dispatcher`，直收单回报原聊天。单审、双审、返修复审和只审查请求按[审查指南](review.md)执行。
 
-**Orca bot 团队适配。** 实现会话解析命令追加 `--host orca`，本次指定模型时追加 `--model <模型或别名>`。`model: null` 时省略 worker 的 `--model`。交接和 worker 模型参数按 bot 安装的 `matt-orca` skill 执行。下文的 `inherit` 模型继承约定适用于其他宿主。
+**Orca bot 团队适配。** 实现会话解析命令 `sessions.mjs <角色>` 追加 `--host orca`，本次覆盖可加 `--agent <工具>`、`--model <模型或别名>`、`--effort <强度>`。按 `matt-orca` skill 传 `workerArgs`；有 `resumeWorker` 就续接原会话，不传新启动参数。下文的 `inherit` 约定适用于其他宿主。
 
 用本轮同键接单回执的 `environment.session`、`task.documents.files` 和 `environment.reviewers`；缺项时在共同父目录用 `node .matt/runtime/tasks.mjs context <键>`。未登记且无配置或另指定实现模型时用 `node .matt/runtime/sessions.mjs <角色>`。首次派单使用独立上下文的 subagent 或会话，只发本单；`inherit` 继承模型而非对话。`worktree: true` 时按[工作树指南](worktrees.md)固定起始提交和最终目标，由宿主创建并绑定工作树，随单传核对基线和初始化要求；`false` 复用指定 checkout。记录会话引用、模型来源和宿主已报告的实际模型（如有）、实际目录和 HEAD；无法满足时输出待派提示词。
 

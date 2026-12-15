@@ -9,7 +9,7 @@
 | 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
 | 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
 | 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
-| 派单模型、审查模型、独立工作树 | [会话与工作树](#会话与工作树) · `.matt/sessions.json`、`.matt/private/models.json` |
+| Bot、Worker、Reviewer 工具与模型、独立工作树 | [会话与工作树](#会话与工作树) · `.matt/orca.json`、`.matt/sessions.json`、`.matt/private/models.json` |
 | Orca 团队名称、仓库绑定、数据库权限 | [Orca 团队与数据库](#orca-团队与数据库) · `.matt/orca.json`、`.matt/private/database.json` |
 | 前端设计约定、扫描、代码索引 | [Impeccable 与 CodeGraph](#impeccable-与-codegraph) · 前端设计资产、各业务仓的索引配置 |
 | 浏览器用例、视觉模型、测试登录 | [浏览器验收](#浏览器验收) · `<任务包>/task.md`、`acceptance.md` 或父目录 `e2e/` |
@@ -177,11 +177,12 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 ## 会话与工作树
 
-`.matt/sessions.json` 由首次安装生成，`version` 为 `1`。在 `roles.<角色>` 下设置 `model` 和 `worktree`，下次派单时读取。通用宿主支持 `frontend`、`backend`、`standards`（规范审查）、`spec`（需求审查）；Orca 还支持 `architect` 和 `ux`。`standards` 和 `spec` 分别指定审查会话的设置，两者都采用被审端的团队约束。
+`.matt/sessions.json` 由首次安装生成，`version` 为 `1`。在 `roles.<角色>` 下设置 `model` 和 `worktree`，新派单时读取。通用宿主支持 `frontend`、`backend`、`standards`（规范审查）、`spec`（需求审查）；Orca 还支持 `matt`、`architect`、`ux` 和 `quality` 的 worker。两审查轴均使用被审端的团队约束。Orca 可在 `roles.frontend.reviewers` 或 `roles.backend.reviewers` 下按 `standards`、`spec` 覆盖共用设置，见[跨工具派单示例](ORCA_SETUP.md#4-模型规则)。
 
 | 设置 | 通用宿主 | Orca |
 |---|---|---|
-| `model` | 缺省为 `inherit`，也可填本工具的模型 ID 或 `@别名`。 | 本次 `--model` 优先于角色设置。缺省、`inherit` 或 `bot-default` 均使用接单 bot 的默认模型，启动 worker 时省略模型参数。 |
+| `agent`、`effort` | 不传给通用宿主。 | 工具 ID 和推理强度。本次 `--agent`、`--effort` 优先；换工具不带入其他工具的模型和强度。Worker 强度需要可解析的模型。 |
+| `model` | 缺省为 `inherit`，也可填本工具的模型 ID 或 `@别名`。 | 本次 `--model` 优先于角色设置。缺省、`inherit` 或 `bot-default` 使用同工具接单 bot 上次同步的默认模型；无托管模型时省略模型参数。 |
 | `worktree` | 布尔值。首次模板四个角色均为 `false`。 | 首次 Orca 模板前后端为 `true`，审查为 `false`。已有会话文件由项目维护；省略字段时为 `false`。 |
 | 别名映射 | 两种宿主都从本机 `.matt/private/models.json` 查找，例如 `@review` 对应 JSON 中的 `review` 键，值填实际模型 ID。 | 可用 `--models <映射文件>` 临时改用另一份；相对路径从父目录解析。 |
 
@@ -192,9 +193,10 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 位置 | 配置与使用方式 |
 |---|---|
 | 父目录 `.matt/orca.json` | 首次 Orca `apply` 生成。`version: 1`，`projectId` 默认从父目录名和路径摘要生成。`bots` 将 Matt、架构师、前端、后端和 Quality 映射到不同 bot 名；`bots.ux` 可选。自定义名字宜在创建前完成；项目 ID 最长 24、bot 名最长 40 字符，使用小写字母、数字和连字符。 |
+| 同文件 `botSettings.<角色>` | 可选 `agent`、`model`、`effort`。工具仅用于创建，已有工具不匹配时提示并跳过该 bot 的模型同步；`apply` 只同步显式配置且有变化的模型和强度。移除配置后 `apply` 停止管理，不重置 Orca。 |
 | 同文件 `repos.frontend`、`repos.backend` | 默认为 `null`，按 `workspace.json` 的仓路径发现。本机若有多个 Orca 项目指向同一仓，用 `orca repo list --json` 核实后填 `id:<项目ID>`。 |
 | 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
-| 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。bot 的默认模型、个人记忆与连接由 Orca 管理。 |
+| 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。未托管的默认值、个人记忆与连接由 Orca 管理。 |
 
 **团队 GitHub 改库登记。** 在绑定的后端仓根目录创建 `.github/db-changes.json`，填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}` 并替换为团队登记仓库地址。每个改库任务一条 `db-change` Issue。共用该库的成员使用同一 `database` 别名（默认 `development`）。旧 `issueUrl` 配置先清点旧登记再迁移。文件缺失或 `enabled: false` 时关闭。配置随业务仓共享，下次读取生效，`doctor --json` 的 `database.githubRegistry` 显示生效路径与开关。
 

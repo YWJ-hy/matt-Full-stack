@@ -1,8 +1,10 @@
 import { closeSync, mkdirSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { version } from '../release.mjs';
+import { launchArgs } from '../../templates/runtime/launch.mjs';
 import { encode, read, safePath, write } from './files.mjs';
 import { buildPlan, installerCommand, report, statePath, team } from './plan.mjs';
+import { syncBot } from './launch.mjs';
 import { installDatabaseDependencies, syncDatabaseBinding } from './database.mjs';
 
 export function apply(options) {
@@ -36,7 +38,13 @@ export function apply(options) {
     state.toolkitVersion = version;
     for (const bot of plan.bots) {
       if (!bot.home) continue;
-      state.bots[bot.role] = { ...state.bots[bot.role], id: bot.id, home: bot.home, files: bot.files };
+      const binding = state.bots[bot.role] ??= {};
+      if (binding.agent !== bot.agent) delete binding.synced;
+      Object.assign(binding, { id: bot.id, home: bot.home, files: bot.files, agent: bot.agent });
+      if (binding.synced) {
+        for (const key of ['model', 'effort']) if (!bot.settings?.[key]) delete binding.synced[key];
+        if (!Object.keys(binding.synced).length) delete binding.synced;
+      }
       delete state.offers[bot.role];
     }
     let previousState = read(plan.root, statePath);
@@ -46,6 +54,13 @@ export function apply(options) {
       previousState = next;
     };
     save();
+    for (const bot of plan.bots.filter(bot => bot.sync)) {
+      syncBot(bot, options.client);
+      const binding = state.bots[bot.role];
+      binding.synced = { ...binding.synced, ...bot.sync };
+      save();
+      applied.push({ action: 'bot-set', role: bot.role, name: bot.name, settings: bot.sync });
+    }
     if (plan.database.installDependencies) {
       installDatabaseDependencies(plan.root);
       applied.push({ action: 'install-dependencies', path: '.matt/runtime/database-mcp' });
@@ -65,7 +80,7 @@ export function apply(options) {
         // Persist before the external call. A lost reply must never cause another offer.
         state.offers[bot.role] = { name: bot.name, status: 'unknown' };
         save();
-        const receipt = options.client.run(['bot', 'create', '--offer', '--name', bot.name, '--purpose', purpose, '--does', does, '--reports', '向主控交回安装、派单、测试与审查的实际证据及阻塞项。']);
+        const receipt = options.client.run(['bot', 'create', '--offer', '--name', bot.name, '--purpose', purpose, '--does', does, '--reports', '向主控交回安装、派单、测试与审查的实际证据及阻塞项。', ...launchArgs(bot.settings ?? {})]);
         if (receipt.offered !== true) throw new Error(`${bot.name} 的创建卡片未得到明确回执，请在 Orca 核对；未自动重试`);
         state.offers[bot.role] = { name: bot.name, status: 'pending' };
         save();
