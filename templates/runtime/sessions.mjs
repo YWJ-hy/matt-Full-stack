@@ -4,7 +4,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { systemEnv } from './system-env.mjs';
-import { json } from './workspace-files.mjs';
+import { json, read } from './workspace-files.mjs';
+import { parseWorkflow, workflowPath } from './workflow.mjs';
 import { checkLaunch, launchArgs, launchKeys, resolveModel } from './launch.mjs';
 
 const repoRoles = ['frontend', 'backend'];
@@ -30,8 +31,10 @@ function load(file) {
 function roleSettings(value, label, allowReviewers = false) {
   const keys = [...launchKeys, 'worktree'];
   if (allowReviewers) keys.push('reviewers');
+  if (label === 'quality') keys.push('e2e');
   const settings = object(value, label, keys);
   checkLaunch(settings, label);
+  if (settings.e2e !== undefined) checkLaunch(object(settings.e2e, 'quality.e2e', launchKeys), 'quality.e2e');
   if (settings.worktree !== undefined && typeof settings.worktree !== 'boolean') throw new Error(`${label} 需要布尔 worktree`);
   if (settings.reviewers !== undefined) {
     const reviewers = object(settings.reviewers, `${label}.reviewers`, reviewRoles);
@@ -116,12 +119,13 @@ export function sessionPlan(args) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     models: { type: 'string' }, model: { type: 'string' }, agent: { type: 'string' }, effort: { type: 'string' },
     host: { type: 'string' }, repo: { type: 'string' }, 'worktree-base': { type: 'boolean' },
-    tier: { type: 'string' }, dual: { type: 'boolean' },
+    tier: { type: 'string' }, dual: { type: 'boolean' }, e2e: { type: 'boolean' },
     'target-branch': { type: 'string' }, 'start-sha': { type: 'string' }, 'requires-sha': { type: 'string', multiple: true },
   } });
   const [selected] = positionals;
   const roles = values.host === 'orca' ? orcaRoles : defaultRoles;
   const reviewing = selected === 'review';
+  if (values.e2e && (values.host !== 'orca' || selected !== 'quality')) throw new Error('--e2e 仅用于 quality --host orca');
   if (positionals.length > 1 || (selected !== undefined && !reviewing && !roles.includes(selected))) throw new Error('用法：sessions.mjs [角色|review] [--host orca] [--repo frontend|backend] [--models 映射文件] [--worktree-base]');
   if (!reviewing && (values.tier !== undefined || values.dual)) throw new Error('--tier、--dual 仅用于 review');
   const tier = values.tier ?? 'full';
@@ -142,7 +146,15 @@ export function sessionPlan(args) {
   let aliases;
   if (values.models !== undefined) aliases = object(load(values.models), '模型映射');
   const loadAliases = () => aliases ??= object(load('.matt/private/models.json'), '模型映射');
-  function session(role, repo) {
+  const execution = config.roles.quality?.e2e;
+  const configured = Boolean(Object.keys(execution ?? {}).length);
+  const enabled = () => parseWorkflow(read(workspace, workflowPath) ?? '').e2e.enabled;
+  if (values.e2e) {
+    if (!enabled()) return { mode: 'not-run' };
+    if (!configured) return { mode: 'direct' };
+    return session('quality', undefined, true);
+  }
+  function session(role, repo, e2e = false) {
     const settings = config.roles[role] ?? {};
     const review = reviewRoles.includes(role);
     const override = review && repo ? config.roles[repo]?.reviewers?.[role] : undefined;
@@ -155,8 +167,13 @@ export function sessionPlan(args) {
         result.repository = 'workspace';
         result.access = access[role];
       }
-      const layers = [['role', settings], ['role', override], ['dispatch', values]];
+      const layers = [['role', settings], ['role', e2e ? execution : override], ['dispatch', values]];
       Object.assign(result, workerLaunch(role, bindings?.[result.botRole], layers, loadAliases));
+      if (e2e) Object.assign(result, { mode: 'worker', worktree: false });
+      else if (role === 'quality' && configured && enabled()) {
+        if (selected) result.e2eConfigured = true;
+        else result.e2e = session(role, undefined, true);
+      }
       if (!selected && repoRoles.includes(role)) result.reviewers = Object.fromEntries(reviewRoles.map(axis => [axis, session(axis, role)]));
     } else {
       result.model = resolveModel(settings.model ?? 'inherit', role, loadAliases);
@@ -181,6 +198,7 @@ export function sessionPlan(args) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
+    console.log('quality --host orca --e2e → mode: not-run（关闭）| direct（原流程）| worker（本批 workerArgs），不启动。');
     console.log('sessions.mjs [frontend|backend|standards|spec|review|matt|architect|ux|quality] [--models 映射文件]\nOrca：--host orca [--agent 工具] [--model 模型或别名] [--effort 强度]；审查另需 --repo frontend|backend。\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
   } else try { console.log(JSON.stringify(sessionPlan(args), null, 2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }

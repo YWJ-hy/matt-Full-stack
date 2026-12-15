@@ -231,6 +231,8 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 ## 浏览器验收
 
+**Orca 可选分层**：[配置 Quality 执行模型](ORCA_SETUP.md#可选quality-分层验收)后，Quality 负责设计、异常分析与复杂判断，新 worker 按包批量执行。未配置保持原流程。父目录 `node .matt/runtime/tasks.mjs e2e-prepare|e2e-record|e2e-summary --help` 分别查询用例提取、单例记录、报告汇总的入参。脚本只准备和核验记录，不启动浏览器、派发会话或替代业务判断；`--real` 是执行者对真实验证的确认，不是脚本自动验证了页面语义。执行细则见父层 `references/acceptance.md`。
+
 **Orca 原生浏览器**按档位取用例。轻量单由接单方按 `task.md` 执行，普通和完整单由 Quality 分别按 `task.md` 和 `acceptance.md` 执行。用例随 `<specs>` 所在仓提交，脱敏结论写入 `delivery.md` 或任务卡。
 
 **Midscene** 从共同父目录读取下表文件。任务包中用任务卡或 `acceptance.md` 的用例 ID 关联 YAML 和 case 名。即使 `specs` 设在后端仓，业务 YAML 的位置仍是父目录 `e2e/cases/`。

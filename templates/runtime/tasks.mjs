@@ -19,6 +19,7 @@ import { documentLocations, roleConstraints } from './docs.mjs';
 import { systemEnv } from './system-env.mjs';
 import { commandHelp, guideTask, leanOutput, taskView } from './task-cli.mjs';
 import { prepareTask, startReceipt } from './task-prepare.mjs';
+import { batchSummary, prepareBatch, recordCase } from './task-e2e.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
@@ -40,7 +41,8 @@ const commands = {
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
   progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract'], deliver: ['at', 'actor', 'evidence'],
-  verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch', 'agent'], merged: ['at', 'actor', 'evidence'],
+  'e2e-prepare': ['candidate', 'deployment', 'target-branch'], 'e2e-record': ['id', 'result', 'observed', 'real', 'evidence'], 'e2e-summary': ['cases'],
+  verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch', 'agent', 'run'], merged: ['at', 'actor', 'evidence'],
   cancel: ['at', 'evidence'], hold: ['at', 'evidence', 'reason'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
   'design-hold': ['at', 'revision', 'question', 'option', 'recommendation', 'impact'],
   'design-answer': ['at', 'id', 'revision', 'via'],
@@ -276,6 +278,10 @@ function handoff(task, revision) {
   return { ...packet, ...reference, readiness: task.readiness, returns: task.returns };
 }
 
+function verificationContext(key, branches) {
+  return context(loadLedger(), key, { view: 'verify', 'target-branch': branches });
+}
+
 function recordOutcome(tasks, task, command, options) {
   if (task.status !== 'delivered' || options.actor !== task.dispatcher) throw new Error('由本单派发会话在本端交付后登记实际结果');
   const evidence = required(options.evidence, '固定版本、结果及其回执引用');
@@ -287,13 +293,17 @@ function recordOutcome(tasks, task, command, options) {
   if (!['passed', 'failed', 'unverified', 'not-run'].includes(result)) throw new Error('验收结果使用 passed、failed、unverified 或 not-run');
   const { candidate, targets, developmentBlockedBy, integrationBlockedBy, integrationIssue } = summary(tasks, task, targetReader(options['target-branch']));
   if (options.candidate !== candidate) throw new Error('请按实际受验版本核对组合，保留原回执并在换版后复验');
+  if (options.run !== undefined) {
+    const batch = batchSummary(root, options.run, verificationContext);
+    if (batch.key !== task.key || batch.candidate !== candidate || batch.result !== result) throw new Error('任务、候选或验收结果与 E2E 批次不符');
+  }
   if (result === 'passed' && integrationIssue) throw new Error(integrationIssue);
   if (result === 'passed' && (developmentBlockedBy.length || integrationBlockedBy.length)) throw new Error('依赖未就绪，无法登记组合验收通过');
   if (result === 'passed' && json(root, '.matt/workflow.json').e2e?.enabled !== true) throw new Error('E2E 已关闭，请记录实际验收结果');
   if (result === 'passed' && Object.values(targets).some(target => !target?.sha || (target.upstream && !target.upstreamSha))) {
     throw new Error('无法核实合并目标或其上游提交，请核对目标分支后复验');
   }
-  task.verification = { result, evidence, candidate, targets };
+  task.verification = { result, evidence, candidate, targets, run: options.run };
 }
 
 function checkCycle(tasks, key, needs, visited = new Set()) {
@@ -611,7 +621,7 @@ function main() {
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
   const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer'];
   if (!commands[command].includes('host')) multiple.push('agent');
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run', 'real', 'cases'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
   if (['intake', 'context', 'dispatch', 'begin'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
@@ -620,7 +630,7 @@ function main() {
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
   const result = execute(command, positionals, values, lean);
-  if (command === 'prepare' || values['dry-run']) return JSON.stringify(result);
+  if (command === 'prepare' || command.startsWith('e2e-') || values['dry-run']) return JSON.stringify(result);
   if (guide) guideTask(command === 'intake' ? result.task : result, values);
   if (values.view) return JSON.stringify(taskView(result, values.view));
   if (lean) return JSON.stringify(leanOutput(command, result));
@@ -630,6 +640,9 @@ function main() {
 }
 
 function execute(command, positionals, values, lean) {
+  if (command === 'e2e-prepare') return prepareBatch(root, positionals[0], values, verificationContext);
+  if (command === 'e2e-record') return withLock('tasks', () => recordCase(root, positionals[0], values, verificationContext));
+  if (command === 'e2e-summary') return batchSummary(root, positionals[0], verificationContext, values.cases);
   if (command === 'intake') return intake(positionals[0], values, lean);
   if (command === 'split') return splitReview(root, required(positionals[0], '需求 ID'), values);
   if (command === 'check') {

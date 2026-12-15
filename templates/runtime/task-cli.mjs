@@ -18,6 +18,9 @@ const help = {
   sent: ['登记已核实送达', 'at actor claim-id evidence'], receipt: ['登记送达不明，先核对再续接', 'at actor claim-id evidence'],
   accept: ['接单，不登记启动', 'at actor claim-id'], start: ['登记开工，已接单须附启动证据', 'at actor claim-id'],
   progress: ['登记阶段进展、实际树或契约', 'at actor evidence'], deliver: ['仅旧未分档任务交付', 'at actor evidence'],
+  'e2e-prepare': ['Orca Quality 提取同包用例 → mode、run、workerArgs、read；不启动', 'candidate deployment'],
+  'e2e-record': ['记录本批观察 → next；retry-read 只准重新观察一次，不重放写操作', 'id result observed'],
+  'e2e-summary': ['核对版本与通过证据，汇总缺项和异常 → result、next、report；不登记验收'],
   verify: ['登记受验组合实际结果，不执行验收', 'at actor candidate result evidence'], merged: ['登记已获授权且已合入的结果', 'at actor evidence'],
   hold: ['暂停或返修', 'at evidence'], cancel: ['核实停写后取消', 'at evidence'], follow: ['追加回报会话，不重派', 'return-to'],
   transfer: ['确认原执行者停写后转给新会话', 'at actor evidence'],
@@ -41,6 +44,8 @@ const descriptions = {
   worker: '实际 worker ID', evidence: '真实回执或证据引用', revision: '交接修订 handoffRevision', contract: 'readiness.contract.digest',
   tests: '测试结果引用', standards: '规范结论引用', spec: '需求结论引用', reviewer: 'ID:standards,spec 或 ID:单轴', unchecked: '未验证项',
   candidate: '受验时的 candidate', result: 'passed|failed|unverified|not-run', reason: 'rework|blocked', question: '原问题',
+  deployment: '核实过的实际部署版本对（脱敏）', cases: '附待执行用例与列名', run: '核对本次 E2E 批次 ID 与结果',
+  observed: '脱敏观察或阻塞原因', real: '确认真实组合、全部断言和必要读回；passed 必填',
   option: '可选答复', recommendation: '推荐及理由', impact: '影响范围', for: 'dispatch|worker|review',
   scope: '本次职责与范围', checkout: '实际工作树根路径', base: '起始完整 SHA', input: '固定待审 SHA 或补丁摘要及路径',
   receipt: 'Orca 启动回执 JSON 相对路径：key、claimId、worker、evidence、agent；隔离时 tree，指定时 model、effort', 'dry-run': '仅预检，不写记录',
@@ -48,9 +53,11 @@ const descriptions = {
 
 export function commandHelp(command, flags) {
   const [purpose, required = ''] = help[command];
-  const subject = ['pending', 'migrate'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
+  const subject = ['e2e-record', 'e2e-summary'].includes(command) ? ' <run>' :
+    ['pending', 'migrate'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
     ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'finalize'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
   const labels = { ...descriptions };
+  if (command === 'e2e-record') Object.assign(labels, { id: '用例 ID', result: 'passed|failed|unverified|retry-read', evidence: '相对 .matt/reports/<run>/ 的文件路径，用 / 分隔；passed 必填' });
   if (flags.some(([name]) => name === 'host')) labels.agent = '工具名（派审覆盖）';
   if (command === 'complete') labels.revision = '交付 SHA 或补丁摘要';
   if (command.startsWith('design-')) labels.revision = '方案修订';

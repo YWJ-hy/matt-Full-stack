@@ -268,6 +268,21 @@ Orca 运行器返回 `workerArgs` 参数数组，旧字段 `workerModelArgs` 仅
 
 `worker-start` 的 `--effort` 需要模型。不同工具的模型与强度支持不同，例如 OpenCode 只在核实过的已有工作树中支持指定模型，不支持强度。`plan` 和完整 `doctor` 对显式选择的工具检查本机安装情况，不验证账号权限或保证模型可用，以实际启动回执为准。给 bot 发送消息不能切换它的工具或模型；临时参数只用于独立会话。
 
+### 可选：Quality 分层验收
+
+在父目录 `.matt/sessions.json` 的 `roles` 中合并以下 `quality` 示例。先在 `.matt/private/models.json` 为 `@quality`、`@e2e` 分别映射可用的设计模型和轻量执行模型。常驻 Quality bot 的模型仍由 `botSettings.quality` 或 Orca 自身设置决定。
+
+```json
+{
+  "quality": {
+    "agent": "codex", "model": "@quality", "effort": "high",
+    "e2e": { "agent": "codex", "model": "@e2e", "effort": "low" }
+  }
+}
+```
+
+`node .matt/runtime/sessions.mjs quality --host orca --e2e` 预览新批次。E2E 关闭为 `not-run`，不解析执行别名、不派单；开启但没有 `quality.e2e` 或为空对象为 `direct`，仍由原负责人验收。非空配置为 `worker`：仅普通、完整单的执行阶段启用。优先级为临时参数 → `quality.e2e` → `quality` → 同工具 bot 默认；跨工具不继承模型和强度。执行配置只支持 `agent`、`model`、`effort`，不创建工作树。不修改已运行会话、轻量单分工、E2E 开关、浏览器 provider 或 Midscene 视觉模型。升级无需改配置。
+
 ## 5. 升级与恢复
 
 更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`，按第 3 节核对团队和 E2E 状态。已登记团队的配置文件升级可从普通终端进行，提出新 bot 卡片仍须主控会话。

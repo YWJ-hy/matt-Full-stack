@@ -55,9 +55,9 @@ export function planLaunches({ bots, settings, state, commands, sessions, pendin
     pending.push({ kind: 'bot-settings', role: bot.role, detail: `apply 将同步 ${bot.name} 的 ${launchArgs(changes).join(' ')}` });
   }
   for (const session of Object.values(sessions)) {
-    for (const target of [session, ...Object.values(session.reviewers ?? {})]) {
+    for (const target of [session, ...Object.values(session.reviewers ?? {}), ...(session.e2e ? [session.e2e] : [])]) {
       if (target.agentSource === 'role') agents.add(target.agent);
-      if (target.agentSource === 'role' || target.effort) {
+      if (target.agentSource === 'role' || target.effort || target.mode === 'worker') {
         requireFlags(commands, 'orchestration worker-start', launchKeys.filter(key => target[key]));
       }
     }

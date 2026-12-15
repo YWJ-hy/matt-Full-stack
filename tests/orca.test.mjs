@@ -643,6 +643,139 @@ function launchFixture() {
   return { ...team, updates, agents };
 }
 
+test('Quality 仅在启用并配置 E2E 后解析执行模型，保留原用例设计和其他角色设置', () => {
+  const team = launchFixture();
+  const { root } = team;
+  const cli = ['.matt/runtime/sessions.mjs', '--host', 'orca'];
+  const plan = (...args) => JSON.parse(run(root, process.execPath, [...cli, 'quality', ...args]));
+  const preview = () => buildPlan(team.options()).sessions.quality;
+  const quality = { agent: 'claude', model: 'design', effort: 'high', worktree: true };
+  const save = () => put(root, '.matt/sessions.json', { version: 1, roles: { quality } });
+  save();
+  const original = plan();
+  assert.deepEqual(plan('--e2e'), { mode: 'not-run' });
+  quality.e2e = { agent: 'codex', model: '@light', effort: 'low' };
+  save();
+  assert.deepEqual(preview(), original);
+  assert.deepEqual(plan('--e2e'), { mode: 'not-run' });
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  assert.deepEqual(plan(), { ...original, e2eConfigured: true });
+  assert.throws(preview, /models.json/);
+  put(root, '.matt/private/models.json', { light: 'small' });
+  const worker = plan('--e2e');
+  assert.deepEqual(preview().e2e, worker);
+  assert.deepEqual(worker.workerArgs, ['--agent', 'codex', '--model', 'small', '--effort', 'low']);
+  assert.deepEqual([worker.mode, worker.botRole, worker.access, worker.worktree], ['worker', 'quality', 'verification', false]);
+  assert.equal(plan('--e2e', '--model', 'override').model, 'override');
+  assert.match(run(root, process.execPath, [...cli, 'frontend', '--e2e'], 1), /仅用于 quality/);
+  for (const invalid of [null, [], { worktree: true }, { model: '' }, { effort: '-high' }]) {
+    quality.e2e = invalid;
+    save();
+    assert.throws(preview, /quality.e2e/);
+  }
+  quality.e2e = { agent: 'missing' };
+  save();
+  assert.deepEqual(plan('--e2e').workerArgs, ['--agent', 'missing']);
+  assert.throws(preview, /未检测到工具/);
+  quality.e2e = { effort: 'low' };
+  save();
+  assert.deepEqual(plan('--e2e').workerArgs, ['--agent', 'claude', '--model', 'design', '--effort', 'low']);
+  delete quality.e2e;
+  save();
+  assert.deepEqual(plan(), original);
+  assert.deepEqual(plan('--e2e'), { mode: 'direct' });
+  assert.deepEqual(team.updates, []);
+});
+
+function qualityBatch(tier) {
+  const { root, frontend } = fixture();
+  snapshot(frontend);
+  const key = 'frontend/filters';
+  const entry = '.matt/runtime/tasks.mjs';
+  const call = (...args) => JSON.parse(run(root, process.execPath, [entry, ...args]));
+  const denied = (...args) => run(root, process.execPath, [entry, ...args], 1);
+  const card = 'UX: none 沿用现状\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n| frontend/filters | S1 |\n';
+  const file = tier === 'standard' ? 'spec/filters/task.md' : 'spec/filters/acceptance.md';
+  put(root, 'spec/filters/task.md', card);
+  if (tier === 'standard') put(root, file, get(source, 'templates/spec/standard.md').split('## 分端职责')[0].trimEnd() + '\n| C1 | 查询 | 出现结果 |\n| C2 | 保存 | 重载后可见 |\n' + card + '## 交付记录\n');
+  else put(root, file, get(source, 'templates/spec/acceptance.md').replace('|---|---|---|---|---|', '$&\n| C1 | S1 | 业务员 | 保存 | 重载后可见 |'));
+  const { claimId } = call('dispatch', key, '--actor', 'matt', '--basis', 'chat-v1', '--tier', tier, '--return-to', 'chat');
+  call('start', key, '--at', '2', '--actor', 'owner', '--claim-id', claimId);
+  const reviewers = tier === 'standard' ? ['--reviewer', 'both:standards,spec'] : ['--reviewer', 'first:standards', '--reviewer', 'second:spec'];
+  call('complete', key, '--at', '3', '--actor', 'owner', '--revision', 'sha', '--tests', 'tested', '--standards', 'A', '--spec', 'B', ...reviewers, '--evidence', 'receipt');
+  const { candidate } = call('context', key, '--view', 'verify');
+  const prepare = ['e2e-prepare', key, '--candidate', candidate, '--deployment', 'ui-build-1 + api-build-3'];
+  const verify = ['verify', key, '--at', '4', '--actor', 'matt', '--candidate', candidate, '--result', 'passed', '--evidence', 'delivery'];
+  assert.equal(call(...prepare).mode, 'not-run');
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  assert.equal(call(...prepare).mode, 'direct');
+  assert.equal(existsSync(join(root, '.matt/reports')), false);
+  put(root, '.matt/sessions.json', { version: 1, roles: { quality: { e2e: { model: 'small' } } } });
+  return { root, frontend, call, denied, file, prepare, verify };
+}
+
+test('普通单批量验收拒绝漏测、缺证、覆盖失败和反复重试，异常退回 Quality', () => {
+  const { root, call, denied, prepare, verify } = qualityBatch('standard');
+  const { run: batch, read, count, report } = call(...prepare);
+  assert.equal(count, 2);
+  assert.deepEqual(call(...read).pending, ['C1', 'C2']);
+  const first = ['e2e-record', batch, '--id', 'C1', '--observed', '查询结果', '--result', 'passed'];
+  assert.match(denied(...first), /--real/);
+  assert.match(denied(...first, '--real', '--evidence', '../file'), /无效受管路径/);
+  put(root, `.matt/reports/${batch}/result.txt`, 'synthetic result');
+  const pass = [...first, '--real', '--evidence', 'result.txt'];
+  assert.equal(call(...pass).next, 'continue');
+  assert.match(denied(...pass), /已登记/);
+  assert.deepEqual(call(...read).cases.map(item => item.id), ['C2']);
+  assert.match(denied(...verify, '--run', batch), /批次不符/);
+  const retry = ['e2e-record', batch, '--id', 'C2', '--observed', '读回超时', '--result', 'retry-read'];
+  assert.equal(call(...retry).next, 'retry-read');
+  assert.equal(call(...retry).next, 'quality');
+  assert.match(denied(...retry), /已登记/);
+  const incomplete = call('e2e-summary', batch);
+  assert.deepEqual([incomplete.result, incomplete.next, incomplete.passed], ['unverified', 'quality', 1]);
+  assert.equal(incomplete.exceptions[0].id, 'C2');
+  assert.equal(JSON.parse(get(root, report)).cases[1].attempts.length, 2);
+  const failed = call(...prepare).run;
+  assert.equal(call('e2e-record', failed, '--id', 'C1', '--observed', '返回错误', '--result', 'failed').next, 'quality');
+  assert.equal(call('e2e-summary', failed).result, 'failed');
+  assert.equal(call('e2e-summary', failed, '--cases').next, 'quality');
+  assert.match(denied(...verify, '--run', failed), /批次不符/);
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'midscene' } });
+  assert.match(denied('e2e-summary', batch), /执行工具/);
+  put(root, '.matt/workflow.json', { e2e: { enabled: false, provider: 'orca' } });
+  assert.equal(call(...prepare).mode, 'not-run');
+  assert.match(denied('e2e-record', failed, '--id', 'C2', '--result', 'unverified', '--observed', '关闭'), /E2E 开关/);
+  assert.equal(call('list', 'frontend/filters')[0].version, 4);
+});
+
+test('完整单 E2E 固定候选、用例和证据，配置变更只影响新批次，只有派发者能登记', () => {
+  const { root, frontend, file, call, denied, prepare, verify } = qualityBatch('full');
+  const { run: batch, read, workerArgs } = call(...prepare);
+  assert.deepEqual(workerArgs, ['--model', 'small']);
+  assert.deepEqual(call(...read).cases[0].inputs, ['S1', '业务员', '保存']);
+  put(root, '.matt/sessions.json', { version: 1, roles: { quality: { e2e: { model: 'new' } } } });
+  const later = call(...prepare);
+  assert.deepEqual(later.workerArgs, ['--model', 'new']);
+  const evidence = `.matt/reports/${batch}/proof.txt`;
+  put(root, evidence, 'read back');
+  call('e2e-record', batch, '--id', 'C1', '--result', 'passed', '--real', '--observed', '已读回', '--evidence', 'proof.txt');
+  assert.equal(call('e2e-summary', batch).result, 'passed');
+  put(root, evidence, 'changed');
+  assert.match(denied(...verify, '--run', batch), /证据变化/);
+  put(root, evidence, 'read back');
+  const cases = get(root, file);
+  put(root, file, cases + '\n修改预期');
+  assert.match(denied(...verify, '--run', batch), /用例版本/);
+  put(root, file, cases);
+  assert.match(denied(...verify.map(arg => arg === 'matt' ? 'worker' : arg), '--run', batch), /派发会话/);
+  assert.equal(call(...verify, '--run', batch).verification.run, batch);
+  assert.equal(call('e2e-summary', batch).result, 'passed');
+  put(frontend, 'new.txt', 'new target');
+  snapshot(frontend);
+  assert.match(denied('e2e-summary', batch), /受验候选/);
+});
+
 test('按角色创建 Orca 卡片，只向已核实的本机 bot 同步变动，工具不符不重建', () => {
   const team = launchFixture();
   const settings = team.config.botSettings = {
