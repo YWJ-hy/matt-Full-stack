@@ -8,6 +8,38 @@ export function packageId(name) {
   return number ? `T${number}` : name;
 }
 
+export function packageIds(dir) {
+  return readdirSync(dir, { withFileTypes: true }).filter(entry => entry.isDirectory())
+    .map(entry => packageId(entry.name)).filter(id => /^T\d+$/i.test(id));
+}
+
+export function rows(text, header, file, expected) {
+  const lines = text.split(/\r?\n/).map(line => line.trim());
+  const cells = line => line.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/^`([^`]+)`$/, '$1'));
+  const starts = lines.flatMap((line, index) => line.startsWith('|') && cells(line)[0] === header ? [index] : []);
+  const start = starts[0];
+  if (starts.length !== 1 || !lines[start + 1]?.startsWith('|')) throw new Error(`${file} 需要唯一的「${header}」表`);
+  const columns = cells(lines[start]);
+  const width = columns.length;
+  const minimum = { '场景 ID': 4, '接单端': 3, '用例 ID': 5, '能力 ID': 4 };
+  if ((expected && columns.join('|') !== expected.join('|')) || width < minimum[header] ||
+      (['接单端', '用例 ID'].includes(header) && columns[1] !== '场景 ID')) {
+    throw new Error(`${file} 请沿用模板的「${header}」表列顺序`);
+  }
+  const divider = cells(lines[start + 1]);
+  if (divider.length !== width || divider.some(value => !/^:?-+:?$/.test(value))) throw new Error(`${file}「${header}」表分隔行无效`);
+  const result = new Map();
+  for (let index = start + 2; lines[index]?.startsWith('|'); index++) {
+    const row = cells(lines[index]);
+    if (row.length !== width || row.some(value => !value) || !/^[\p{L}\p{N}_.-]+$/u.test(row[0]) || result.has(row[0])) {
+      throw new Error(`${file}:${index + 1} 请核对列数、空值和重复或无效的${header}：${row[0]}`);
+    }
+    result.set(row[0], row);
+  }
+  if (!result.size) throw new Error(`${file}「${header}」表没有内容`);
+  return result;
+}
+
 export function canonicalKey(key) {
   const [role, requirement, code, ...rest] = key.split('/');
   if (rest.length || !/^(?:task|t)\d+$/i.test(code)) return key;

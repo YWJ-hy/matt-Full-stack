@@ -3,6 +3,8 @@ import { dirname, resolve } from 'node:path';
 import { digest, encode, json, safePath, write } from './files.mjs';
 import { botRoot, checkBotHome, mattSession } from './plan.mjs';
 import { requireReviewChoice } from '../../templates/runtime/ux-review.mjs';
+import { requireSplit } from '../../templates/runtime/task-split.mjs';
+import { validDirectoryId } from '../../templates/runtime/task-spec.mjs';
 
 // Original needs and draft specs can be delegated before implementation approval.
 export function delegateReview({ root, client, role, request, requirement, subject, bodyFile, chat = 'new', homes = botRoot(), cwd = process.cwd() }) {
@@ -34,6 +36,10 @@ export function delegateReview({ root, client, role, request, requirement, subje
   if (design) {
     const saved = existing();
     if (saved) return saved;
+  }
+  if (role === 'quality' || (role === 'architect' && requirement !== undefined)) {
+    const id = requirement ?? request.split('/')[0];
+    if (requirement !== undefined || validDirectoryId(id)) requireSplit(root, id, { prepared: role === 'quality' });
   }
   const available = candidate => {
     const matches = local.filter(bot => bot.name.toLowerCase() === config.bots[candidate]);

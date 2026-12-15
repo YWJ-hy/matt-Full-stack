@@ -151,7 +151,9 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护变化的接口契约。完整单由 Quality 在评审前维护 `acceptance.md`，交付时在 `delivery.md` 记录版本、结果和证据位置。普通单可按需另用 `delivery.md`。 |
 | `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |
 
-新完整功能单用 `shared.md` 的 `Coverage: v1` 启用结构检查。升级不改已有需求和定制模板。使用自定义模板的新单也须按父层 `.agents/skills/matt-full-stack/references/coverage.md` 填三张表；如要迁移旧单，先核对范围与版本，不直接修改在途记录。`node .matt/runtime/tasks.mjs check <需求ID>` 检查分配和用例，`context <任务键>` 查看当前摘要与未就绪能力，`finalize <需求ID>` 查看实际覆盖与未登记键。校验不替代业务确认或真实联调。
+新完整功能单在 `shared.md` 用 `Coverage: v1` 和 `Split: v1` 两行启用结构检查和拆分预审。多任务先写 `tasks.md` 的 `## 拆分预案`，用 `node .matt/runtime/tasks.mjs split <需求ID>` 查看状态和简介，按父层 `.agents/skills/matt-full-stack/references/tasks.md` 确认后再建包。回执在 `.matt/private/task-splits/`，不代替业务批准。无需新增项目配置。
+
+升级不改已有需求和定制模板。使用自定义模板的新单也须加上述两行并按父层 `.agents/skills/matt-full-stack/references/coverage.md` 填三张表；旧单不补标记或重审。`node .matt/runtime/tasks.mjs check <需求ID>` 检查分配和用例，`context <任务键>` 查看当前摘要与未就绪能力，`finalize <需求ID>` 查看实际覆盖与未登记键。校验不替代业务确认或真实联调。
 
 `check <需求ID> --session <ID>` 首次返回完整映射。仍持有已核对结果时加 `--if-revision <coverageRevision>`，每次重做结构检查，仅同会话同版且无结构错误时返回 `brief: true`、场景计数及全部未就绪依赖 `blocked`。修订覆盖本端与公共规格正文、`api.md` 及显式 `API-File`，不含交付日志，其他附件另核。变化、缺依据或 `reuseIssue` 时展开完整结果，结构错误仍以非零状态退出。需要完整结果直接去掉条件参数。
 

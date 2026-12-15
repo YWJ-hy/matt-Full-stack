@@ -1,36 +1,11 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { relative } from 'node:path';
-import { canonicalKey, packageId, specLocation, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { canonicalKey, packageIds, rows, specLocation, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { requireSplit } from './task-split.mjs';
 import { findTask } from './task-store.mjs';
 import { digest, read } from './workspace-files.mjs';
 
 const phases = ['development', 'integration', 'acceptance'];
-
-function rows(text, header, file) {
-  const lines = text.split(/\r?\n/).map(line => line.trim());
-  const cells = line => line.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/^`([^`]+)`$/, '$1'));
-  const starts = lines.flatMap((line, index) => line.startsWith('|') && cells(line)[0] === header ? [index] : []);
-  const start = starts[0];
-  if (starts.length !== 1 || !lines[start + 1]?.startsWith('|')) throw new Error(`${file} 需要唯一的「${header}」表`);
-  const columns = cells(lines[start]);
-  const width = columns.length;
-  const minimum = { '场景 ID': 4, '接单端': 3, '用例 ID': 5, '能力 ID': 4 };
-  if (width < minimum[header] || (['接单端', '用例 ID'].includes(header) && columns[1] !== '场景 ID')) {
-    throw new Error(`${file} 请沿用模板的「${header}」表列顺序`);
-  }
-  const divider = cells(lines[start + 1]);
-  if (divider.length !== width || divider.some(value => !/^:?-+:?$/.test(value))) throw new Error(`${file}「${header}」表分隔行无效`);
-  const result = new Map();
-  for (let index = start + 2; lines[index]?.startsWith('|'); index++) {
-    const row = cells(lines[index]);
-    if (row.length !== width || row.some(value => !value) || !/^[\p{L}\p{N}_.-]+$/u.test(row[0]) || result.has(row[0])) {
-      throw new Error(`${file}:${index + 1} 请核对列数、空值和重复或无效的${header}：${row[0]}`);
-    }
-    result.set(row[0], row);
-  }
-  if (!result.size) throw new Error(`${file}「${header}」表没有内容`);
-  return result;
-}
 
 function document(folder, name) {
   const text = folder && read(folder, name);
@@ -42,12 +17,13 @@ function requirement(root, id, required) {
   if (!validDirectoryId(id)) throw new Error('需要单段需求 ID');
   const { dir } = specLocation(root, id);
   const shared = existsSync(dir) ? read(dir, 'shared.md') : null;
+  const split = requireSplit(root, id, { dir, shared, prepared: true });
   const marks = shared?.match(/^Coverage:.*$/gm) ?? [];
   if (!marks.length && !required) return null;
   if (marks.length !== 1 || marks[0].trim() !== 'Coverage: v1') throw new Error('新完整单需要在 shared.md 单独写一行 Coverage: v1');
   const section = shared.split(/^## 用户场景[ \t]*\r?$/m);
   if (section.length !== 2) throw new Error('shared.md 需要唯一的「用户场景」小节');
-  return { dir, scenes: rows(section[1].split(/^## /m, 1)[0], '场景 ID', 'shared.md') };
+  return { dir, split, scenes: rows(section[1].split(/^## /m, 1)[0], '场景 ID', 'shared.md') };
 }
 
 function externalInputs(dir, card, roles) {
@@ -75,10 +51,14 @@ function externalInputs(dir, card, roles) {
   return inputs.sort((left, right) => phases.indexOf(left.phase) - phases.indexOf(right.phase));
 }
 
-function assignment(root, key, { dir, scenes }) {
+function assignment(root, key, { dir, scenes, split }) {
   const { folder } = taskDocuments(root, key);
   const card = document(folder, 'task.md');
   const roles = rows(card, '接单端', 'task.md');
+  const proposed = split?.get(canonicalKey(key).split('/')[2] ?? 'root');
+  if (split && (!proposed || proposed[3] !== (roles.size === 2 ? '前后端' : roles.has('frontend') ? '前端' : '后端'))) {
+    throw new Error('任务编号或接单端与已确认的拆分预案不一致');
+  }
   const cases = rows(document(folder, 'acceptance.md'), '用例 ID', 'acceptance.md');
   const assigned = new Map();
   const keys = [];
@@ -109,7 +89,7 @@ function assignment(root, key, { dir, scenes }) {
   }
   const contract = roles.size === 2 && !exceptions.length;
   const scope = digest(JSON.stringify([mapping.map(item => scenes.get(item.scene)), [...roles], [...cases], exceptions,
-    inputs.map(({ role, phase, name, minimum, provider }) => [role, phase, name, minimum, provider])]));
+    inputs.map(({ role, phase, name, minimum, provider }) => [role, phase, name, minimum, provider]), ...(proposed ? [proposed] : [])]));
   return { keys, mapping, contract, inputs, scope };
 }
 
@@ -126,8 +106,8 @@ export function taskPlan(root, key, required = false) {
 
 export function checkCoverage(root, id) {
   const spec = requirement(root, id, true);
-  const packages = readdirSync(spec.dir, { withFileTypes: true }).filter(entry => entry.isDirectory() && /^T\d+$/i.test(packageId(entry.name)));
-  const keys = packages.length ? packages.map(entry => canonicalKey(`frontend/${id}/${packageId(entry.name)}`)) : [`frontend/${id}`];
+  const packages = packageIds(spec.dir);
+  const keys = packages.length ? packages.map(code => canonicalKey(`frontend/${id}/${code}`)) : [`frontend/${id}`];
   const issues = [];
   if (packages.length && read(spec.dir, 'task.md') !== null) issues.push('不要混用根任务和编号分包');
   const plans = [];

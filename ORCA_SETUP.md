@@ -192,7 +192,9 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 ### 需求评审与本机 UX 预览
 
-Matt 按风险分流：轻量单直接交责任端，普通单用一张 `task.md` 确认行为和用例，按需补专业意见。完整单用 `delegate-review --to architect` 派架构师调查，再用 `--to quality` 设计同版用例。E2E 关闭时派发者直接汇总，不重复派 Quality 收尾。遇到新页面或未定稿交互，Matt 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
+Matt 按风险分流：轻量单直接交责任端，普通单用一张 `task.md` 确认行为和用例，按需补专业意见。完整单用 `delegate-review --to architect` 派架构师调查。新多任务先按[拆分预审](templates/matt-full-stack/references/tasks.md#拆分预审)在原用户会话展示简介；确认后在原架构师聊天续派建包，再用 `--to quality` 设计同版用例。续派建包和派用例时附 `--requirement <需求ID>`。只确认拆分不授权开工。旧单不补审，升级无需修改配置。
+
+E2E 关闭时派发者直接汇总，不重复派 Quality 收尾。遇到新页面或未定稿交互，Matt 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
 
 原型交回或改版后，Matt **直接在发起需求的本机 Orca 原会话**从自己的 bot home 执行：
 

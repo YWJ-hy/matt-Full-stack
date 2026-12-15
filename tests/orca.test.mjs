@@ -885,6 +885,52 @@ test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用
   assert.ok(!existsSync(join(f.root, '.matt/private/tasks.json')));
 });
 
+test('Orca 拆分未确认时只派调查，确认后原聊天建包、齐包才派 Quality', () => {
+  const team = fixture();
+  const homes = installAll(team);
+  const requirement = 'booking';
+  const dir = join(team.root, 'spec', requirement);
+  const bodyFile = join(homes.matt, 'split.txt');
+  put(homes.matt, 'split.txt', '请核对本版范围。');
+  put(dir, 'shared.md', 'Coverage: v1\nSplit: v1\n');
+  const preview = '## 拆分预案\n| 任务 ID | 任务名称 | 工作简介 | 涉及端 | 依赖 |\n|---|---|---|---|---|\n' +
+    '| T01 | 预约 | 可完成预约 | 前后端 | 无 |\n| T03 | 签到 | 可完成签到 | 前端 | T01 |\n';
+  put(dir, 'tasks.md', preview);
+  const sent = [], list = team.client.run;
+  team.client.run = args => {
+    if (args[0] !== 'orchestration') return list(args);
+    sent.push(args);
+    return { messageId: `msg-${sent.length}` };
+  };
+  const initial = { ...team.options('matt', homes.matt), role: 'architect', request: 'booking/v1', subject: '预约', bodyFile };
+  const draft = { ...initial, requirement, request: 'booking/packages-v1', chat: 'original' };
+  const quality = { ...initial, requirement, request: 'booking/cases-v1', role: 'quality' };
+  assert.equal(delegateReview(initial).messageId, 'msg-1');
+  assert.throws(() => delegateReview(draft), /拆分预案/);
+  assert.throws(() => delegateReview(quality), /拆分预案/);
+  assert.throws(() => delegateReview({ ...quality, requirement: undefined }), /拆分预案/);
+  assert.equal(sent.length, 1);
+  const chat = randomUUID(), profile = temp('split-orca-');
+  const args = ['.matt/runtime/tasks.mjs', 'split', requirement];
+  const question = JSON.parse(run(team.root, process.execPath, [...args, '--return-to', `codex:${chat}`]));
+  put(profile, `sessions/2026/01/01/rollout-example-${chat}.jsonl`, [
+    { type: 'session_meta', payload: { id: chat } },
+    { type: 'event_msg', payload: { type: 'user_message', message: question.reply } },
+  ].map(event => JSON.stringify(event)).join('\n'));
+  execFileSync(process.execPath, [...args, '--id', question.id, '--via', 'codex'], { cwd: team.root, env: { ...process.env, CODEX_HOME: profile } });
+  assert.equal(delegateReview(draft).messageId, 'msg-2');
+  assert.equal(sent[1][5], 'original');
+  assert.throws(() => delegateReview(quality), /正式任务包/);
+  put(dir, 'task1/task.md', '预约');
+  put(dir, 'task3-签到/task.md', '签到');
+  assert.equal(delegateReview(quality).messageId, 'msg-3');
+  assert.equal(sent[2][3], 'bot:bot-quality');
+  put(dir, 'tasks.md', preview.replace('可完成签到', '可撤销签到'));
+  assert.throws(() => delegateReview({ ...quality, request: 'booking/cases-v2' }), /拆分预案/);
+  assert.equal(sent.length, 3);
+  assert.ok(!existsSync(join(team.root, '.matt/private/tasks.json')));
+});
+
 test('用户先选方案才委派设计；UX 暂停转前端，恢复只影响新单', () => {
   const f = fixture(), homes = installAll(f), profile = temp('design-choice-');
   put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'docs/agents', specs: 'specs' });

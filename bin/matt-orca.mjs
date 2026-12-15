@@ -19,6 +19,7 @@ try {
   if (values.help || !command) {
     console.log('日常接单：从已登记的 bot home 执行 doctor --quick --workspace <父目录> [--json]；团队就绪检查用完整 doctor。');
     console.log('合并接单：doctor --quick --intake --workspace <父目录> --json [--task <本端任务键> [--revision <交接修订>]] [--pending] [--session <会话> [--if-revision <环境修订>] [--if-pending <待办修订>]]');
+    console.log('拆分预审：架构师初查只传 --request <需求ID>/v1；确认后续派正式建包和委派 Quality 时另传 --requirement <需求ID>。');
     console.log('用法：node bin/matt-orca.mjs plan|apply|doctor --workspace <已初始化的父目录> [--json]\nplan 只读预览；apply 可重复安装/升级，从主控 bot 会话提出创建卡片；doctor 只读校验。\n评审前委派：node bin/matt-orca.mjs delegate-review --workspace <父目录> --to architect|quality --request <请求标识> --subject <主题> --body-file <正文路径> [--chat <已有聊天ID>] [--json]\n设计委派：delegate-review --workspace <父目录> --to design --requirement <需求ID> --subject <主题> --body-file <正文路径> [--json]\nUX 原型预览：node bin/matt-orca.mjs preview-ux --workspace <父目录> --request <需求ID> [--json]\n退出码：0 成功，1 错误/冲突，2 apply/doctor 仍有待处理项。');
   } else if (command === 'preview-ux' && positionals.length === 1) {
     const result = await previewUx({ root: realpathSync(values.workspace), request: values.request, client: createClient() });

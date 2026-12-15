@@ -46,13 +46,15 @@
 |---|---|---|
 | 轻量 `fast` | 指定按钮文案 | 责任端凭已授权任务卡实施，每仓一位独立 reviewer |
 | 普通 `standard` | 复用现有字段和权限，增加可选筛选条件 | Matt 用[一张卡](templates/spec/standard.md)确认分端职责和用例，接口有变化再附契约，每仓一位独立 reviewer |
-| 完整 `full` | 权限、迁移、关键状态流转、并发或业务规则未定 | 架构师调查拆包、Quality 前置设计用例，每仓两位独立 reviewer |
+| 完整 `full` | 权限、迁移、关键状态流转、并发或业务规则未定 | 架构师调查，多任务先确认再拆包，Quality 前置设计用例，每仓两位独立 reviewer |
 
 单审仍分别报告规范和需求结论。两轴模型或工作树不兼容、用户要求双审时分开派。风险上升就暂停受影响的任务，补齐批准和验证。E2E 关闭时由派发者汇总，不额外派 Quality 收尾；开启时轻量单由接单方执行，普通和完整单由 Quality 执行。
 
-完整功能单交给 Matt，由 Matt 派架构师分析。需求包已有接口、表或交互设计时，按[已有设计的接收规则](templates/matt-full-stack/references/tasks.md#接收已有设计)沿用定稿，集中确认缺项和业务冲突。架构师核对现行代码与旧规则，在 `spec/<需求>/` 按可验收的业务结果准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。Matt 集中确认业务预期和任务范围。跨端任务由后端通过 `api.md` 交接契约和修订，前后端使用同版定义并行开发。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
+**多任务先看预案。** 新完整需求默认 1 项，按可独立验收的业务结果计数，不按前后端或测试拆分。拟拆 2 项起，Matt 在原会话列出每项工作简介、涉及端和依赖。建议最多 5 项，超过须说明理由，达到 10 项再给分期建议。可以直接要求「把 T02 合到 T01，T04 下期再做」。Matt 更新后重新展示，按提示确认本版才建包。确认拆分不等于批准开工。单项、轻量单、普通单及旧需求续做不加这轮确认。见[拆分预审](templates/matt-full-stack/references/tasks.md#拆分预审)。
 
-Matt 默认按一项需求处理。不同业务结果值得分批交付时才列子任务；只有一个结果但需要先验证技术风险时，在同一任务下列阶段。你可以只批准其中几项。也可以直接在前端或后端 bot 提问、排查、授权局部修复，进展回到发起的会话。两个入口共用派单记录。用 `node .matt/runtime/tasks.mjs list` 查找已有任务，或用 `node .matt/runtime/tasks.mjs context frontend/filters` 查看单个任务的文档、依赖、审查计划和下一步。Orca 追加 `--host orca`。
+完整功能单交给 Matt，由 Matt 派架构师分析。需求包已有接口、表或交互设计时，按[已有设计的接收规则](templates/matt-full-stack/references/tasks.md#接收已有设计)沿用定稿，集中确认缺项和业务冲突。架构师核对现行代码与旧规则，在 `spec/<需求>/` 按确认范围准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。Matt 集中确认业务预期和任务范围。跨端任务由后端通过 `api.md` 交接契约和修订，前后端使用同版定义并行开发。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
+
+开工时可以只批准其中几项。也可以直接在前端或后端 bot 提问、排查、授权局部修复，进展回到发起的会话。两个入口共用派单记录。用 `node .matt/runtime/tasks.mjs list` 查找已有任务，或用 `node .matt/runtime/tasks.mjs context frontend/filters` 查看单个任务的文档、依赖、审查计划和下一步。Orca 追加 `--host orca`。
 
 要回顾某个需求，在同一目录运行 `node .matt/runtime/tasks.mjs history <需求 ID>`。例如 `history ticket-claim` 会按时间列出该需求前后端在各次会话登记的事件。升级后的首次任务写入会自动把旧记录按需求拆分，也可运行 `node .matt/runtime/tasks.mjs migrate` 提前迁移。
 

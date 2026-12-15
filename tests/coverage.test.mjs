@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { source } from '../src/release.mjs';
@@ -37,6 +39,121 @@ function fixture() {
   };
   return { root, path, template, shared, cases, card, pack, call, denied, start };
 }
+
+function splitSession({ root, call }) {
+  const chat = randomUUID();
+  const profile = temp('split-chat-');
+  const ask = () => call('split', '排班', '--return-to', `codex:${chat}`);
+  const answer = (question, message = question.reply, status = 0) => {
+    put(profile, `sessions/2026/01/01/rollout-example-${chat}.jsonl`, [
+      { type: 'session_meta', payload: { id: chat } },
+      { type: 'event_msg', payload: { type: 'agent_message', message: question.reply } },
+      { type: 'event_msg', payload: { type: 'user_message', message } },
+    ].map(event => JSON.stringify(event)).join('\n'));
+    const result = spawnSync(process.execPath, ['.matt/runtime/tasks.mjs', 'split', '排班', '--id', question.id, '--via', 'codex'],
+      { cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, CODEX_HOME: profile } });
+    assert.equal(result.status, status, result.stderr);
+    return status ? result.stderr : JSON.parse(result.stdout);
+  };
+  return { ask, answer };
+}
+
+const proposalRows = count => Array.from({ length: count }, (_, index) =>
+  `| T${String(index + 1).padStart(2, '0')} | 排班 ${index + 1} | 成员可领取第 ${index + 1} 组排班 | 后端 | ${index ? 'T01' : '无'} |`).join('\n');
+
+test('多任务预审绑定用户、简介和依赖，确认后才可按编号与接单端建包派发', () => {
+  const project = fixture();
+  const { root, path, template, pack, call, denied, shared } = project;
+  const { ask, answer } = splitSession(project);
+  const key = 'backend/排班/T01';
+  const draft = template('tasks', proposalRows(2));
+  put(path, 'tasks.md', draft);
+  const preview = call('split', '排班');
+  assert.equal(preview.status, 'pending');
+  assert.equal(preview.count, 2);
+  assert.ok(preview.preview.includes(proposalRows(2)));
+  assert.ok(!preview.preview.includes('执行计划'));
+  assert.ok(!existsSync(join(root, '.matt/private/task-splits')));
+  const question = ask();
+  assert.deepEqual(ask(), question);
+  assert.match(denied('split', '排班', '--return-to', 'another-chat'), /原用户会话/);
+  assert.match(answer(question, '把 T02 合到 T01', 1), /待用户确认/);
+  assert.match(denied('check', '排班'), /拆分预案/);
+  assert.match(denied('approve', key, ...approval), /拆分预案/);
+  assert.match(denied('dispatch', key, ...dispatcher, ...approval), /拆分预案/);
+  assert.deepEqual(call('list'), []);
+  assert.ok(!existsSync(join(path, 'task1')));
+  put(path, 'shared.md', shared.replace('Split: v1', ''));
+  assert.match(denied('split', '排班'), /不能绕过/);
+  put(path, 'shared.md', shared);
+  const edited = draft.replace('第 1 组排班', '本周排班');
+  put(path, 'tasks.md', edited);
+  assert.match(answer(question, question.reply, 1), /已变化/);
+  const next = ask();
+  assert.notEqual(next.id, question.id);
+  assert.match(answer(next, question.reply, 1), /待用户确认/);
+  assert.equal(answer(next).status, 'confirmed');
+  assert.deepEqual(call('list'), []);
+  pack(join(path, 'task1-成员'));
+  assert.match(denied('check', '排班'), /正式任务包/);
+  pack(join(path, 'task02'));
+  put(path, 'tasks.md', edited + '\n确认后填写的执行计划\n');
+  assert.equal(call('check', '排班').packages.length, 2);
+  const card = get(path, 'task02/task.md');
+  put(path, 'task02/task.md', card.replace('| backend |', '| frontend |'));
+  assert.match(denied('check', '排班'), /接单端与已确认/);
+  put(path, 'task02/task.md', card);
+  assert.equal(call('approve', key, ...approval).status, 'approved');
+  put(path, 'tasks.md', edited.replace('| 后端 | T01 |', '| 后端 | 无 |'));
+  assert.match(denied('claim', key, '--at', '1', ...dispatcher), /拆分预案/);
+  assert.equal(answer(ask()).status, 'confirmed');
+  assert.equal(call('claim', key, '--at', '1', ...dispatcher).status, 'claimed');
+});
+
+test('一项不追加确认，已送审后合并为一项需重审，使用根任务并保留原开工审批', () => {
+  const project = fixture();
+  const { root, path, template, pack, call, denied } = project;
+  const { ask, answer } = splitSession(project);
+  assert.equal(ask().status, 'single');
+  assert.ok(!existsSync(join(root, '.matt/private/task-splits')));
+  const one = template('tasks', proposalRows(1));
+  put(path, 'tasks.md', one);
+  assert.equal(ask().status, 'single');
+  put(path, 'tasks.md', template('tasks', proposalRows(2)));
+  const prior = ask();
+  put(path, 'tasks.md', one);
+  const merged = ask();
+  assert.equal(merged.count, 1);
+  assert.notEqual(merged.id, prior.id);
+  assert.equal(answer(merged).status, 'confirmed');
+  pack(path);
+  assert.deepEqual(call('check', '排班').packages[0].keys, ['backend/排班']);
+  assert.match(denied('dispatch', 'backend/排班', ...dispatcher, '--tier', 'full'), /获批修订/);
+  assert.equal(call('dispatch', 'backend/排班', ...dispatcher, ...approval).status, 'claimed');
+});
+
+test('五项软上限不截断；超过要解释，十项起要求分期建议和明确保留数量', () => {
+  const project = fixture();
+  const { path, template, denied, call } = project;
+  const { ask, answer } = splitSession(project);
+  const draft = (count, extra = '') => put(path, 'tasks.md', template('tasks', proposalRows(count) + extra));
+  const reason = '\n\n保留理由：各组独立发布，需逐组验收。';
+  draft(5);
+  assert.equal(call('split', '排班').count, 5);
+  draft(6);
+  assert.match(denied('split', '排班'), /保留理由/);
+  draft(6, reason);
+  assert.equal(call('split', '排班').count, 6);
+  draft(10, reason);
+  assert.match(denied('split', '排班'), /分期建议/);
+  draft(12, `${reason}\n分期建议：第一期前五组，其余下期。`);
+  const question = ask();
+  assert.equal(question.count, 12);
+  assert.match(question.preview, /T12/);
+  assert.match(question.reply, /确认保留 12 个任务/);
+  assert.match(answer(question, `${question.id} 按此方案继续`, 1), /待用户确认/);
+  assert.equal(answer(question).status, 'confirmed');
+});
 
 test('派单直接交回同版引用，接单复核引用且失败不留下半条派单', () => {
   const { root, path, pack, call, denied } = fixture();
@@ -313,12 +430,13 @@ test('存档预览合并同版汇总，预览后任务或文档变化须重新�
   assert.match(denied('checkpoint', '排班', '--if-revision', latest.previewRevision), /apply/);
 });
 
-test('完整单按模板检查所有场景、角色与用例，分包批准只约束本包', () => {
+test('旧完整单无需补拆分预审，仍检查所有场景、角色与用例，分包批准只约束本包', () => {
   const { root, path, shared, cases, pack, call, denied } = fixture();
   const key = 'backend/排班/T01';
   const first = join(path, 'task1-领取');
   pack(first);
-  put(path, 'shared.md', shared.replace('进入我的排班 |', '进入我的排班 |\n| S2 | 主管 | 分配 | 已分配 |'));
+  put(path, 'shared.md', shared.replace('Split: v1', '').replace('进入我的排班 |', '进入我的排班 |\n| S2 | 主管 | 分配 | 已分配 |'));
+  assert.equal(call('split', '排班').status, 'legacy');
   assert.deepEqual(JSON.parse(denied('check', '排班')).uncovered, ['S2']);
   put(first, 'acceptance.md', cases.replace('C1 | S1', 'C1 | S2'));
   assert.match(denied('dispatch', key, ...approval, ...dispatcher), /未分配的场景/);

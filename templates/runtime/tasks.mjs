@@ -8,6 +8,7 @@ import { digest, encode, json, read, safePath } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { advance, deliveryReport, implementationSession, nextStep, taskSessions } from './task-flow.mjs';
 import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { splitReview } from './task-split.mjs';
 import { checkCoverage, checkStep, coverageReceipt, pendingInput, readiness, specificationSnapshot, taskPlan } from './task-coverage.mjs';
 import { briefReport, checkpoint, deliveryDocument, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
 import { syncIssue } from './github-issues.mjs';
@@ -29,6 +30,7 @@ const commands = {
   intake: ['role', 'session', 'if-revision', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
   pending: [], checkpoint: ['apply', 'if-revision'], resume: [], issue: ['repo', 'apply', 'close'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
+  split: ['return-to', 'id', 'via'],
   check: ['session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', ...reviewFlags], finalize: [],
@@ -615,6 +617,7 @@ function main() {
 
 function execute(command, positionals, values) {
   if (command === 'intake') return intake(positionals[0], values);
+  if (command === 'split') return splitReview(root, required(positionals[0], '需求 ID'), values);
   if (command === 'check') {
     if (values.session !== undefined || values['if-revision'] !== undefined) required(values.session, '--session 当前会话标识');
     const report = checkCoverage(root, required(positionals[0], '需求 ID'));
