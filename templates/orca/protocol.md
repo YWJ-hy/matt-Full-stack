@@ -60,7 +60,10 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 阶段交付和续做按 `references/issues.md`。各端交回范围、实际版本、替身限制、未完场景和恢复条件，Matt 写入根交付记录并向用户说明。仅 Matt 按显式配置同步需求 Issue；工单仓不作业务工作树来源，不替代改库登记。Orca Tasks、聊天和远端状态不代替本地证据。
 
-业务批准和适用交互手续齐备后，按父层 `references/claims.md` 的日常派单步骤操作：`dispatch` → 核实送达 `sent` → 合并接单校验 `--revision` → `begin` 接单及登记真实建树、启动回执 → `complete`。登记加 `--brief`。直收亲自执行或中断按 `references/recovery.md`。返修续原会话，先核实已有运行。
+业务批准和适用交互手续齐备后，按父层 `references/claims.md` 分角色操作，登记加 `--brief`。确认未识别、接单者不可用或回执异常时停在原步骤，保留依据并报告，不换人代做。
+
+1. **Matt 到此为止**：`dispatch` → `prepare --for dispatch` → 用返回的 `recipientArgs` 向本端 Bot 定向 `orca orchestration send`，私聊另加 `--chat new` 或续接原聊天，群内省略 → 核实送达后 `sent`。送达不明用 `receipt`，不重发。Matt 不创建工作树、不启用 `worker-start` 或内置子代理，不代接单、续派或派审。
+2. **仅对应 Frontend / Backend**：合并接单校验 `--revision` → `begin` 接单 → 本端建树、准备并启动或续接实现、登记真实回执 → 本端独立派审 → `complete`。下文实现和审查的启动说明仅供责任端使用。直收亲自执行或中断按 `references/recovery.md`。返修续原会话，先核实已有运行。
 
 生成交接正文用父层 `references/claims.md` 的 `prepare --for dispatch|worker|review`，带 `--host orca`。补上相关场景、契约及附件引用。worker 与 reviewer 各执行一次 `read` 参数数组，`relativeFiles` 相对 `specs`，无需层层复制。新会话无法读取才附同版正文。只传当前职责的约束和证据，不转发项目私有配置。
 

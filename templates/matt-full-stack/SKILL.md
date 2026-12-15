@@ -11,7 +11,7 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 
 ## 读取本单角色约束
 
-- 新任务运行 `node .matt/runtime/tasks.mjs intake --role <角色> --lean`，接需求加 `--pending`。主控 `matt`、调查 `architect`、原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。兼任时另取对应角色。Orca 用 bot 的合并接单回执，不重复运行。
+- 新任务运行 `node .matt/runtime/tasks.mjs intake --role <角色> --lean`，接需求加 `--pending`。主控 `matt`、调查 `architect`、原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。Orca Bot 不兼任，复用本角色合并接单回执；Matt 只向责任 Bot 派单，不代建树或启动 worker。其他宿主兼任时另取对应角色。
 - 实现或修复用 `intake <任务键> --lean`，有交接必加 `--revision <handoffRevision>` 并核对 `claimId`。遵循 `environment.roleConstraints` 固定正文，`content: null` 表示无附加约束，旧单缺快照沿用原交接。`relativeFiles` 相对 `specs`。权限冲突先澄清。worker / reviewer 按[同版交接](references/claims.md#同版交接)取固定输入。
 - 有稳定会话加 `--session <ID>`，仍持有完整环境才加 `--if-revision <environmentRevision>`。仅 `reused: true` 复用 `environment`，总是核对最新 `task` 和交接修订。[待办增量](references/issues.md)另用 `--if-pending`。
 - 用户明确要求长期改约束时，编辑指定角色返回的 `path`，按需新建，保留其他条目，交回可提交改动即停。单次要求只写入任务卡或规格。

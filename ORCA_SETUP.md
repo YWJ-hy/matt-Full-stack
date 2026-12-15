@@ -194,6 +194,16 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 当前安装器同步角色说明、工作流和各角色需要的随包 Matt skills。个人记忆与连接由 Orca 维护。只有显式配置 `botSettings` 时，安装器才管理相应 bot 的模型或推理强度。
 
+### 派单权限与命令拦截
+
+Matt 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 按 `recipientArgs` 发送 `question` → 核实后 `sent`。私聊首次另加 `--chat new`，续派用原聊天，群内不加。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由主控开工。
+
+已登记工作区由运行器核对当前 Orca 会话，私聊用本机 `bot list` 的唯一 `self`、项目绑定和身份标记，群聊用当前话题成员。新任务的 `--actor` 用快速接单回执中的 `actor`；旧单已用当前 Orca 会话的裸 ID 时沿用原值。无身份不能代登记，省略 `--host orca` 也不放行。普通终端仍可安装、查账和预览模型。旧单负责人不符时先确认停写，暂停后由正确责任端会话执行 `transfer`，核对原树和交接证据再续接。
+
+**升级后检查 Matt 的 `/hooks`。** `apply` 只在 Matt 的 bot home 为 Codex 的 `.codex/hooks.json` 或 Claude Code 的 `.claude/settings.local.json` 追加 `PreToolUse`，保留其他配置，不修改全局设置。重新打开 Matt 会话，检查并按宿主要求信任 `skills/matt-orca/matt-guard.mjs`。可让 Matt 尝试运行无副作用的 `orca orchestration worker-start --help`，应看到「Matt 只负责协调」而不是 CLI 帮助。若未拦截，先核对宿主加载的项目、工具和信任状态。
+
+`doctor --json` 中 Matt 的 `guard.status` 为 `configured` 只表示配置存在，不证明宿主已加载；`unsupported` 表示该工具没有命令拦截适配。钩子拒绝常见直接启动、代建树、派往 worker 的命令和内置子代理调用，不是操作系统沙箱，不能限制未经过该钩子的脚本、外部终端或所有文件写入。需要不可绕过的隔离时，应在宿主侧限制启动工具、账号和仓库写权限。
+
 ### 可选项目群
 
 已有项目按第 5 节升级即可继续使用私聊。无需改配置、重新初始化或重建 bot。要启用群聊，从工具包运行 `node bin/matt-orca.mjs group --workspace "$project" --json`，按 `members` 核对本机角色、暂停状态和项目绑定，`groups` 仅列包含 Matt 且成员均属于本项目的本机群。`bound` 表示已在项目登记，`defaultMatt` 表示默认由 Matt 回复。命令不改动 Orca。
@@ -269,7 +279,7 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 }
 ```
 
-`matt`、`architect`、`ux`、`frontend`、`backend`、`quality` 分别控制各自新建的 worker，不改变角色权限。`standards` 和 `spec` 是两端共用的审查默认值；`roles.frontend.reviewers`、`roles.backend.reviewers` 可按轴覆盖。两轴的工具、模型、推理强度或 `worktree` 不同就分开审查，完整单始终双审。
+模型配置不改变角色权限。`matt` 仅预览协调会话信息，不提供 worker 启动参数。`standards` 和 `spec` 是两端共用的审查默认值；`roles.frontend.reviewers`、`roles.backend.reviewers` 可按轴覆盖。两轴的工具、模型、推理强度或 `worktree` 不同就分开审查，完整单始终双审。
 
 从消费父目录预览，不会启动会话：
 

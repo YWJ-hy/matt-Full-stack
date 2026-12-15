@@ -12,6 +12,7 @@ import { launchArgs } from '../../templates/runtime/launch.mjs';
 import { projectGroups } from '../../templates/runtime/orca-room.mjs';
 import { digest, encode, json, read } from './files.mjs';
 import { planSoul } from './soul.mjs';
+import { planMattGuard } from './guard.mjs';
 import { inventory } from './cli.mjs';
 import { botSettings, planLaunches } from '../../templates/orca/launch.mjs';
 import { botRoot, checkBotHome, configuration, loadState as readState, markerPath, roles, samePath, team, validateHome } from '../../templates/orca/bindings.mjs';
@@ -147,7 +148,9 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
   const { e2e } = workflow;
   if (['standards', 'spec'].some(axis => sessions[axis]?.botRole !== null)) throw new Error('请先运行 matt update --host orca --apply 更新父目录运行器，以支持按责任仓派审');
   if (sessions.ux?.botRole !== 'ux' || sessions.ux?.access !== 'prototype') throw new Error('父目录运行器不支持 UX 原型角色，请先运行 matt update --host orca --apply');
-  if (!Array.isArray(sessions.matt?.workerArgs)) throw new Error('父目录运行器不支持分角色启动配置，请先运行 matt update --host orca --apply');
+  if (!Array.isArray(sessions.matt?.workerArgs) || sessions.matt.workerArgs.length || !read(root, '.matt/runtime/orca-access.mjs')) {
+    throw new Error('父目录运行器缺少 Orca 角色限制，请先运行 matt update --host orca --apply');
+  }
   const listing = inventory(client);
   const repos = projectRepos(root, config, listing.repos);
   const impeccable = inspectImpeccable(root, repos.frontend.checkout ? relativeRepo(root, repos.frontend.checkout) : null);
@@ -158,7 +161,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       if (!existsSync(documents.agentDocs) || !read(documents.agentDocs, name)?.trim()) pending.push({ kind: 'conventions', detail: `缺少共享约定：${join(documents.agentDocs, name)}；请核对分支和已选路径` });
     }
   } else if (!/^## Agent skills\s*$/m.test(conventions)) pending.push({ kind: 'conventions', detail: '父目录尚未登记 Agent skills 共享约定，请按 AI_SETUP.md 完成环境接入' });
-  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-cli.mjs', '.matt/runtime/task-prepare.mjs', '.matt/runtime/task-e2e.mjs', '.matt/runtime/orca-room.mjs', '.matt/runtime/review.mjs',
+  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-cli.mjs', '.matt/runtime/task-prepare.mjs', '.matt/runtime/task-e2e.mjs', '.matt/runtime/orca-room.mjs', '.matt/runtime/orca-access.mjs', '.matt/orca/cli.mjs', '.matt/runtime/review.mjs',
     '.matt/runtime/task-flow.mjs', '.matt/runtime/task-spec.mjs', '.matt/runtime/task-split.mjs', '.matt/runtime/task-coverage.mjs', '.matt/runtime/task-progress.mjs', '.matt/runtime/github-issues.mjs', '.matt/runtime/task-store.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/ux-review.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.matt/runtime/adr.mjs', '.matt/runtime/worktree-codegraph.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...workflowGuides]) {
     if (!read(root, path)?.trim()) pending.push({ kind: 'workspace-assets', detail: `父层工作流文件缺失或为空：${path}；请用 matt update 修复` });
   }
@@ -199,6 +202,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
     home = checked.home;
     if (checked.newMarker) changes.push({ root: home, path: markerPath, old: null, next: checked.newMarker, action: 'bind', role });
     const files = desiredFiles(root, config, role, repos, documents), hashes = {};
+    const guard = role === 'matt' ? planMattGuard(home, bot.agent, files, changes) : undefined;
     for (const [path, content] of Object.entries(files)) {
       const old = read(home, path);
       const section = path === 'SOUL.md'
@@ -211,7 +215,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       if (local === upstream || section.current === null || local === saved?.files[path]) changes.push({ root: home, path, old, next: section.next, action, role });
       else conflicts.push({ role, path: join(home, path), scope: path === 'SOUL.md' ? 'section' : 'file', expected: upstream, local, base: saved?.files[path] ?? null, proposed: section.fresh });
     }
-    bots.push({ role, name, id: bot.id, agent: bot.agent, home, status: bot.paused ? 'paused' : 'bound', files: hashes });
+    bots.push({ role, name, id: bot.id, agent: bot.agent, home, status: bot.paused ? 'paused' : 'bound', files: hashes, guard });
     if (saved?.agent !== bot.agent || digest(encode(saved.files)) !== digest(encode(hashes))) pending.push({ kind: 'registration', role, detail: `${name} 需要 apply 登记当前工具和文件版本` });
     if (bot.paused && role !== 'ux') pending.push({ kind: 'paused', role, detail: `${name} 在 Orca 中已暂停` });
   }

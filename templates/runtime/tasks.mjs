@@ -21,6 +21,7 @@ import { commandHelp, guideTask, leanOutput, taskView } from './task-cli.mjs';
 import { prepareTask, startReceipt } from './task-prepare.mjs';
 import { batchSummary, prepareBatch, recordCase } from './task-e2e.mjs';
 import { bindRoom, requireRoom, roomProgress } from './orca-room.mjs';
+import { checkTaskRole, orcaCaller, requireRole } from './orca-access.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
@@ -216,8 +217,15 @@ function latestReceipts(history, host) {
 
 function context(db, ref, options) {
   const { state, history, e2e } = taskState(db, ref, options);
+  const role = state.key.split('/')[0];
+  const caller = options.view === 'verify' ? undefined : orcaCaller(root, { preview: !options.view });
+  if (options.view && caller) checkTaskRole(caller, 'begin', role, state.owner);
   const receipts = latestReceipts(history, options.host);
-  const sessions = options.view === 'verify' ? {} : taskSessions(state, options, receipts.worker);
+  const otherRole = caller && caller.role !== role;
+  const sessions = options.view === 'verify' || otherRole ? {} : taskSessions(state, options, receipts.worker);
+  if (otherRole && ['begin', 'record-tree', 'record-start', 'publish-contract', 'confirm-contract', 'complete', 'deliver'].includes(state.next.action)) {
+    state.next = { action: 'wait-owner', hint: `由 ${role} Bot 在本端执行，请核实原消息和回执，不代开工或派审` };
+  }
   return { ...state, ...sessions, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...receipts };
 }
 
@@ -226,6 +234,7 @@ function intake(ref, options, lean) {
   const role = required(options.role ?? ref?.split('/')[0], '--role 角色');
   if (host !== undefined && host !== 'orca') throw new Error('--host 仅支持 orca');
   if (ref !== undefined && !ref.startsWith(`${role}/`)) throw new Error('接单角色必须与任务责任端一致');
+  requireRole(orcaCaller(root, { preview: true }), role);
   if (!ref && options.revision !== undefined) throw new Error('交接修订需要已有任务键');
   if (options['if-pending'] !== undefined && (!session || !options.pending)) throw new Error('--if-pending 需要 --pending 和 --session');
   if (!ref && (options.dual || options.model !== undefined || options.agent !== undefined || options.effort !== undefined || options['target-branch'])) throw new Error('派审和目标分支选项需要已有任务键');
@@ -654,7 +663,10 @@ function execute(command, positionals, values, lean) {
     const bind = () => bindRoom(root, requirement, loadLedger().tasks, values.apply);
     return values.apply ? withLock('tasks', bind) : bind();
   }
-  if (command === 'e2e-prepare') return prepareBatch(root, positionals[0], values, verificationContext);
+  if (command === 'e2e-prepare') {
+    requireRole(orcaCaller(root), 'quality');
+    return prepareBatch(root, positionals[0], values, verificationContext);
+  }
   if (command === 'e2e-record') return withLock('tasks', () => recordCase(root, positionals[0], values, verificationContext));
   if (command === 'e2e-summary') return batchSummary(root, positionals[0], verificationContext, values.cases);
   if (command === 'intake') return intake(positionals[0], values, lean);
@@ -684,14 +696,19 @@ function execute(command, positionals, values, lean) {
   if (command === 'prepare') {
     if (!['dispatch', 'worker', 'review'].includes(values.for)) throw new Error('--for 使用 dispatch|worker|review');
     const { state, history } = taskState(loadLedger(), positionals[0], values);
+    const [role, requirement] = state.key.split('/');
+    const room = requireRoom(root, requirement, state.returns[0]);
+    const caller = orcaCaller(root, { room });
+    if (values.for === 'dispatch') checkTaskRole(caller, 'dispatch', role, state.dispatcher);
+    else checkTaskRole(caller, 'begin', role, state.owner);
     const packet = handoff(state, required(values.revision, '--revision 本次交接修订'));
     const prepared = prepareTask(root, state, latestReceipts(history, values.host).worker, packet, values);
     if (values.for === 'dispatch') {
-      const [role, requirement] = state.key.split('/');
-      const room = requireRoom(root, requirement, state.returns[0]);
       if (room) {
         if (!room.members[role] || room.actor !== state.dispatcher) throw new Error('请由原派发会话核对本话题接单成员');
         prepared.recipientArgs = ['--to', `bot:${room.members[role].botId}`, '--type', 'question'];
+      } else if (caller) {
+        prepared.recipientArgs = ['--to', `bot:${caller.bound(role).id}`, '--type', 'question'];
       }
     }
     return prepared;
@@ -699,6 +716,7 @@ function execute(command, positionals, values, lean) {
   if (command === 'complete' && values['dry-run']) {
     const db = loadLedger();
     const key = taskKey(db.tasks, positionals[0]);
+    checkTaskRole(orcaCaller(root), command, key.split('/')[0], values.actor);
     const tasks = db.tasks.map(task => task.key === key ? detailedTask(db, task) : task);
     const current = findTask(tasks, key);
     const { 'dry-run': dryRun, ...options } = values;
@@ -741,10 +759,9 @@ function execute(command, positionals, values, lean) {
     if (key) {
       const [role, requirement] = key.split('/');
       const room = requireRoom(root, requirement, values['return-to']);
-      if (room && values.actor !== undefined && !['use', 'release', 'transfer'].includes(command) && room.actor !== values.actor) throw new Error('请使用当前话题实际成员的 --actor');
+      if (!['follow', 'use', 'release'].includes(command)) checkTaskRole(orcaCaller(root, { room }), command, role, values.actor);
       if (room && ['approve', 'dispatch', 'claim'].includes(command) && !room.members[role]) throw new Error('本话题缺少对应接单成员');
       if (room && ['approve', 'dispatch', 'claim'].includes(command) && room.reporter !== room.role) throw new Error('请由原话题接单者统一派单');
-      if (room && ['accept', 'begin', 'start'].includes(command) && room.role !== role) throw new Error('请由本话题对应责任端接单');
     }
     const db = migrateLedger(ledger);
     if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };

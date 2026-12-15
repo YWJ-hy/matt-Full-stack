@@ -7,6 +7,7 @@ import { systemEnv } from './system-env.mjs';
 import { json, read } from './workspace-files.mjs';
 import { parseWorkflow, workflowPath } from './workflow.mjs';
 import { checkLaunch, launchArgs, launchKeys, resolveModel } from './launch.mjs';
+import { orcaCaller, requireRole } from './orca-access.mjs';
 
 const repoRoles = ['frontend', 'backend'];
 const reviewRoles = ['standards', 'spec'];
@@ -125,7 +126,7 @@ function worktreeBase(role, options) {
   return { checkout, branch, sha, dirty, startSha, targetBranch, targetSha };
 }
 
-export function sessionPlan(args, botBindings) {
+export function sessionPlan(args, botBindings, caller) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     models: { type: 'string' }, model: { type: 'string' }, agent: { type: 'string' }, effort: { type: 'string' },
     host: { type: 'string' }, repo: { type: 'string' }, 'worktree-base': { type: 'boolean' },
@@ -135,6 +136,10 @@ export function sessionPlan(args, botBindings) {
   const [selected] = positionals;
   const roles = values.host === 'orca' ? orcaRoles : defaultRoles;
   const reviewing = selected === 'review';
+  if (caller) {
+    if (!selected) throw new Error('Orca Bot 请只查询本角色的会话配置');
+    requireRole(caller, reviewing || reviewRoles.includes(selected) ? values.repo : selected);
+  }
   if (values.e2e && (values.host !== 'orca' || selected !== 'quality')) throw new Error('--e2e 仅用于 quality --host orca');
   if (positionals.length > 1 || (selected !== undefined && !reviewing && !roles.includes(selected))) throw new Error('用法：sessions.mjs [角色|review] [--host orca] [--repo frontend|backend] [--models 映射文件] [--worktree-base]');
   if (!reviewing && (values.tier !== undefined || values.dual)) throw new Error('--tier、--dual 仅用于 review');
@@ -179,6 +184,11 @@ export function sessionPlan(args, botBindings) {
       }
       const layers = [['role', settings], ['role', e2e ? execution : override], ['dispatch', values]];
       Object.assign(result, workerLaunch(role, bindings?.[result.botRole], layers, loadAliases));
+      if (role === 'matt') {
+        result.worktree = false;
+        result.workerArgs = [];
+        result.workerModelArgs = [];
+      }
       if (e2e) Object.assign(result, { mode: 'worker', worktree: false });
       else if (role === 'quality' && configured && enabled()) {
         if (selected) result.e2eConfigured = true;
@@ -215,6 +225,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log('指定实现、架构调查或审查角色时，把 instruction 原文交给每位 worker，续接也传。');
     console.log('quality --host orca --e2e → mode: not-run（关闭）| direct（原流程）| worker（本批 workerArgs），不启动。');
     console.log('sessions.mjs [frontend|backend|standards|spec|review|matt|architect|ux|quality] [--models 映射文件]\nOrca：--host orca [--agent 工具] [--model 模型或别名] [--effort 强度]；审查另需 --repo frontend|backend。\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
-  } else try { console.log(JSON.stringify(sessionPlan(args), null, 2)); }
+  } else try { console.log(JSON.stringify(sessionPlan(args, undefined, orcaCaller(workspace, { preview: true })), null, 2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

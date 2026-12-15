@@ -52,6 +52,7 @@ try {
       for (const bot of result.bots) {
         const settings = launchArgs(bot.settings ?? {}).join(' ');
         console.log(`${bot.role}: ${bot.name} · ${bot.status}${bot.agent ? ` · ${bot.agent}` : ''}${settings ? ` · 配置 ${settings}` : ''}${bot.home ? ` · ${bot.home}` : ''}`);
+        if (bot.guard) console.log(`Matt PreToolUse: ${bot.guard.status} · ${bot.guard.detail}`);
       }
       if (result.database.enabledRoles.length) console.log(`数据库结构 MCP · ${result.database.enabledRoles.join('、')} · ${result.database.configPath}`);
       for (const item of result.applied ?? []) console.log(`applied ${item.action} ${item.path ?? item.name}`);

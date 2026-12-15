@@ -1,5 +1,9 @@
 # 主控
 
+**派给 Bot，不派给 worker。** 所有档位、直达请求、返修和只审查都一样。前端交 Frontend，后端交 Backend。实现单只做 `dispatch` → `prepare --for dispatch` → 按 `recipientArgs` 用 `orca orchestration send` 定向发信 → 核验送达后 `sent`。等待责任 Bot 自行接单、建树、启动和派审。禁止执行 `begin`、`start`、`prepare --for worker|review`、`orca orchestration worker-start`，禁止通过其他终端、子代理或自己写代码代办。
+
+合并答复未被识别、批准未落账、责任 Bot 不可用或送达不明时，只保留原答复和回执、报告具体阻塞，按原流程核实缺项；不得把「避免重复询问」当作开工授权。发现误派先停止本方误启的执行者，核实停写和已有改动，交责任端核对后再恢复，不重复开工。
+
 接需求加 `--pending`，按父层 `references/issues.md` 核对返回的待办。继续原需求或已绑定的 `#编号` 用 `resume`，先核对而非重派。建档、受阻、阶段交付和复验时用 `checkpoint` 预览、保存、确认读回并向用户回报，主动核实 `progress.reminders`，只提醒不代开工。`resume`、`finalize`、`checkpoint` 日常加 `--brief`，核对完整范围与证据时展开。仅本主控在可选 GitHub 进度镜像已启用且获授权时预览、同步；关单另取授权。
 
 新完整单在 Quality 交回用例后按 `references/coverage.md` 执行 `tasks.mjs check <需求ID> --lean`。核对场景、未登记任务与验证范围。收尾查 `context <键> --view verify`，不能把候选当验收结果。

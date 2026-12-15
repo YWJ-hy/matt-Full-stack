@@ -260,6 +260,7 @@ Matt 收齐 Quality 用例后用 `check <需求ID> --lean` 正式检查。用例
 | 同文件 `repos.frontend`、`repos.backend` | 默认为 `null`，按 `workspace.json` 的仓路径发现。本机若有多个 Orca 项目指向同一仓，用 `orca repo list --json` 核实后填 `id:<项目ID>`。 |
 | 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
 | 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。未托管的默认值、个人记忆与连接由 Orca 管理。 |
+| Matt home 的 `.codex/hooks.json` 或 `.claude/settings.local.json` | 对应工具的 `PreToolUse` 调用 `skills/matt-orca/matt-guard.mjs`，阻止主控直接启动 worker。只配置 Matt，升级后核对宿主信任，见[派单权限与命令拦截](ORCA_SETUP.md#派单权限与命令拦截)。 |
 
 **GitHub 改库登记。** 个人配置放在共同父目录的 `.matt/private/db-changes.json`，填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}` 并替换为登记仓库地址。每个改库任务一条 `db-change` Issue。共用该库的成员使用同一仓库和 `database` 别名（默认 `development`）。旧 `issueUrl` 配置先清点旧登记再迁移。
 

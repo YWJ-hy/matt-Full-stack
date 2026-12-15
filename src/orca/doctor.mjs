@@ -6,6 +6,7 @@ import { version } from '../release.mjs';
 import { systemEnv } from '../../templates/runtime/system-env.mjs';
 import { currentRoom } from '../../templates/runtime/orca-room.mjs';
 import { digest, json, read } from './files.mjs';
+import { guardScript, planMattGuard } from './guard.mjs';
 import { botRoot, buildPlan, checkBotHome, configuration, loadState, projectRepos, report, samePath, workspaceSettings } from './plan.mjs';
 
 function readIntake(root, role, { task, session, ifRevision, pending, ifPending, revision, lean, guide }) {
@@ -41,6 +42,10 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot(), inta
   if (binding.agent && binding.agent !== caller.agent) throw new Error('当前 bot 工具已变化，请运行完整 doctor 并核对后重新 apply');
   const { home } = checkBotHome({ root, projectId: config.projectId, role, botId: caller.id, home: binding.home, homes, bound: true });
   if (!samePath(realpathSync(cwd), home)) throw new Error(`请从本 bot home ${home} 运行`);
+  const guard = role === 'matt' ? planMattGuard(home, caller.agent, {}, []) : undefined;
+  if (guard?.status === 'pending' || (guard?.status === 'configured' && digest(read(home, guardScript)) !== binding.files[guardScript])) {
+    throw new Error('Matt 命令拦截配置或脚本缺失或已变化，请运行完整 doctor');
+  }
   for (const file of ['project.json', 'SKILL.md', 'role.md', 'references/protocol.md']) {
     const path = `skills/matt-orca/${file}`;
     if (digest(read(home, path)) !== binding.files[path]) throw new Error(`${path} 缺失或已变化，请运行完整 doctor`);
@@ -57,8 +62,9 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot(), inta
   for (const path of ['.matt/runtime/tasks.mjs', '.matt/runtime/task-flow.mjs', '.matt/runtime/task-spec.mjs', '.matt/runtime/task-coverage.mjs', '.matt/runtime/task-progress.mjs', '.matt/runtime/github-issues.mjs', '.matt/runtime/docs.mjs', '.agents/skills/matt-full-stack/SKILL.md', '.agents/skills/matt-full-stack/references/coverage.md', '.agents/skills/matt-full-stack/references/issues.md']) {
     if (!read(root, path)?.trim()) throw new Error(`缺少 ${path}，请运行完整 doctor`);
   }
-  const checked = { status: 'ready', scope: role, projectId: config.projectId, repos,
+  const checked = { status: 'ready', scope: role, projectId: config.projectId, repos, guard,
     validation: '仅核对当前 bot 和项目映射，不代表团队、工具或业务就绪。' };
+  if (process.env.ORCA_AGENT_SESSION_ID) checked.actor = `orca_session_id:${process.env.ORCA_AGENT_SESSION_ID}`;
   const room = currentRoom(root, role);
   if (room) {
     if (options.task !== undefined && options.task.split('/')[1] !== room.requirement) throw new Error('任务不属于当前群聊话题');

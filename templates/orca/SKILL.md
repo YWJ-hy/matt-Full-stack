@@ -5,6 +5,8 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 从本 skill 的 `project.json` 取 `role`、`installer`、共同父目录 `workspaceRoot`，执行接单后只读[角色卡](role.md)和本阶段相关段落。父层指 `<workspaceRoot>/.agents/skills/matt-full-stack/`。
 
+**不得兼任。** 只执行本 Bot 已登记角色的动作，通用指南、临时模型和异常恢复不扩大权限。Matt 只向对应 Bot 发单，不建树、不实现、不启动或续派 worker。仅 Frontend / Backend 各自接本端实现、返修和派审；Architect 只派只读调查，Quality 只按配置派验收，UX 只做原型。越界请求退回协调；确认、身份或交接核验失败时停下报告，不走替代执行路径。
+
 **直接调用**：Matt 脚本是命令工具，不读脚本源码猜参数或返回值。缺参只查 `node .matt/runtime/tasks.mjs <子命令> --help` 或对应工具帮助；失败先按错误恢复。仅工具维护或常规诊断无解时针对性读实现。传给 worker、reviewer 和调查者，不限制业务代码检索、测试、审查；截断继续核实，缺证据标未验证。
 
 ## 接单
@@ -13,7 +15,7 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 本 bot home 运行 `node "<installer>" doctor --quick --intake --workspace "<workspaceRoot>" --json --lean`。新需求加 `--pending`，已有实现加 `--task <键>`，有交接必加 `--revision <handoffRevision>`。有稳定会话加 `--session <ID>`；仍持有同版环境或待办才加 `--if-revision` 或 `--if-pending` 和对应修订。仅 `reused: true` 复用环境；身份、责任仓和 `task` 每次核对。勿重复 intake。
 
-群聊接单先看回执 `room`，按[项目群话题](references/protocol.md#项目群话题)核对需求与接单者。群内不传 `--chat`，不群发。群消息缺 `room` 时停下核对宿主。私聊照原流程。
+私聊任务 `--actor` 用接单回执 `actor`，不代填其他会话。群聊接单先看回执 `room`，按[项目群话题](references/protocol.md#项目群话题)核对需求与接单者。群内不传 `--chat`，不群发。群消息缺 `room` 时停下核对宿主。
 
 按父层 `SKILL.md`「读取本单角色约束」遵循 `environment.roleConstraints`。从 `environment.documents` 取 `agentDocs`、`specs`，`task.documents.relativeFiles` 相对 `specs`；跨树传绝对路径。旧布局核对父目录 `CLAUDE.md` 或 `AGENTS.md`。核实 `plan`、`claimId`、版本与授权。需要参数时加 `--guide`，`next.args` 是待补 `requires` 的参数数组，不是批准或已执行回执。
 
@@ -22,6 +24,6 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 ## 按阶段交接
 
 - 调查、设计和用例只读[评审前委派](references/protocol.md#评审前委派)相应段。派实现或启动读[派单协议](references/protocol.md#实现派单与回执)和父层 `references/claims.md` 本步；直收按 `references/dispatch.md`。排查无修复授权交证据即停，跨端变更、升档或业务未决交 Matt。
-- 新派优先用本轮同参 `environment.session` 或 `reviewers`，缺失或配置变更用父目录 `node .matt/runtime/tasks.mjs context <键> --host orca --view worker` 或 `--view review`。无键或临时指定实现参数用 `sessions.mjs <角色> --host orca`，按需加 `--agent`、`--model`、`--effort`。任务命令上这三项覆盖派审。新建只传 `workerArgs`，不重复加 `workerModelArgs`；`resumeWorker` 续接原会话。
+- **仅责任端**：接单后按本端 `prepare --for worker|review` 核对启动资格，优先用本轮同参 `environment.session` 或 `reviewers`，缺失或配置变更用父目录 `node .matt/runtime/tasks.mjs context <键> --host orca --view worker` 或 `--view review`。无键或临时指定实现参数用 `sessions.mjs <角色> --host orca`，按需加 `--agent`、`--model`、`--effort`。任务命令上这三项覆盖派审。新建只传 `workerArgs`，不重复加 `workerModelArgs`；`resumeWorker` 续接原会话。
 - 实现、返修、架构调查和每位 reviewer 的启动或续接正文都要写入 CodeGraph 指令。优先原样传 `prepare` 或 `sessions.mjs` 的 `instruction`。复用接单或 `context` 时取 `session.instruction`，派审取与 `reviewers` 同级的 `reviewInstruction`。每人只传一次，不只传路径，不加进 `workerArgs`。
 - 实现、返修、试合并及只审查均由本端按 `references/review.md` 派独立只读审查。遵循 `references/ux.md` 适用限制。同版同接收人只报变化、证据、风险及下一步；换人或换版补齐依据，审批和实际回执不可省。
