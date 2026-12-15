@@ -3,6 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { systemEnv } from './system-env.mjs';
+import { isRoomAddress, roomAnswer } from './orca-room.mjs';
 
 function selected(decision, text, event) {
   if (!decision.event) return decision.options.find(option => text?.trim() === `${decision.id} ${option}`);
@@ -69,16 +70,19 @@ function desktopAnswer(decision) {
   if (result.status === 0 && decision.options.includes(answer)) return { answer, source: `desktop/${decision.id}` };
 }
 
-export function verifyAnswer(decision, via) {
+export function verifyAnswer(decision, via, root) {
   const channel = { codex: codexAnswer, orca: orcaAnswer, desktop: desktopAnswer }[via];
   if (typeof channel !== 'function' || !['codex','orca','desktop'].includes(via)) throw new Error('选择用户回复来源 --via codex|orca|desktop');
   let receipt;
-  try { receipt = channel(decision); } catch { /* An unavailable or unreadable host leaves the question pending. */ }
+  if (isRoomAddress(decision.origin)) {
+    if (via !== 'orca') throw new Error('群聊确认需要 --via orca，并由原话题用户答复');
+    receipt = roomAnswer(root, decision, selected);
+  } else try { receipt = channel(decision); } catch { /* An unavailable or unreadable host leaves the question pending. */ }
   if (!receipt) throw new Error('待用户确认：尚无与当前问题匹配的用户答复，或宿主回执不可读');
   return receipt;
 }
 
-export function verifyPriorAnswer(decision, via, event, priorOptions) {
+export function verifyPriorAnswer(decision, via, event, priorOptions, root) {
   if (!event?.trim() || !['codex', 'orca'].includes(via)) throw new Error('已有选择需要原会话中的用户消息编号及 --via codex|orca');
-  return verifyAnswer({ ...decision, event, priorOptions }, via);
+  return verifyAnswer({ ...decision, event, priorOptions }, via, root);
 }

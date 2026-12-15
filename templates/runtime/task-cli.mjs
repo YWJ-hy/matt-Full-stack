@@ -3,6 +3,7 @@ import { relative } from 'node:path';
 const help = {
   intake: ['合并接单 → environment、task；无键须传 --role，有交接须传 --revision'],
   pending: ['查询待续需求'], checkpoint: ['预览进度 → previewRevision；确认存档用 --apply --if-revision'],
+  room: ['核对本机 Orca 项目群当前话题 → actor、returnTo、reporter。首次绑定加 --apply，回报预览用 --report'],
   resume: ['按需求 ID 或已绑定的 #编号续查'], issue: ['预览工单同步，获授权后才 --apply'],
   list: ['查重或按键、状态、责任端筛选'], history: ['读取需求事件；--since-version 配合 --task'],
   split: ['查询拆分预案；--return-to 发起，--id + --via 核实答复，不授权开工'],
@@ -55,8 +56,9 @@ export function commandHelp(command, flags) {
   const [purpose, required = ''] = help[command];
   const subject = ['e2e-record', 'e2e-summary'].includes(command) ? ' <run>' :
     ['pending', 'migrate'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
-    ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'finalize'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
+    ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'finalize', 'room'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
   const labels = { ...descriptions };
+  if (command === 'room') Object.assign(labels, { report: '生成进度摘要，不发送', 'if-revision': '配合 --report，只传同话题已汇报的 revision', apply: '绑定当前话题，已有绑定只读' });
   if (command === 'e2e-record') Object.assign(labels, { id: '用例 ID', result: 'passed|failed|unverified|retry-read', evidence: '相对 .matt/reports/<run>/ 的文件路径，用 / 分隔；passed 必填' });
   if (flags.some(([name]) => name === 'host')) labels.agent = '工具名（派审覆盖）';
   if (command === 'complete') labels.revision = '交付 SHA 或补丁摘要';

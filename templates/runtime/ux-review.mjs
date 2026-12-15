@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { canonicalKey, packageId, specLocation, standardIntegration, validDirectoryId } from './task-spec.mjs';
 import { verifyAnswer, verifyPriorAnswer } from './design-answer.mjs';
+import { requireRoom } from './orca-room.mjs';
 import { encode, json, read, safePath, write } from './workspace-files.mjs';
 
 const answer = '确认整版原型';
@@ -177,7 +178,7 @@ function choose(root, id, data, command, values) {
   if (choice.receipt) return choice;
   const { event, quote } = values;
   if ((event || quote) && !(event && priorChoices.has(quote))) throw new Error('已有选择需提供 --event 和可明确匹配的 --quote；否则使用本次选择问题请用户作答');
-  const receipt = event ? verifyPriorAnswer(choice, values.via, event, [quote]) : verifyAnswer(choice, values.via);
+  const receipt = event ? verifyPriorAnswer(choice, values.via, event, [quote], root) : verifyAnswer(choice, values.via, root);
   if (choice.usedSources.includes(receipt.source)) throw new Error('原选择已用于旧规格，请用户确认本版');
   if (!matchesSpec(data)) throw new Error('规格或范围已变化，不能沿用答复');
   const recorded = { ...choice, mode: priorChoices.get(receipt.answer), receipt };
@@ -195,6 +196,7 @@ function main(root, argv) {
     return commands.map(name => `ux-review.mjs ${name} <需求ID> ${flags[name].map(flag => `--${flag} <${inputs[flag]}>`).join(' ')}`).join('\n') + '\n已有选择才附 --event 和 --quote；新方案送审才需 --revision。';
   }
   const { values } = parseArgs({ args, options: Object.fromEntries(flags[command].map(f => [f, { type: 'string' }])) });
+  requireRoom(root, id, values['return-to']);
   const data = requirement(root, id);
   if (command === 'choose' || command === 'record-choice') return choose(root, id, data, command, values);
   if (!data?.revision && !data?.tasks) throw new Error('未登记需要 UX 的完整需求');
@@ -217,7 +219,7 @@ function main(root, argv) {
     return decision;
   }
   if (!previous || previous.id !== values.id || previous.choiceId !== choice?.id || previous.revision !== revision || previous.digest !== digest) throw new Error('请核对本次 UX 送审 ID、修订及文件');
-  const receipt = previous.receipt ?? verifyAnswer(previous, values.via);
+  const receipt = previous.receipt ?? verifyAnswer(previous, values.via, root);
   // A desktop dialog may remain open while the spec, files or question change.
   if (prototypeDigest(dir) !== digest || (!choice && read(dir, 'shared.md') !== shared) || read(root, record) !== encode(previous)) throw new Error('送审内容已变化，不能沿用答复');
   const approved = { ...previous, receipt };

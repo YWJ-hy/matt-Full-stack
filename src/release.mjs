@@ -8,7 +8,7 @@ const runtimeFiles = names => Object.fromEntries(names.map(name => [`.matt/runti
 export const workflowGuides = ['acceptance', 'adr', 'claims', 'coverage', 'diagnosis', 'dispatch', 'frontend-design',
   'full', 'issues', 'recovery', 'review', 'tasks', 'ux', 'worktrees'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`);
 export const managed = {
-  ...runtimeFiles(['task-cli.mjs', 'task-prepare.mjs', 'task-e2e.mjs', 'review.mjs']),
+  ...runtimeFiles(['task-cli.mjs', 'task-prepare.mjs', 'task-e2e.mjs', 'orca-room.mjs', 'review.mjs']),
   ...runtimeFiles(['worktree-codegraph.mjs', 'launch.mjs', 'task-flow.mjs', 'task-spec.mjs', 'task-split.mjs', 'task-coverage.mjs', 'task-progress.mjs', 'github-issues.mjs']),
   '.matt/runtime/database-mcp/scopes.mjs': 'skills/github-db-changes/scripts/scopes.mjs',
   ...runtimeFiles(['database-mcp/local-changes.mjs', 'database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),

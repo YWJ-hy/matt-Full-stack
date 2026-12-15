@@ -1,5 +1,15 @@
 # Orca 交接协议
 
+## 项目群话题
+
+仅在 Orca 项目群使用本节。`tasks` 指在共同父目录运行 `node .matt/runtime/tasks.mjs`。脚本缺参查该命令的 `--help`。
+
+- 普通消息由 Matt 接单。明确点名单个角色时，该角色按直收规则办理。多人讨论只回答被问的部分，交 Matt 汇总。只讨论、同步状态或接收其他 bot 的回复时不领新单。`room.defaultMatt` 为假时建议用户把 Replies 设为项目的 Matt，勿要求所有人响应。
+- 新需求定下 ID 后，接单者执行 `tasks room <需求ID> --apply`，只绑定当前话题。已有 `room.requirement` 直接续接，另一需求请用户新开话题。`--return-to` 用 `room.returnTo`，`--actor` 用各自 `room.actor`。私聊旧单回原会话，不迁移。只有 `room.reporter` 统一派单、提问和回报。跨端或业务未决的直接请求先交 Matt 统筹，再由 Matt 绑定。
+- 本节覆盖下文私聊的 `--chat` 示例。群内 `delegate-review` 的 `--request` 以 `<需求ID>/` 开头，首次及续派均省略 `--chat`。实现用 `prepare --for dispatch` 的 `recipientArgs` 定向发送，回信用原消息 ID。群内问答对成员可见，只交必要摘要、范围、同版引用和阻塞。工作进程和审查会话由责任端单独启动，不拉入群、不向全员转发或重复派单。
+- 拆分、交互和开发中选择都在原话题展示完整问题及回复格式，原提问者用 `--via orca` 核对用户答复。用户可以在答复前加 `@实际接单者名 `。收不到或无法核验时保持待确认。其他成员回复、转述、自动通知、另一话题都不算授权。原业务评审、改库和合回授权条件不变。
+- 需要同步时由接单者执行 `tasks room <需求ID> --report`，已汇报过加 `--if-revision <同话题上次已发送的 revision>`。在本话题用正常回复说明变化、风险与下一步。`changed: false` 时不重复播报，用户直接询问仍须答复。新阻塞及时定向交回。不转发整个回执、本机路径、私有证据或会话标识。
+
 ## 评审前委派
 
 新完整功能单遵循父层 `references/coverage.md`。交给架构师的是业务目标、资料及明确排除项，不要求用户补技术稿。交给 Quality 的是本版场景、各端职责与相关协作约束；Matt 收回用例后在共同父目录运行 `node .matt/runtime/tasks.mjs check <需求ID> --lean` 再提交业务评审。
@@ -56,7 +66,7 @@ node "<installer>" preview-ux --workspace "<workspaceRoot>" --request "<需求ID
 
 已取得可核验的 Orca 启动回执文件时，在接单后的 `begin` 用 `--receipt .matt/private/<回执>.json` 替代 `--worker` 和 `--evidence`。文件需含本次 `key`、`claimId`、实际 `worker`、`agent`、启动证据引用 `evidence`，隔离时加 `tree`，配置了模型或强度时加实际 `model`、`effort`。核对宿主原始记录，不从计划填造回执。无此格式或临时指定实现参数时，核对后用原手工登记方式。
 
-需要结果回到派发者时，按当前 `orca-cli` 指南向目标 `bot:<name>` 使用 `--type question`。首次派发用 `--chat new`，续接用 `--chat <原聊天ID>`。正文通过 `--body-file` 传入，子 bot 按消息 ID `reply`。完整所有权交接才用 `handoff`。普通消息送达不表示开工或完成。登记返回的消息 ID；运行时 ID 和进度写入父目录的私有任务记录，最终证据写入任务卡或 `delivery.md`。
+需要结果回到派发者时，按当前 `orca-cli` 指南向目标 `bot:<name>` 使用 `--type question`。私聊首次派发用 `--chat new`，续接用 `--chat <原聊天ID>`。群内两者均省略。正文通过 `--body-file` 传入，子 bot 按消息 ID `reply`。完整所有权交接才用 `handoff`。普通消息送达不表示开工或完成。登记返回的消息 ID。运行时 ID 和进度写入父目录的私有任务记录，最终证据写入任务卡或 `delivery.md`。
 
 主控管理需求范围和跨端契约，各 bot 管理自己启动的 worker。加载 Orca 当前的 `orchestration` 指南后启动受监督任务，保留 Run/Task/Dispatch 标识。根据回执的 `next` 行动；等待时结束本轮，让 Orca 唤醒。发生失败或结果不明时按回执恢复，保留原请求，避免重复派单。
 

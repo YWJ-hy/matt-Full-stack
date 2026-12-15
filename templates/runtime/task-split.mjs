@@ -68,7 +68,7 @@ export function splitReview(root, id, { 'return-to': origin, id: questionId, via
   } else if (questionId !== undefined || via !== undefined) {
     if (!decision || decision.id !== questionId) throw new Error('拆分预案或问题 ID 已变化，请重新展示本版预案并确认');
     if (!decision.receipt) {
-      const receipt = verifyAnswer({ ...decision, question, recommendation, options: [answer], impact: preview }, via);
+      const receipt = verifyAnswer({ ...decision, requirement: id, question, recommendation, options: [answer], impact: preview }, via, root);
       if (readSplit(root, id).revision !== revision) throw new Error('拆分预案已变化，请重新确认');
       decision = { ...decision, receipt };
       write(root, file, encode(decision), encode(record), 0o600);

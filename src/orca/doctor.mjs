@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { version } from '../release.mjs';
 import { systemEnv } from '../../templates/runtime/system-env.mjs';
+import { currentRoom } from '../../templates/runtime/orca-room.mjs';
 import { digest, json, read } from './files.mjs';
 import { botRoot, buildPlan, checkBotHome, configuration, loadState, projectRepos, report, samePath, workspaceSettings } from './plan.mjs';
 
@@ -58,6 +59,13 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot(), inta
   }
   const checked = { status: 'ready', scope: role, projectId: config.projectId, repos,
     validation: '仅核对当前 bot 和项目映射，不代表团队、工具或业务就绪。' };
+  const room = currentRoom(root, role);
+  if (room) {
+    if (options.task !== undefined && options.task.split('/')[1] !== room.requirement) throw new Error('任务不属于当前群聊话题');
+    if (options.session !== undefined && options.session !== room.actor) throw new Error('请使用当前群聊话题成员的会话标识');
+    options.session = room.actor;
+    checked.room = room;
+  }
   if (intake) return { ...checked, ...readIntake(root, role, options) };
   return { ...checked, documents, e2e: workflow.e2e.enabled, session: sessions };
 }

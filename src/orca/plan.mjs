@@ -10,6 +10,7 @@ import { documentLocations } from '../../templates/runtime/docs.mjs';
 import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider } from '../../templates/runtime/workflow.mjs';
 import { inspectImpeccable } from '../../templates/runtime/frontend-design.mjs';
 import { launchArgs } from '../../templates/runtime/launch.mjs';
+import { projectGroups } from '../../templates/runtime/orca-room.mjs';
 import { digest, encode, json, read, soulSection } from './files.mjs';
 import { inventory } from './cli.mjs';
 import { botSettings, planLaunches } from './launch.mjs';
@@ -126,6 +127,24 @@ export function installerCommand(root, operation = 'apply') {
   return `node ${quote(join(source, 'bin/matt-orca.mjs'))} ${operation} --workspace ${quote(root)}`;
 }
 
+export function groupPlan({ root, client, homes = botRoot() }) {
+  root = realpathSync(root);
+  const { config } = configuration(root);
+  const { projectId } = config;
+  const state = loadState(root, config);
+  const local = client.run(['bot', 'list']).bots.filter(bot => !bot.server);
+  const ids = {};
+  const members = Object.entries(config.bots).map(([role, name]) => {
+    const bound = state.bots[role];
+    const bot = local.find(item => item.id === bound?.id && item.name.toLowerCase() === name);
+    if (!bot) return { role, name, status: 'unbound' };
+    checkBotHome({ root, projectId, role, botId: bot.id, home: bound.home, homes, bound: true });
+    ids[role] = bot.id;
+    return { role, name, status: bot.paused ? 'paused' : 'bound' };
+  });
+  return { projectId, members, replies: config.bots.matt, groups: projectGroups(root, projectId, ids) };
+}
+
 export function bootstrap(root, config, matt) {
   const choices = launchArgs(matt ?? {}).join(' ');
   return `团队 ${config.projectId}：先在 Orca 创建名为 ${config.bots.matt} 的主控 bot。${choices ? `创建时选择：${choices}。` : ''}\n在它的会话中发送：请从你自己的 bot home 执行以下安装命令，按回执完成团队安装与目录登记，安装后报告待处理项。\n${installerCommand(root)}\n其他 bot 接受创建后，也从各自 home 执行同一命令。已有绑定后可从普通终端升级。\n`;
@@ -189,7 +208,7 @@ export function buildPlan({ root, client, cwd = process.cwd(), homes = botRoot()
       if (!existsSync(documents.agentDocs) || !read(documents.agentDocs, name)?.trim()) pending.push({ kind: 'conventions', detail: `缺少共享约定：${join(documents.agentDocs, name)}；请核对分支和已选路径` });
     }
   } else if (!/^## Agent skills\s*$/m.test(conventions)) pending.push({ kind: 'conventions', detail: '父目录尚未登记 Agent skills 共享约定，请按 AI_SETUP.md 完成环境接入' });
-  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-cli.mjs', '.matt/runtime/task-prepare.mjs', '.matt/runtime/task-e2e.mjs', '.matt/runtime/review.mjs',
+  for (const path of ['.matt/AI_SETUP.md', '.matt/runtime/tasks.mjs', '.matt/runtime/task-cli.mjs', '.matt/runtime/task-prepare.mjs', '.matt/runtime/task-e2e.mjs', '.matt/runtime/orca-room.mjs', '.matt/runtime/review.mjs',
     '.matt/runtime/task-flow.mjs', '.matt/runtime/task-spec.mjs', '.matt/runtime/task-split.mjs', '.matt/runtime/task-coverage.mjs', '.matt/runtime/task-progress.mjs', '.matt/runtime/github-issues.mjs', '.matt/runtime/task-store.mjs', '.matt/runtime/design-answer.mjs', '.matt/runtime/ux-review.mjs', '.matt/runtime/design.mjs', '.matt/runtime/frontend-design.mjs', '.matt/runtime/workspace-files.mjs', '.matt/runtime/docs.mjs', '.matt/runtime/adr.mjs', '.matt/runtime/worktree-codegraph.mjs', '.agents/skills/matt-full-stack/SKILL.md', ...workflowGuides]) {
     if (!read(root, path)?.trim()) pending.push({ kind: 'workspace-assets', detail: `父层工作流文件缺失或为空：${path}；请用 matt update 修复` });
   }

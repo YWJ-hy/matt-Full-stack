@@ -11,7 +11,7 @@ import { doctor } from '../src/orca/doctor.mjs';
 import { pathToFileURL } from 'node:url';
 import { previewUx } from '../src/orca/preview-ux.mjs';
 import { delegateReview } from '../src/orca/delegate-review.mjs';
-import { buildPlan, configuration, configPath, markerPath, roles, statePath } from '../src/orca/plan.mjs';
+import { buildPlan, configuration, configPath, groupPlan, markerPath, roles, statePath } from '../src/orca/plan.mjs';
 import { createClient, executable } from '../src/orca/cli.mjs';
 import { digest } from '../src/orca/files.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
@@ -1050,6 +1050,153 @@ test('快速检查只验证当前 bot 的绑定和责任仓，不检查整套安
   assert.throws(() => quick('frontend'), /暂停/);
   put(homes.matt, markerPath, 'other');
   assert.throws(() => quick('matt'), /绑定/);
+});
+
+function roomFixture(context) {
+  const team = fixture();
+  const homes = installAll(team);
+  const { root, bots } = team;
+  const data = temp('orca-rooms-');
+  const env = { ORCA_AGENT_SESSION_ID: process.env.ORCA_AGENT_SESSION_ID, ORCA_USER_DATA_PATH: process.env.ORCA_USER_DATA_PATH };
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const update = operation => {
+    const database = new DatabaseSync(join(data, 'orchestration.db'));
+    try { operation(database); } finally { database.close(); }
+  };
+  context.after(() => {
+    for (const [key, value] of Object.entries(env)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  update(database => database.exec('CREATE TABLE bot_groups(id TEXT PRIMARY KEY, record TEXT); CREATE TABLE bot_group_messages(sequence INTEGER PRIMARY KEY, group_id TEXT, record TEXT)'));
+  const members = thread => bots.map(bot => ({ botId: bot.id, sessionId: `bot-group-member-${thread}-${bot.id}` }));
+  const group = { id: 'local-group', name: 'Tickets', hostId: 'local', members: members('main'), replyMode: { kind: 'bot', botId: 'bot-matt' },
+    threads: ['first', 'other'].map(id => ({ id, members: members(id) })) };
+  const save = () => update(database => database.prepare('INSERT OR REPLACE INTO bot_groups VALUES (?, ?)').run(group.id, JSON.stringify(group)));
+  save();
+  process.env.ORCA_USER_DATA_PATH = data;
+  const enter = (role, thread = 'first') => {
+    process.env.ORCA_AGENT_SESSION_ID = `bot-group-member-${thread}-bot-${role}`;
+    return `orca_session_id:${process.env.ORCA_AGENT_SESSION_ID}`;
+  };
+  const origin = enter('matt');
+  const post = (text, fields = {}) => {
+    const turns = [group.threads[0].members.find(member => member.botId === 'bot-matt')];
+    const message = { id: randomUUID(), groupId: group.id, threadId: 'first', author: { kind: 'owner' }, text, turns, ...fields };
+    update(database => database.prepare('INSERT INTO bot_group_messages (group_id, record) VALUES (?, ?)').run(group.id, JSON.stringify(message)));
+    return message.id;
+  };
+  const command = (name, ...args) => ['--no-warnings', `.matt/runtime/${name}.mjs`, ...args];
+  const call = (...args) => JSON.parse(run(root, process.execPath, command('tasks', ...args)));
+  const denied = (...args) => run(root, process.execPath, command('tasks', ...args), 1);
+  const ux = (...args) => JSON.parse(run(root, process.execPath, command('ux-review', ...args)));
+  return { team, root, homes, origin, enter, group, save, post, call, denied, ux };
+}
+
+test('Orca 项目群按实际角色和话题绑定，预览不写入，不接管私聊或其他项目成员', context => {
+  const { team, root, homes, origin, enter, group, save, call, denied } = roomFixture(context);
+  const intake = () => doctor({ ...team.options('matt', homes.matt), quick: true, intake: true, lean: true });
+  assert.equal(intake().room.defaultMatt, true);
+  assert.deepEqual(groupPlan(team.options()).groups, [{ name: 'Tickets', bound: false, defaultMatt: true, missing: [] }]);
+  assert.equal(call('room', 'filters').status, 'preview');
+  assert.ok(!existsSync(join(root, '.matt/private/orca-room.json')));
+  const topic = call('room', 'filters', '--apply');
+  assert.equal(topic.returnTo, origin);
+  assert.equal(groupPlan(team.options()).groups[0].bound, true);
+  assert.equal(intake().room.requirement, 'filters');
+  assert.deepEqual(call('room', 'filters', '--apply'), topic);
+  assert.match(denied('room', 'new', '--apply'), /其他需求/);
+  enter('matt', 'other');
+  assert.match(denied('room', 'filters', '--apply'), /另一话题/);
+  assert.match(denied('approve', 'frontend/filters', '--basis', 'approved', '--return-to', origin), /原群聊/);
+  enter('backend', 'main');
+  assert.equal(call('room', 'direct', '--apply').reporter, 'backend');
+  assert.throws(intake, /身份/);
+  enter('matt');
+  group.remoteMembers = [{ botId: 'foreign' }];
+  save();
+  assert.throws(intake, /本机 bot/);
+  group.remoteMembers = [];
+  group.members.push({ botId: 'unbound', sessionId: 'foreign' });
+  group.threads[0].members.push({ botId: 'unbound', sessionId: 'foreign-1' });
+  save();
+  assert.throws(intake, /未绑定/);
+  delete process.env.ORCA_AGENT_SESSION_ID;
+  assert.equal(intake().room, undefined);
+  assert.match(denied('approve', 'frontend/filters', '--basis', 'dm', '--return-to', 'private-chat'), /原群聊/);
+  assert.match(denied('room', 'dm', '--apply'), /私聊/);
+  call('approve', 'frontend/legacy', '--basis', 'dm', '--return-to', 'private-chat');
+  group.members.pop();
+  group.threads[0].members.pop();
+  save();
+  enter('matt', 'other');
+  assert.match(denied('room', 'legacy', '--apply'), /原会话/);
+});
+
+test('Orca 群内评审和实现只定向派给同话题成员，按回执去重并由原接单者精简汇报', context => {
+  const { team, root, homes, origin, enter, call, denied, post } = roomFixture(context);
+  const bodyFile = join(homes.matt, 'request.txt');
+  put(homes.matt, 'request.txt', '调查筛选');
+  const options = { ...team.options('matt', homes.matt), role: 'architect', request: 'filters/v1', subject: '筛选', bodyFile };
+  const sent = [];
+  const original = team.client.run;
+  team.client.run = args => {
+    if (args[0] !== 'orchestration') return original(args);
+    sent.push(args);
+    return { messageId: 'group-1' };
+  };
+  assert.throws(() => delegateReview(options), /首次接单/);
+  call('room', 'filters', '--apply');
+  assert.throws(() => delegateReview({ ...options, chat: 'new' }), /省略 --chat/);
+  assert.deepEqual(delegateReview(options), delegateReview(options));
+  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:bot-architect', '--type', 'question', '--subject', '筛选', '--body-file', bodyFile]]);
+  enter('matt', 'other');
+  assert.throws(() => delegateReview(options), /原群聊/);
+  enter('matt');
+  snapshot(team.frontend);
+  const base = run(team.frontend, 'git', ['rev-parse', 'HEAD']).trim();
+  put(root, 'spec/filters/task.md', 'UX: none 沿用现状');
+  const key = 'frontend/filters';
+  const dispatch = ['dispatch', key, '--basis', 'chat-1', '--tier', 'fast', '--actor', origin];
+  assert.match(denied(...dispatch, '--return-to', 'dm'), /原群聊/);
+  const claim = call(...dispatch, '--return-to', origin);
+  const prepared = call('prepare', key, '--for', 'dispatch', '--host', 'orca', '--revision', claim.handoffRevision, '--checkout', team.frontend, '--base', base, '--scope', 'S1', '--tests', 'unit');
+  assert.deepEqual(prepared.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'question']);
+  const report = call('room', 'filters', '--report');
+  assert.equal(report.summary.total, 1);
+  assert.doesNotMatch(JSON.stringify(report), /chat-1|task.md|claimId/);
+  assert.equal(call('room', 'filters', '--report', '--if-revision', report.revision).changed, false);
+  const owner = enter('frontend');
+  assert.match(denied('room', 'filters', '--report'), /统一汇报/);
+  call('begin', key, '--at', '2', '--actor', owner, '--claim-id', claim.claimId);
+  const held = call('design-hold', key, '--at', '3', '--question', '筛选行为', '--option', '保留', '--option', '清除', '--revision', 'v1', '--recommendation', '保留', '--impact', '筛选框');
+  const confirm = ['design-answer', key, '--at', '4', '--id', held.designDecision.id, '--revision', 'v1', '--via', 'orca'];
+  post(`${held.designDecision.id} 保留`);
+  assert.match(denied(...confirm), /提问会话/);
+  enter('matt');
+  assert.equal(call(...confirm).status, 'accepted');
+  assert.equal(call('room', 'filters', '--report', '--if-revision', report.revision).changed, true);
+});
+
+test('Orca 群内确认只认原话题本人发给接单者的答复，排除引用、自动消息、其他会话和失效回执', context => {
+  const { root, origin, group, call, denied, post, ux } = roomFixture(context);
+  call('room', 'booking', '--apply');
+  put(root, 'spec/booking/shared.md', 'Coverage: v1\nSplit: v1\nUX: choice frontend/booking/T01\n');
+  put(root, 'spec/booking/tasks.md', '## 拆分预案\n| 任务 ID | 任务名称 | 工作简介 | 涉及端 | 依赖 |\n|---|---|---|---|---|\n| T01 | 预约 | 完成预约 | 前端 | 无 |\n| T02 | 签到 | 完成签到 | 前端 | T01 |\n');
+  const question = call('split', 'booking', '--return-to', origin);
+  const answer = ['split', 'booking', '--id', question.id, '--via'];
+  for (const fields of [{ threadId: 'other' }, { author: { kind: 'bot' } }, { fromReports: true }, { triggeredBy: {} },
+    { fromItems: true }, { automationRun: {} }, { turns: [group.threads[0].members.find(member => member.botId === 'bot-frontend')] },
+    { turns: group.threads[0].members.map(member => ({ ...member, revoked: true })) }]) post(question.reply, fields);
+  assert.match(denied(...answer, 'orca'), /待用户确认/);
+  assert.match(denied(...answer, 'desktop'), /原话题用户/);
+  post(`@tickets-matt ${question.reply}`);
+  assert.equal(call(...answer, 'orca').status, 'confirmed');
+  const choice = ux('choose', 'booking', '--return-to', origin);
+  const event = post(`${choice.id} ${choice.options[0]}`);
+  const approved = ux('record-choice', 'booking', '--id', choice.id, '--via', 'orca');
+  assert.equal(approved.receipt.source, `${origin}/${event}`);
 });
 
 test('评审前委派从 Matt 向绑定的 bot 发一封 question，重复调用返回同一消息回执', () => {

@@ -5,15 +5,16 @@ import { botRoot, checkBotHome, mattSession } from './plan.mjs';
 import { requireReviewChoice } from '../../templates/runtime/ux-review.mjs';
 import { requireSplit } from '../../templates/runtime/task-split.mjs';
 import { validDirectoryId } from '../../templates/runtime/task-spec.mjs';
+import { requireRoom } from '../../templates/runtime/orca-room.mjs';
 
 // Original needs and draft specs can be delegated before implementation approval.
-export function delegateReview({ root, client, role, request, requirement, subject, bodyFile, chat = 'new', homes = botRoot(), cwd = process.cwd() }) {
+export function delegateReview({ root, client, role, request, requirement, subject, bodyFile, chat, homes = botRoot(), cwd = process.cwd() }) {
   if (!['architect', 'quality', 'design'].includes(role)) throw new Error('评审前委派使用 --to architect、quality 或 design');
   const design = role === 'design';
   if (design && request !== undefined) throw new Error('设计委派使用 --requirement，不传 --request');
   const choice = design ? requireReviewChoice(realpathSync(root), requirement) : null;
   if (design) request = choice.id;
-  if (![request, subject, bodyFile, chat].every(value => typeof value === 'string' && value.trim())) {
+  if (![request, subject, bodyFile, chat ?? 'new'].every(value => typeof value === 'string' && value.trim())) {
     throw new Error('需要 --request <稳定请求标识>、--subject <主题>、--body-file <正文路径> 和有效的聊天目标');
   }
   root = realpathSync(root);
@@ -21,6 +22,9 @@ export function delegateReview({ root, client, role, request, requirement, subje
   const body = readFileSync(file, 'utf8');
   if (!body.trim()) throw new Error('请填写委派正文');
   const { config, bindings, local } = mattSession({ root, client, homes, cwd });
+  const room = requireRoom(root, design ? requirement : request.split('/')[0], undefined, 'matt');
+  if (room && (chat !== undefined || (requirement !== undefined && requirement !== room.requirement))) throw new Error('群内委派请沿用本需求话题，省略 --chat');
+  chat = room ? room.actor : chat ?? 'new';
   const name = `.matt/private/review-requests/${role}-${digest(design ? requirement : request)}.json`;
   const path = safePath(root, name);
   const bodyHash = digest(body);
@@ -42,6 +46,7 @@ export function delegateReview({ root, client, role, request, requirement, subje
     if (requirement !== undefined || validDirectoryId(id)) requireSplit(root, id, { prepared: role === 'quality' });
   }
   const available = candidate => {
+    if (room && !room.members[candidate]) return null;
     const matches = local.filter(bot => bot.name.toLowerCase() === config.bots[candidate]);
     if (matches.length !== 1 || matches[0].paused || matches[0].id !== bindings[candidate]?.id) return null;
     checkBotHome({ root, projectId: config.projectId, role: candidate, botId: matches[0].id, home: bindings[candidate].home, homes, bound: true });
@@ -64,7 +69,7 @@ export function delegateReview({ root, client, role, request, requirement, subje
     throw new Error(`请求标识已用于不同的委派，请核对 ${path}`);
   }
   try {
-    const receipt = client.run(['orchestration', 'send', '--to', `bot:${pending.botId}`, '--chat', chat, '--type', 'question', '--subject', design ? `UX 设计（仅方案） · ${subject}` : subject, '--body-file', file]);
+    const receipt = client.run(['orchestration', 'send', '--to', `bot:${pending.botId}`, ...(room ? [] : ['--chat', chat]), '--type', 'question', '--subject', design ? `UX 设计（仅方案） · ${subject}` : subject, '--body-file', file]);
     if (typeof receipt.messageId !== 'string' || !receipt.messageId.trim()) throw new Error('缺少 Orca 消息 ID');
     const sent = { ...pending, status: 'sent', messageId: receipt.messageId };
     if (receipt.warnings?.length) sent.warnings = receipt.warnings;

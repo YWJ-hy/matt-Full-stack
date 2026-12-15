@@ -1,6 +1,7 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { mattSession } from './plan.mjs';
+import { requireRoom } from '../../templates/runtime/orca-room.mjs';
 
 // Load lazily so preview-specific errors cannot break install, doctor or review mail.
 async function resolveEntry(root, request) {
@@ -14,6 +15,7 @@ export async function previewUx({ root, request, client, cwd, homes, entryFor = 
   if (typeof request !== 'string' || !request.trim()) throw new Error('预览需要 --request <需求ID>');
   root = realpathSync(root);
   mattSession({ root, client, cwd, homes });
+  requireRoom(root, request, undefined, 'matt');
   const entry = await entryFor(root, request);
   const url = pathToFileURL(entry);
   if (url.hostname) throw new Error(`UX 预览只允许本机文件，不支持网络共享：${entry}`);

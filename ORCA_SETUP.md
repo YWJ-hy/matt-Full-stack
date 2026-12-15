@@ -190,6 +190,17 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 当前安装器同步角色说明、工作流和各角色需要的随包 Matt skills。个人记忆与连接由 Orca 维护。只有显式配置 `botSettings` 时，安装器才管理相应 bot 的模型或推理强度。
 
+### 可选项目群
+
+已有项目按第 5 节升级即可继续使用私聊。无需改配置、重新初始化或重建 bot。要启用群聊，从工具包运行 `node bin/matt-orca.mjs group --workspace "$project" --json`，按 `members` 核对本机角色、暂停状态和项目绑定，`groups` 仅列包含 Matt 且成员均属于本项目的本机群。`bound` 表示已在项目登记，`defaultMatt` 表示默认由 Matt 回复。命令不改动 Orca。
+
+1. 在 Orca 的 Bots 里选择已有的本项目群，或用 **New group** 新建一个。选择清单中的 Matt、Architect、Frontend、Backend、Quality 和已登记的 UX。保留每个 bot 的独立身份。Worker 和 Reviewer 按任务启动。要接单的 bot 需处于可用状态。
+2. 在群聊 **Replies** 中选择 `replies` 给出的 Matt 名称。发需求由 Matt 处理，专项讨论用 `@` 选择实际成员。按需求使用 **New thread**，不要把多个需求混在同一话题。群内定向消息仍可能对群成员可见，敏感资料留在授权范围内。
+3. 首次接单由 bot 按 `references/protocol.md`「项目群话题」执行 `node .matt/runtime/tasks.mjs room <需求ID> --apply`。省略 `--apply` 可先预览。它只在本机 `.matt/private/orca-room.json` 记录项目、群、话题和原接单会话的对应关系。已登记的需求回原话题。已有私聊任务及待确认问题沿用原会话。
+4. 拆分和 UX 等选择在原话题按问题提示回复，可先 `@` 原提问者。使用 `--via orca` 核实时只匹配该话题发给该成员的用户原话。`room <需求ID> --report` 供原接单者生成简报，不会自行发送或登记批准。
+
+本机适配按 Orca 1.4.310 核对。该版 CLI 没有建群或读取群消息的命令，建群、选回复人和新建话题用 Orca 界面。群聊功能通过 `ORCA_AGENT_SESSION_ID` 识别当前成员，只读本机 Orca 的 `orchestration.db` 群记录。确认时仅查原话题最近 100 条用户记录，不复制聊天历史。需要 Node 22.13+ 的 `node:sqlite` 或在 Node 22.12 开启 `--experimental-sqlite`。运行环境未提供成员标识、结构不兼容或话题成员变化无法核实时，保留原记录，排查后在原话题续接。普通私聊不依赖群数据库。
+
 ### 需求评审与本机 UX 预览
 
 Matt 按风险分流：轻量单直接交责任端，普通单用一张 `task.md` 确认行为和用例，按需补专业意见。完整单用 `delegate-review --to architect` 派架构师调查。新多任务先按[拆分预审](templates/matt-full-stack/references/tasks.md#拆分预审)在原用户会话展示简介；确认后在原架构师聊天续派建包，再用 `--to quality` 设计同版用例。续派建包和派用例时附 `--requirement <需求ID>`。只确认拆分不授权开工。旧单不补审，升级无需修改配置。

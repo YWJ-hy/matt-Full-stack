@@ -20,6 +20,7 @@ import { systemEnv } from './system-env.mjs';
 import { commandHelp, guideTask, leanOutput, taskView } from './task-cli.mjs';
 import { prepareTask, startReceipt } from './task-prepare.mjs';
 import { batchSummary, prepareBatch, recordCase } from './task-e2e.mjs';
+import { bindRoom, requireRoom, roomProgress } from './orca-room.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
@@ -32,6 +33,7 @@ const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 
 const commands = {
   intake: ['role', 'session', 'if-revision', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
   pending: [], checkpoint: ['apply', 'if-revision'], resume: [], issue: ['repo', 'apply', 'close'],
+  room: ['apply', 'report', 'if-revision'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
   check: ['session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
@@ -621,7 +623,7 @@ function main() {
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
   const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer'];
   if (!commands[command].includes('host')) multiple.push('agent');
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run', 'real', 'cases'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run', 'real', 'cases', 'report'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
   if (['intake', 'context', 'dispatch', 'begin'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
@@ -630,7 +632,7 @@ function main() {
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
   const result = execute(command, positionals, values, lean);
-  if (command === 'prepare' || command.startsWith('e2e-') || values['dry-run']) return JSON.stringify(result);
+  if (command === 'prepare' || command === 'room' || command.startsWith('e2e-') || values['dry-run']) return JSON.stringify(result);
   if (guide) guideTask(command === 'intake' ? result.task : result, values);
   if (values.view) return JSON.stringify(taskView(result, values.view));
   if (lean) return JSON.stringify(leanOutput(command, result));
@@ -640,11 +642,26 @@ function main() {
 }
 
 function execute(command, positionals, values, lean) {
+  if (command === 'room') {
+    const requirement = required(positionals[0], '需求 ID');
+    if (values.report) {
+      if (values.apply) throw new Error('--report 只读，不与 --apply 同用');
+      const room = requireRoom(root, requirement);
+      if (!room) throw new Error('请从已绑定的原群聊话题汇报');
+      return roomProgress(room, requirementAction('finalize', requirement, {}), values['if-revision']);
+    }
+    if (values['if-revision'] !== undefined) throw new Error('--if-revision 需要 --report');
+    const bind = () => bindRoom(root, requirement, loadLedger().tasks, values.apply);
+    return values.apply ? withLock('tasks', bind) : bind();
+  }
   if (command === 'e2e-prepare') return prepareBatch(root, positionals[0], values, verificationContext);
   if (command === 'e2e-record') return withLock('tasks', () => recordCase(root, positionals[0], values, verificationContext));
   if (command === 'e2e-summary') return batchSummary(root, positionals[0], verificationContext, values.cases);
   if (command === 'intake') return intake(positionals[0], values, lean);
-  if (command === 'split') return splitReview(root, required(positionals[0], '需求 ID'), values);
+  if (command === 'split') {
+    if (values['return-to'] !== undefined || values.id !== undefined) requireRoom(root, positionals[0], values['return-to']);
+    return splitReview(root, required(positionals[0], '需求 ID'), values);
+  }
   if (command === 'check') {
     if (values.session !== undefined || values['if-revision'] !== undefined) required(values.session, '--session 当前会话标识');
     const report = checkCoverage(root, required(positionals[0], '需求 ID'));
@@ -667,7 +684,16 @@ function execute(command, positionals, values, lean) {
     if (!['dispatch', 'worker', 'review'].includes(values.for)) throw new Error('--for 使用 dispatch|worker|review');
     const { state, history } = taskState(loadLedger(), positionals[0], values);
     const packet = handoff(state, required(values.revision, '--revision 本次交接修订'));
-    return prepareTask(root, state, latestReceipts(history, values.host).worker, packet, values);
+    const prepared = prepareTask(root, state, latestReceipts(history, values.host).worker, packet, values);
+    if (values.for === 'dispatch') {
+      const [role, requirement] = state.key.split('/');
+      const room = requireRoom(root, requirement, state.returns[0]);
+      if (room) {
+        if (!room.members[role] || room.actor !== state.dispatcher) throw new Error('请由原派发会话核对本话题接单成员');
+        prepared.recipientArgs = ['--to', `bot:${room.members[role].botId}`, '--type', 'question'];
+      }
+    }
+    return prepared;
   }
   if (command === 'complete' && values['dry-run']) {
     const db = loadLedger();
@@ -706,11 +732,19 @@ function execute(command, positionals, values, lean) {
     const task = tasks.find(item => item.key === key);
     const decision = task?.designDecision;
     if (!decision || task.status !== 'held' || String(task.version) !== values.at || decision.id !== values.id || decision.revision !== values.revision) throw new Error('核对待用户确认的问题 ID、任务版本和方案修订');
-    receipt = verifyAnswer(decision, values.via); // Never hold the shared task lock while the person answers.
+    receipt = verifyAnswer({ ...decision, requirement: key.split('/')[1] }, values.via, root);
   }
   return withLock('tasks', () => {
     const ledger = loadLedger();
     const key = command === 'migrate' ? null : taskKey(ledger.tasks, positionals[0]);
+    if (key) {
+      const [role, requirement] = key.split('/');
+      const room = requireRoom(root, requirement, values['return-to']);
+      if (room && values.actor !== undefined && !['use', 'release', 'transfer'].includes(command) && room.actor !== values.actor) throw new Error('请使用当前话题实际成员的 --actor');
+      if (room && ['approve', 'dispatch', 'claim'].includes(command) && !room.members[role]) throw new Error('本话题缺少对应接单成员');
+      if (room && ['approve', 'dispatch', 'claim'].includes(command) && room.reporter !== room.role) throw new Error('请由原话题接单者统一派单');
+      if (room && ['accept', 'begin', 'start'].includes(command) && room.role !== role) throw new Error('请由本话题对应责任端接单');
+    }
     const db = migrateLedger(ledger);
     if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };
     let handoffRevision;

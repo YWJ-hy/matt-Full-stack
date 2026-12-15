@@ -11,6 +11,8 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 本 bot home 运行 `node "<installer>" doctor --quick --intake --workspace "<workspaceRoot>" --json --lean`。新需求加 `--pending`，已有实现加 `--task <键>`，有交接必加 `--revision <handoffRevision>`。有稳定会话加 `--session <ID>`；仍持有同版环境或待办才加 `--if-revision` 或 `--if-pending` 和对应修订。仅 `reused: true` 复用环境；身份、责任仓和 `task` 每次核对。勿重复 intake。
 
+群聊接单先看回执 `room`，按[项目群话题](references/protocol.md#项目群话题)核对需求与接单者。群内不传 `--chat`，不群发。群消息缺 `room` 时停下核对宿主。私聊照原流程。
+
 按父层 `SKILL.md`「读取本单角色约束」遵循 `environment.roleConstraints`。从 `environment.documents` 取 `agentDocs`、`specs`，`task.documents.relativeFiles` 相对 `specs`；跨树传绝对路径。旧布局核对父目录 `CLAUDE.md` 或 `AGENTS.md`。核实 `plan`、`claimId`、版本与授权。需要参数时加 `--guide`，`next.args` 是待补 `requires` 的参数数组，不是批准或已执行回执。
 
 安装、升级、配置变化、失败或就绪检查用完整 `doctor --workspace "<workspaceRoot>" --json`。报告角色、实际 home、父目录、责任仓、规格入口、模型策略及缺项；就绪不代表开工。缺登记走安装流程。
