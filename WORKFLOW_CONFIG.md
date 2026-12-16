@@ -160,7 +160,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 1.40 起无需新增配置，旧命令、默认输出、交接修订和已有账本继续有效。工具参数从对应子命令 `--help` 获取，日常不读 `.matt/runtime/` 的实现。以下简写从共同父目录运行，以 `node .matt/runtime/tasks.mjs` 开头。
 
 - `intake`、`handoff`、`check`、`context`、`summary` 可加 `--lean`。保留固定角色正文与业务依据；`relativeFiles` 相对 `specs`，`roleScenes` 按端列场景，`sceneCases` 按场景列用例，空依赖列表可能省略。精简和完整环境的复用修订分开。需要原字段时去掉开关，不与 `--brief` 混用。
-- Orca 前后端接单默认 `environment.session.mode: direct`，当前会话 `start`，不返回实现 worker 启动参数。明确需要委派时改用 `begin`，接单后 `mode: worker`。返修已有 `resumeWorker` 时只续接原 worker。主会话和 worker 都按角色的 `worktree` 设置隔离，均须独立派审。
+- Orca 前后端按[执行模式](#前后端执行模式)和本单 `next` 开工。`environment.session.mode: direct` 用 `start`，不返回实现 worker 启动参数；`mode: worker` 用 `begin`。返修已有 `resumeWorker` 时只续接原 worker。主会话和 worker 都按角色的 `worktree` 设置隔离，均须独立派审。
 - `context <键> --view worker|review|verify` 只查本步启动、派审或验收组合，Orca 派发加 `--host orca`。不代替接单或首次交接。`intake`、`context`、`dispatch`、`start`、`begin` 可加 `--guide` 取 `next.args` 与 `next.requires`，用真实值补齐参数，版本冲突先重查，不自动执行或重试。
 - `prepare <键> --for dispatch|worker|review` 按父层 `references/claims.md` 准备同版材料，不派发。`begin --receipt` 校验已有 Orca 启动回执再登记；`complete --dry-run` 复用交付检查但不更新版本。检查不代表验收、批准或测试。
 - `node .matt/runtime/review.mjs <prepare|check|worktree|merge> --help` 分别给出补丁制备、同版复核、隔离树与合并预检入参。仅处理明确指定的文件，路径用仓内相对路径和 `/`，补丁留在 `.matt/private/reviews/`。合并检查依赖 Git 的 `merge-tree --write-tree`，不支持时使用隔离试合并。不合回、不清理用户工作树。
@@ -238,7 +238,32 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 **先选配置位置。** Orca 常驻 Bot 的默认模型写在 `.matt/orca.json` 的 `botSettings.<角色>.model`。新派发的 Worker 和 Reviewer 用 `.matt/sessions.json` 的 `roles.<角色>.model`。例如 `botSettings.frontend.model` 管前端 Bot，`roles.frontend.model` 管它新建的实现会话。通用宿主只配置后者中的 `frontend`、`backend`、`standards`、`spec` 四个角色。
 
-**Windows 快捷入口。** 保存常驻 Bot 的模型、推理强度或别名后，保持 Orca 运行，双击 `.matt/sync-orca-models.cmd`。从共同父目录运行 `node .matt/orca/sync-models.mjs` 可先只读预览。只改 Worker 或 Reviewer 配置时，新派单自动生效。[同步范围与说明](ORCA_SETUP.md#4-模型规则)
+**Windows 快捷入口。** 保持 Orca 运行，双击 `.matt/sync-orca-models.cmd`，每次都按项目配置重新下发常驻 Bot 的模型和推理强度并显示核验结果。即使上次回执相同，也会覆盖 Orca 中手动修改的受管默认值。从共同父目录运行 `node .matt/orca/sync-models.mjs` 可先只读预览。只改 Worker 或 Reviewer 配置时，新派单自动生效。[同步范围与说明](ORCA_SETUP.md#4-模型规则)
+
+### 前后端执行模式
+
+仅 Orca 使用。新装 Orca 的 `.matt/sessions.json` 为两端写入 `worker`。升级不会覆盖已有配置，缺省为 `auto`。可分别设置 `roles.frontend.implementationMode` 和 `roles.backend.implementationMode`：
+
+| 值 | 本端如何开发 |
+|---|---|
+| `worker` | 所有档位都用 `begin`。Bot 负责方案、协调与验收，Worker 写代码、自测和返修。启动失败先核实回执并报告，不改用 `start`。 |
+| `direct` | 主会话 `start` 并自测，禁止 `begin`、`accept` 和新实现 Worker。独立审查不变。 |
+| `auto` | 默认主会话 `start`，复杂或并行任务可在开工前改选 `begin`。 |
+
+**强模型决策、经济模型编码**：在 `.matt/private/models.json` 把 `lead`、`coder` 映射为各自工具可用的模型 ID。在 `.matt/orca.json` 中将 `botSettings.frontend.model` 和 `botSettings.backend.model` 设为 `@lead` 并同步 Bot。将下列字段合并进 `.matt/sessions.json`，保留原 `worktree`、`agent` 和审查设置：
+
+```json
+{
+  "roles": {
+    "frontend": { "implementationMode": "worker", "model": "@coder" },
+    "backend": { "implementationMode": "worker", "model": "@coder" }
+  }
+}
+```
+
+只开启委派不会自动降低模型成本；未指定 Worker 模型时可能继承 Bot 模型。在父目录运行 `node .matt/runtime/sessions.mjs frontend --host orca`（后端换为 `backend`）核对 `implementationMode` 和 `workerArgs`，再核对真实启动回执。`direct` 不解析闲置的实现模型。改 `sessions.json` 不需同步 Bot。
+
+已有任务以 `intake` 的 `environment.session.implementationMode`（本单有效策略）、`mode`（本次路径）和 `task.next` 为准。接单或开工后改配置不换执行者，返修沿用原会话、原树；确实无法续接时先核实停写、暂停并 `transfer`，再按新策略接单。运行器约束工作流命令，不是文件系统写入沙箱。
 
 ### 示例：Quality 设计用例，轻量模型执行
 
@@ -289,7 +314,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 位置 | 配置与使用方式 |
 |---|---|
 | 父目录 `.matt/orca.json` | 首次 Orca `apply` 生成。`version: 1`，`projectId` 默认从父目录名和路径摘要生成。`bots` 将架构师、前端、后端和 Quality 映射到不同 bot 名；`bots.ux` 可选。自定义名字宜在创建前完成；项目 ID 最长 24、bot 名最长 40 字符，使用小写字母、数字和连字符。 |
-| 同文件 `botSettings.<角色>` | 可选 `agent`、`model`、`effort`。工具仅用于创建，已有工具不匹配时提示并跳过该 bot 的模型同步；`apply` 只同步显式配置且有变化的模型和强度。移除配置后 `apply` 停止管理，不重置 Orca。 |
+| 同文件 `botSettings.<角色>` | 可选 `agent`、`model`、`effort`。工具仅用于创建，已有工具不匹配时安装器提示并跳过该 bot 的模型同步；团队安装器在受管值变化时一起下发已配置的模型和强度，双击脚本每次重新下发。移除配置后停止管理，不重置 Orca。 |
 | 同文件 `repos.frontend`、`repos.backend` | 默认为 `null`，按 `workspace.json` 的仓路径发现。本机若有多个 Orca 项目指向同一仓，用 `orca repo list --json` 核实后填 `id:<项目ID>`。 |
 | 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
 | 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。未托管的默认值、个人记忆与连接由 Orca 管理。 |

@@ -1,4 +1,4 @@
-import { directSession, sessionPlan } from './sessions.mjs';
+import { configuredMode, directSession, sessionPlan } from './sessions.mjs';
 import { pendingInput } from './task-coverage.mjs';
 
 function evidence(value, field) {
@@ -20,12 +20,17 @@ function reviewPlan(task, { host, agent, model, effort, models, dual }) {
 
 export function implementationSession(role, options, task, worker) {
   const orca = options.host === 'orca' && ['frontend', 'backend'].includes(role);
-  if (orca && worker) return { ...directSession(role, task.isolated), mode: 'worker', resumeWorker: worker, workerArgs: [], workerModelArgs: [] };
-  if (orca && options.view !== 'worker' && task?.status !== 'accepted') return directSession(role, task?.isolated);
+  let implementationMode;
+  if (orca) {
+    if (worker) return { ...directSession(role, task.isolated), implementationMode: 'worker', mode: 'worker', resumeWorker: worker, workerArgs: [], workerModelArgs: [] };
+    implementationMode = task?.status === 'accepted' ? 'worker' : options.implementationMode ?? configuredMode(role);
+    if (implementationMode === 'direct' && options.view === 'worker') throw new Error('本单由主会话直接开发，不可派实现 worker');
+    if (implementationMode !== 'worker' && options.view !== 'worker') return { ...directSession(role, task?.isolated), implementationMode };
+  }
   const args = [role];
   if (options.host !== undefined) args.push('--host', options.host);
   if (options.models !== undefined) args.push('--models', options.models);
-  const session = sessionPlan(args);
+  const session = sessionPlan(args, { implementationMode });
   if (orca) session.mode = 'worker';
   return session;
 }

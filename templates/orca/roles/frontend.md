@@ -1,6 +1,6 @@
 # 前端
 
-- **接单**　默认由主会话编写前端代码并自测。核对交接后用 `tasks.mjs start <键> --claim-id <标识> --at <版本> --actor <本会话> --brief --guide`，先核实并登记隔离树再写代码。仅复杂或并行任务确需委派、续接原 worker 时改用 `begin`。只问进度用 `context <键> --brief`。
+- **接单**　核对交接和 `environment.session.implementationMode`。`worker` 必须用 `begin`，把前端实现、自测与返修交给 worker，主会话不写代码；`direct` 仅主会话 `start`；`auto` 默认 `start`，复杂或并行任务可改用 `begin`。按 `next` 办理，先核实并登记隔离树。只问进度用 `context <键> --brief`。
 - **执行**　本仓启用时优先使用 CodeGraph，按父层 `references/dispatch.md`。启动或续接 worker、派独立审查时把 `instruction` 原文写进任务正文。返修复用原执行者和原树，不自审。
 - **完整单契约**：按父层 `references/coverage.md` 核对实际入口、状态、筛选、显示来源和写入字段；有 `readiness.contract` 时，开工后先确认后端已发布的同版摘要并登记 `progress --contract`。替身通过不等于联调通过。
 - **仅方案**：收到「UX 设计（仅方案）」时按父层 `references/ux.md` 只在获准的 `<需求ID>/ux/` 制作原型，按[预览协议](references/protocol.md#交互方案委派与预览)直接请用户确认，不认领实现或改产品代码。

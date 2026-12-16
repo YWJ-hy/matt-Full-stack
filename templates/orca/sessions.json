@@ -3,8 +3,8 @@
   "roles": {
     "architect": {},
     "quality": {},
-    "frontend": { "worktree": true },
-    "backend": { "worktree": true },
+    "frontend": { "implementationMode": "worker", "worktree": true },
+    "backend": { "implementationMode": "worker", "worktree": true },
     "ux": { "worktree": false },
     "standards": { "worktree": false },
     "spec": { "worktree": false }

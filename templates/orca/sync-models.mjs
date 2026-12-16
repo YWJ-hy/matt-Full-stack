@@ -34,12 +34,12 @@ function synchronize(client, homes, apply, log) {
     const { model, effort } = settings[role] ?? {};
     projected[role].synced = { model, effort };
   }
-  const sessions = sessionPlan(['--host', 'orca'], projected);
+  const sessions = sessionPlan(['--host', 'orca'], { botBindings: projected });
   if (bots.length) {
     const { commands } = client.run(['agent-context']);
     if (!Array.isArray(commands)) throw new Error('无法读取 Orca 命令能力，请更新 Orca');
     const pending = [];
-    planLaunches({ bots, settings, state, commands, sessions, pending, client });
+    planLaunches({ bots, settings, state, commands, sessions, pending, client, resync: true });
     const mismatch = pending.find(item => item.kind === 'bot-agent');
     if (mismatch) throw new Error(mismatch.detail);
   }
@@ -53,13 +53,13 @@ function synchronize(client, homes, apply, log) {
     log(`${bot.name} · ${details.join(' ')}`);
     if (apply) {
       unmanageSettings(binding, bot.settings);
-      if (bot.sync) syncBot(bot, client, binding);
+      const receipt = bot.sync && syncBot(bot, client, binding);
       save();
-      log('  已同步');
+      log(receipt ? `  已核实 · ${launchArgs(receipt).join(' ')}` : '  已停止管理，未修改 Orca');
     }
     updated++;
   }
-  log(updated ? `${apply ? '同步完成' : '预览完成'}，涉及 ${updated} 个 Bot。` : '无需同步，常驻 Bot 相比上次回执没有配置变化。');
+  log(updated ? `${apply ? '同步完成' : '预览完成'}，涉及 ${updated} 个 Bot。` : '无需同步，没有受管的 Bot 模型或推理强度。');
   log('Worker 和 Reviewer 在新派发时读取 sessions.json，现有会话保持不变。');
 }
 
@@ -73,7 +73,7 @@ export function syncModels({ client = createClient(), homes = botRoot(), apply =
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const { values } = parseArgs({ options: { apply: { type: 'boolean' }, help: { type: 'boolean' } } });
-    if (values.help) console.log('node .matt/orca/sync-models.mjs [--apply] 默认只读预览，加 --apply 同步已登记 Bot 的模型和推理强度。');
+    if (values.help) console.log('node .matt/orca/sync-models.mjs [--apply] 默认只读预览，加 --apply 每次重新下发已登记 Bot 显式配置的模型和推理强度并核对回执。');
     else syncModels(values);
   } catch (error) {
     console.error('操作中止。', error.code === 'EEXIST' ? 'Orca 安装或同步正在进行，请稍后再试。' : error.message);

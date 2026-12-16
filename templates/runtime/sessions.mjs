@@ -39,12 +39,15 @@ function load(file) {
   catch { throw new Error(`${file} 的 JSON 格式无效`); }
 }
 
-function roleSettings(value, label, allowReviewers = false) {
+function roleSettings(value, label, implementation = false) {
   const keys = [...launchKeys, 'worktree'];
-  if (allowReviewers) keys.push('reviewers');
+  if (implementation) keys.push('reviewers', 'implementationMode');
   if (label === 'quality') keys.push('e2e');
   const settings = object(value, label, keys);
   checkLaunch(settings, label);
+  if (settings.implementationMode !== undefined && !['auto', 'worker', 'direct'].includes(settings.implementationMode)) {
+    throw new Error(`${label}.implementationMode 使用 auto、worker 或 direct`);
+  }
   if (settings.e2e !== undefined) checkLaunch(object(settings.e2e, 'quality.e2e', launchKeys), 'quality.e2e');
   if (settings.worktree !== undefined && typeof settings.worktree !== 'boolean') throw new Error(`${label} 需要布尔 worktree`);
   if (settings.reviewers !== undefined) {
@@ -135,11 +138,15 @@ function sessionSettings() {
   return config;
 }
 
+export function configuredMode(role) {
+  return sessionSettings().roles[role]?.implementationMode ?? 'auto';
+}
+
 export function directSession(role, worktree = sessionSettings().roles[role]?.worktree ?? false) {
   return { mode: 'direct', role, botRole: role, repository: role, access: 'implementation', worktree, freshContext: false, instruction: codegraphInstruction(role) };
 }
 
-export function sessionPlan(args, botBindings, caller) {
+export function sessionPlan(args, { botBindings, caller, implementationMode } = {}) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
     models: { type: 'string' }, model: { type: 'string' }, agent: { type: 'string' }, effort: { type: 'string' },
     host: { type: 'string' }, repo: { type: 'string' }, 'worktree-base': { type: 'boolean' },
@@ -193,8 +200,12 @@ export function sessionPlan(args, botBindings, caller) {
         result.access = access[role];
       }
       const layers = [['role', settings], ['role', e2e ? execution : override], ['dispatch', values]];
-      if (values['worktree-base'] && !launchKeys.some(key => values[key] !== undefined)) Object.assign(result, directSession(role, worktree));
+      if (repoRoles.includes(role)) result.implementationMode = implementationMode ?? settings.implementationMode ?? 'auto';
+      const overrides = launchKeys.some(key => values[key] !== undefined);
+      if (result.implementationMode === 'direct' && overrides) throw new Error(`${role} 固定由主会话实现，不可覆盖 worker 启动参数`);
+      if (result.implementationMode === 'direct' || (values['worktree-base'] && !overrides && result.implementationMode === 'auto')) Object.assign(result, directSession(role, worktree));
       else Object.assign(result, workerLaunch(role, bindings?.[result.botRole], layers, loadAliases));
+      if (result.implementationMode === 'worker') result.mode = 'worker';
       if (role === 'architect') {
         result.worktree = false;
         result.workerArgs = [];
@@ -233,9 +244,10 @@ export function sessionPlan(args, botBindings, caller) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
+    console.log('Orca 前后端 implementationMode：auto 按需委派，worker 必须委派，direct 仅主会话。已有任务以 intake 为准。');
     console.log('指定实现、架构调查或审查角色时，把 instruction 原文交给每位 worker，续接也传。');
     console.log('quality --host orca --e2e → mode: not-run（关闭）| direct（原流程）| worker（本批 workerArgs），不启动。');
     console.log('sessions.mjs [frontend|backend|standards|spec|review|architect|ux|quality] [--models 映射文件]\nOrca：--host orca [--agent 工具] [--model 模型或别名] [--effort 强度]；审查另需 --repo frontend|backend。\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
-  } else try { console.log(JSON.stringify(sessionPlan(args, undefined, orcaCaller(workspace, { preview: true })), null, 2)); }
+  } else try { console.log(JSON.stringify(sessionPlan(args, { caller: orcaCaller(workspace, { preview: true }) }), null, 2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

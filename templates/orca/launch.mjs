@@ -26,7 +26,7 @@ function requireFlags(commands, command, keys) {
   for (const key of keys) if (!flags.includes(key)) throw new Error(`当前 Orca 不支持 ${command} --${key}，请先更新 Orca`);
 }
 
-export function planLaunches({ bots, settings, state, commands, sessions, pending, client }) {
+export function planLaunches({ bots, settings, state, commands, sessions, pending, client, resync = false }) {
   const agents = new Set();
   for (const bot of bots) {
     const desired = settings[bot.role];
@@ -46,14 +46,11 @@ export function planLaunches({ bots, settings, state, commands, sessions, pendin
     if (desired.agent) agents.add(desired.agent);
     if (bot.status === 'missing' && bot.role !== 'architect') requireFlags(commands, 'bot create', Object.keys(desired));
     if (!bot.home) continue;
-    const changes = {};
-    for (const key of ['model', 'effort']) {
-      if (desired[key] && previous?.[key] !== desired[key]) changes[key] = desired[key];
-    }
-    if (!Object.keys(changes).length) continue;
-    requireFlags(commands, 'bot set', ['bot', ...Object.keys(changes)]);
-    bot.sync = changes;
-    pending.push({ kind: 'bot-settings', role: bot.role, detail: `apply 将同步 ${bot.name} 的 ${launchArgs(changes).join(' ')}` });
+    const managed = ['model', 'effort'].filter(key => desired[key] !== undefined);
+    if (!managed.length || (!resync && managed.every(key => previous?.[key] === desired[key]))) continue;
+    requireFlags(commands, 'bot set', ['bot', ...managed]);
+    bot.sync = Object.fromEntries(managed.map(key => [key, desired[key]]));
+    pending.push({ kind: 'bot-settings', role: bot.role, detail: `apply 将同步 ${bot.name} 的 ${launchArgs(bot.sync).join(' ')}` });
   }
   for (const session of Object.values(sessions)) {
     for (const target of [session, ...Object.values(session.reviewers ?? {}), ...(session.e2e ? [session.e2e] : [])]) {
@@ -85,4 +82,5 @@ export function syncBot(bot, client, binding) {
     throw new Error(`${bot.name} 的 bot set 回执与身份或设置不符，请在 Orca 核实；未自动重试`);
   }
   binding.synced = { ...binding.synced, ...bot.sync };
+  return { model: updated.launch.model, effort: updated.launch.options?.effort };
 }

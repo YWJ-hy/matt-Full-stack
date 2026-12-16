@@ -6,7 +6,7 @@
 
 > 按照文档 ORCA_SETUP.md 配置好环境
 
-收到这句话后，AI 按下列步骤完成本机安装。新工作区直接采用团队默认值。前端和后端各用独立 worktree，使用默认模型时派单省略 `--model`，E2E 关闭，执行工具预设为 Orca 原生浏览器。首次安装时按第 1 节询问是否启用 Impeccable 和 CodeGraph。已有明确选择时直接沿用，安装结束时汇报实际设置。
+收到这句话后，AI 按下列步骤完成本机安装。新工作区直接采用团队默认值。前端和后端各用独立 worktree，固定派 Worker 开发，未单独选模型时沿用工具或 Bot 默认值，E2E 关闭，执行工具预设为 Orca 原生浏览器。首次安装时按第 1 节询问是否启用 Impeccable 和 CodeGraph。已有明确选择时直接沿用，安装结束时汇报实际设置。
 
 如果 Orca CLI 不支持完成某项配置或初始化操作，允许使用当前工具的 Computer Use 操作本机 Orca 界面，协助用户完成该步骤。完成后回到命令行继续执行可用的 `plan`、`apply` 和 `doctor` 校验，并在最终回报中说明通过 Computer Use 完成的操作及其结果。
 
@@ -197,7 +197,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 架构师只规划与首次派单，不汇总进度或中转问题。明确的本端小改或修复可直收。用户问进度时，各 Bot 直接用 `node .matt/runtime/tasks.mjs finalize <需求ID> --brief` 查询，不定时轮询。
 
-前后端收到实现单后，默认由当前 Bot 主会话 `start` 并自测。`worktree: true` 仍需先核实和登记本端独立树。只有复杂任务需要独立上下文或多单并行时，才在开工前选择 `begin` → `prepare --for worker` → 登记启动回执。每键一个写入者，返修沿用原会话和原树。无论哪种方式，均由本端派独立只读 Reviewer，不能自审。
+前后端收到实现单后按 `environment.session.implementationMode` 和本单 `next` 执行。`worker` 必须 `begin` → `prepare --for worker` → 登记启动回执，启动失败不改为 Bot 实现；`direct` 仅主会话 `start` 并自测；`auto` 默认 `start`，复杂或并行任务可在开工前选择 `begin`。`worktree: true` 仍需先核实和登记本端独立树。每键一个写入者，返修沿用原会话和原树。无论哪种方式，均由本端派独立只读 Reviewer，不能自审。
 
 跨端先登记获批的等待项。契约发布或交付后，运行器对解阻的另一端、已开启 E2E 且就绪的普通或完整单组合定向通知，回执见 `notifications`。轻量单由本端验收。问题由发现方直接问用户或用 `node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request orders/status-v1 --subject "字段含义" --body-file "<问题文件>" --json` 联系责任端。详见[点对点协作](templates/orca/protocol.md#点对点协作)。
 
@@ -244,7 +244,7 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 
 **Windows 一键同步。** 保持本机 Orca 运行，保存 `.matt/orca.json` 的 `botSettings` 或 `.matt/private/models.json` 的别名后，双击同一项目的 `.matt/sync-orca-models.cmd`。窗口列出变更和结果，按任意键关闭。已有项目用 `matt.mjs update --host orca --apply` 取得脚本，无需重建 Bot。
 
-从共同父目录运行 `node .matt/orca/sync-models.mjs` 可只读预览，加 `--apply` 与双击相同。脚本先核对本机绑定、工具和派单配置，只同步已登记 Bot 相比上次回执变化的 `model` 和 `effort`。删除字段只停止管理。逐个核实并保存回执，出错时停止，已完成项保留。脚本不恢复暂停的 Bot、不启动 Worker、不更新技能和数据库绑定。只修改 `.matt/sessions.json` 时，新派发的 Worker 和 Reviewer 自动读取新值。
+从共同父目录运行 `node .matt/orca/sync-models.mjs` 可只读预览，加 `--apply` 与双击相同。脚本先核对本机绑定、工具和派单配置，**每次都重新下发**已登记 Bot 显式配置的 `model` 和 `effort`，即使上次回执相同。两项都配置时一起发送，覆盖 Orca 中对这些默认值的手动修改。删除字段只停止管理。逐个核实并显示 `bot set` 回执，出错时停止，已完成项保留。脚本不恢复暂停的 Bot、不启动 Worker、不更新技能和数据库绑定。只修改 `.matt/sessions.json` 时，新派发的 Worker 和 Reviewer 自动读取新值。
 
 把以下 `botSettings` 字段合并到消费父目录 `.matt/orca.json` 的顶层，键名对应 `bots` 中已有的角色。没有配置的角色和字段不受管理。
 
@@ -260,19 +260,19 @@ node "<project.json 中的 installer>" preview-ux --workspace "<workspaceRoot>" 
 
 - 用本工具包的 `node bin/matt-orca.mjs plan --workspace "$project" --json` 预览。首次手动创建 Architect 时按 `bootstrap` 选择工具；其他角色由 Architect 提出的创建卡片携带设置，用户确认才创建。已发出的卡片不重发。
 - 核对后运行同一命令将 `plan` 换成 `apply`，再用 `doctor` 检查。仅对已核实身份并登记的本机 bot 执行 `bot set`。已有工具不同会报告 `bot-agent`，不重建、不切换，也不把另一工具的模型写进去。保留原工具时修正或移除 `agent`，并核对模型兼容性。
-- `bot list` 不返回实时模型。`bots[].lastSynced` 表示本机上次核实的 `bot set` 回执，`sync` 是待同步项。重复 `apply` 不重复设置。删除字段后 `apply` 只停止管理，不重置 Orca。如果在 Orca 手动更改后需重新下发相同值，先移除对应字段并 `apply`，再恢复并 `apply`。已有聊天是否在下一轮跟随默认设置取决于宿主和该聊天是否单独选过模型，不中断当前轮次。
+- `bot list` 不返回实时模型。`bots[].lastSynced` 表示本机上次核实的 `bot set` 回执，`sync` 是待同步项。团队安装器 `matt-orca.mjs apply` 只在受管值变化时下发该 Bot 的全部受管模型参数，重复执行不重复设置。删除字段只停止管理，不重置 Orca。若实际设置与回执不一致，直接用上面的双击脚本重新下发。已有聊天是否在下一轮跟随默认设置取决于宿主和该聊天是否单独选过模型，不中断当前轮次。
 
 ### Worker 和 Reviewer：新派发时读取
 
-编辑消费父目录 `.matt/sessions.json`。以下示例让前端用 Claude Code 开发、Codex 审查，后端用 Codex 开发、Claude Code 审查。也能只改一个审查轴。修改此文件不需要 `apply`。
+编辑消费父目录 `.matt/sessions.json`。`roles.frontend`、`roles.backend` 各自支持 `implementationMode: worker|direct|auto`，省略为 `auto`。只设置 `worker` 不会自动选择经济模型，需另配 `model`，见[前后端执行模式](WORKFLOW_CONFIG.md#前后端执行模式)。以下示例让前端用 Claude Code 开发、Codex 审查，后端用 Codex 开发、Claude Code 审查。修改此文件不需要 `apply`。
 
 ```json
 {
   "version": 1,
   "roles": {
-    "frontend": { "agent": "claude", "model": "sonnet", "worktree": true },
+    "frontend": { "implementationMode": "worker", "agent": "claude", "model": "sonnet", "worktree": true },
     "backend": {
-      "agent": "codex", "model": "@review", "worktree": true,
+      "implementationMode": "worker", "agent": "codex", "model": "@review", "worktree": true,
       "reviewers": {
         "standards": { "agent": "claude", "model": "sonnet" },
         "spec": { "agent": "claude", "model": "@lead", "effort": "high" }
@@ -321,7 +321,7 @@ Orca 运行器返回 `workerArgs` 参数数组，旧字段 `workerModelArgs` 仅
 
 更新工具包后，先更新消费工作区工具，再运行 `plan → apply → doctor`，按第 3 节核对团队和 E2E 状态。已登记团队的配置文件升级可从普通终端进行，提出新 bot 卡片仍须架构师会话。
 
-- **2.1 默认直接开发。** 无需改配置。更新运行器及 Bot 角色卡后重新打开会话。`accepted` 先核实原启动状态，已有 `resumeWorker` 时续接原 Worker，不切回主会话重复实现。独立会话的模型设置不会改变主会话模型。
+- **2.1 分端执行模式。** 更新运行器及 Bot 角色卡后重新打开会话。升级保留原 `sessions.json`，缺省 `auto` 沿用直接开发、按需委派；要固定派单，给相应端合并 `"implementationMode": "worker"`。`accepted` 先核实原启动状态，已有 `resumeWorker` 时续接原 Worker，不切回主会话重复实现。独立会话的模型设置不会改变主会话模型。
 - **2.0 移除 Matt Bot。** 升级前先核实在途派单、未决确认和旧回执，完成或暂停相关工作，备份本机配置。`plan` 预览，`apply` 移除 `bots.matt`、`botSettings.matt` 和旧安装绑定、创建回执；不复制旧模型、权限或个人记忆。缺少 `architect` 时补默认名称。旧 `sessions.json` 的 `roles.matt` 忽略，可手动移除。保留原有专业 Bot、任务账本及历史证据。
 - 在 Orca 停用旧 Matt、移出项目群、撤下其旧数据库工具并关闭旧会话，Replies 改为架构师。安装器不删除宿主 Bot 或聊天。重新打开团队会话，检查架构师 `/hooks`。旧话题继续按原需求绑定，旧用户答复不会改签；无法核实的未决项保持阻塞，不冒用旧身份或重复开工。
 - `.matt/private/orca-install.json` 保存 bot ID、实际 home、受管文件摘要和卡片状态；每个 bot home 的 `.matt-orca.json` 标识其项目与角色。

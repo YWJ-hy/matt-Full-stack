@@ -207,6 +207,7 @@ test('按 Orca 指南首次安装直接采用团队默认值，重复运行沿�
   const roles = JSON.parse(run(work, process.execPath, ['.matt/runtime/sessions.mjs', '--host', 'orca']));
   for (const [role, settings] of Object.entries(roles)) {
     assert.equal(settings.worktree, ['frontend', 'backend'].includes(role));
+    assert.equal(settings.implementationMode, settings.worktree ? 'worker' : undefined);
     assert.equal(settings.modelSource, 'bot-default');
     assert.equal(settings.model, null);
   }

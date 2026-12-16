@@ -8,12 +8,12 @@
     },
     "frontend": {
       "title": "前端开发",
-      "purpose": "主会话默认亲自实现、测试与返修前端代码，复杂或并行任务按需委派，始终派独立只读审查。按明确的设计委派可只出交互方案。",
+      "purpose": "负责前端方案和交付，按接单模式委派 worker 或亲自实现、测试与返修，始终派独立只读审查。按明确的设计委派可只出交互方案。",
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "backend": {
       "title": "后端开发",
-      "purpose": "主会话默认亲自实现后端代码、测试接口与返修，复杂或并行任务按需委派，始终派独立只读审查。",
+      "purpose": "负责后端方案和交付，按接单模式委派 worker 或亲自实现、测试接口与返修，始终派独立只读审查。",
       "skills": ["tdd", "codebase-design", "diagnosing-bugs", "code-review"]
     },
     "ux": {

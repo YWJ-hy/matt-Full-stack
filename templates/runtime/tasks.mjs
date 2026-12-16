@@ -7,6 +7,7 @@ import { parseArgs } from 'node:util';
 import { digest, encode, json, read, safePath, write } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { advance, deliveryReport, implementationSession, nextStep, taskSessions } from './task-flow.mjs';
+import { configuredMode } from './sessions.mjs';
 import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { splitReview } from './task-split.mjs';
 import { checkCoverage, checkStep, coverageReceipt, pendingInput, readiness, specificationSnapshot, taskPlan } from './task-coverage.mjs';
@@ -265,25 +266,33 @@ function latestReceipts(history, host) {
     lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null };
 }
 
+function executorMode(role, history) {
+  const previous = history.findLast(event => ['accept', 'start', 'transfer'].includes(event.command));
+  if (previous?.command === 'accept') return 'worker';
+  if (previous?.command === 'start') return previous.worker ? 'worker' : 'direct';
+  return configuredMode(role);
+}
+
 function checkExecutor(task, command, options) {
   if (command === 'start' && task.status === 'accepted') throw new Error('已选择委派，请用 begin 登记实际 worker 和启动回执');
-  const previous = task.history.findLast(event => ['start', 'transfer'].includes(event.command));
-  if (previous?.command !== 'start') return;
+  const mode = executorMode(task.key.split('/')[0], task.history);
   const { worker } = latestReceipts(task.history, 'orca');
   if (worker) {
     if (command === 'start' || options.worker !== undefined && options.worker !== worker) throw new Error('返修请用 begin 续接原 worker');
-  } else if (command !== 'start') {
-    throw new Error('返修请由原主会话直接 start，无法续接时先核实停写并 transfer');
+  } else if (mode === 'worker' && command === 'start') {
+    throw new Error('本单必须委派实现 worker，请用 begin 接单，不可直接 start');
+  } else if (mode === 'direct' && command !== 'start') {
+    throw new Error('本单仅可由主会话直接 start，返修沿用原主会话，不可委派实现 worker');
   }
 }
 
-function receivingStep(task, role, e2eEnabled, worker) {
+function receivingStep(task, role, e2eEnabled, worker, mode) {
   if (!task.key.startsWith(`${role}/`)) return;
   if (task.next.action === 'claim') task.next.hint = '核实本端批准与依赖后认领，直收无需向自己派单';
   if (['confirm-dispatch', 'begin'].includes(task.next.action)) {
-    task.next = worker
-      ? { action: 'begin', hint: '核对 claimId 后接单，续接原 worker 和原树，不另行开工' }
-      : { action: 'start', hint: '仅限本端直收或收到同版交接，核对 claimId 后主会话直接开发；复杂或并行任务确需委派才改用 begin' };
+    if (worker) task.next = { action: 'begin', hint: '核对 claimId 后接单，续接原 worker 和原树，不另行开工' };
+    else if (mode === 'worker') task.next = { action: 'begin', hint: '核对 claimId 后必须委派实现 worker，启动失败先核实回执，不切回主会话' };
+    else task.next = { action: 'start', hint: mode === 'direct' ? '核对 claimId 后仅由主会话实现、自测' : '核对 claimId 后主会话直接开发；复杂或并行任务确需委派才改用 begin' };
   }
   if (task.next.action === 'verify') {
     if (e2eEnabled && task.tier !== 'fast') task.next = { action: 'wait-owner', hint: '由 quality Bot 登记验收状态' };
@@ -299,11 +308,14 @@ function context(db, ref, options) {
   if (options.view && options.view !== 'verify' && caller) checkTaskRole(caller, 'begin', role, state.owner);
   const receipts = latestReceipts(history, options.host);
   const otherRole = caller && (caller.role !== role || state.owner && ![caller.actor, process.env.ORCA_AGENT_SESSION_ID].includes(state.owner));
-  if (options.host === 'orca' && !otherRole && (caller || state.status === 'sent' || options.view === 'worker')) {
-    receivingStep(state, role, e2e.enabled, receipts.worker);
+  if (options.host === 'orca' && !otherRole) {
+    options.implementationMode = executorMode(role, history);
+    if (caller || state.status === 'sent' || options.view === 'worker') {
+      receivingStep(state, role, e2e.enabled, receipts.worker, options.implementationMode);
+    }
     if (options.view === 'worker' && !receipts.worker) {
       if (state.status === 'working') throw new Error('主会话已开工，不可重复派 worker');
-      if (state.next.action === 'start') state.next = { action: 'begin', hint: '仅在确需委派时接单，再准备 worker' };
+      if (state.next.action === 'start' && options.implementationMode === 'auto') state.next = { action: 'begin', hint: '仅在确需委派时接单，再准备 worker' };
     }
   }
   if (otherRole && state.next.action === 'verify') {
@@ -343,7 +355,10 @@ function intake(ref, options, lean) {
   if (ref !== undefined) {
     const { state, history } = taskState(db, ref, options, workflow, layout);
     const receipts = latestReceipts(history, host);
-    if (host === 'orca') receivingStep(state, role, workflow.e2e.enabled, receipts.worker);
+    if (host === 'orca') {
+      options.implementationMode = executorMode(role, history);
+      receivingStep(state, role, workflow.e2e.enabled, receipts.worker, options.implementationMode);
+    }
     if (options.revision !== undefined) state.handoffRevision = handoff(state, options.revision).handoffRevision;
     const { roleConstraints: pinned, documents, ...live } = state;
     const claimed = history.some(event => event.command === 'claim');
@@ -999,15 +1014,19 @@ function execute(command, positionals, values, lean) {
     }
     const db = migrateLedger(ledger);
     if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };
-    let handoffRevision;
+    let handoffRevision, implementationMode;
     const changed = updateTask(db, key, tasks => {
       const current = tasks.find(task => task.key === key);
       if (caller && current && ['begin', 'accept', 'start'].includes(command)) checkExecutor(current, command, values);
       const options = command === 'begin' && values.receipt !== undefined && current
         ? startReceipt(root, current, latestReceipts(current.history, 'orca').worker, values) : values;
+      if (caller && options.worker && options.worker.replace(/^orca_session_id:/, '') === options.actor?.replace(/^orca_session_id:/, '')) {
+        throw new Error('实现 worker 必须独立于接单主会话');
+      }
       const result = advance(command, options, current,
         (action, options) => transition(tasks, action, key, options, receipt));
       if (command === 'dispatch') {
+        if (caller && key.startsWith(`${caller.role}/`)) implementationMode = executorMode(caller.role, result.history);
         const { state } = currentState(tasks, result, values);
         if (state.roleConstraints) handoffRevision = handoff(state).handoffRevision;
       }
@@ -1016,7 +1035,7 @@ function execute(command, positionals, values, lean) {
     const result = inspect(db.tasks, changed);
     if (['dispatch', 'begin', 'start', 'complete'].includes(command)) {
       result.next = nextStep(result, { integrationIssue: integrationIssue(root, changed) });
-      if (caller && command === 'dispatch') receivingStep(result, caller.role, undefined, latestReceipts(changed.history, 'orca').worker);
+      if (implementationMode) receivingStep(result, caller.role, undefined, latestReceipts(changed.history, 'orca').worker, implementationMode);
       if (command !== 'start') {
         delete result.history;
         delete result.designDecisions;
