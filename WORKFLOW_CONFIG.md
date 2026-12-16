@@ -36,7 +36,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 
 `.matt/private/requirements.json` 存本地索引、随机标识和可选工单绑定。与 `tasks.json`、`task-history/` 一起私下备份恢复，不能提交。新聊天可用同一本机记录，不要把私有历史贴入共享规格。换机先恢复并核对账本，缺记录时以原文档查证，不重新创建或凭工单恢复写入权。`requirements.lock` 是阶段写入锁，确认进程已退出才处理残留锁。
 
-**可选跟踪只使用 GitHub.com 私有仓库。** 需求和改库登记可以共用一个仓库，业务代码仍可留在原平台。确认有权对外发送元数据后，在工具包根目录运行以下命令。通用宿主省略 `--host orca`，首次安装可把参数加到原 `init` 命令。
+**可选跟踪只使用 GitHub.com 私有仓库。** 需求和改库登记可以共用一个仓库，业务代码仍可留在原平台。确认有权自动发送业务摘要、标签和进度评论后，在工具包根目录运行以下命令。通用宿主省略 `--host orca`，首次安装可把参数加到原 `init` 命令。
 
 ```powershell
 node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-issues OWNER/REPO
@@ -51,14 +51,17 @@ node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-is
     "enabled": true,
     "provider": "github",
     "repository": "owner/repo",
-    "syncMode": "metadata-only",
+    "autoSync": true,
+    "progressComments": true,
     "checkDependenciesOnDelivery": true,
     "autoClose": false
   }
 }
 ```
 
-`checkDependenciesOnDelivery: false` 跳过远端下游查询，保留本地提醒。使用已登录 `github.com` 的 `gh`，需支持 `api --paginate --slurp` 并有目标仓 Issues 读写权限。配置中不保存令牌。首次按随机标识分页查重，后续核对仓库、作者、编号和受管正文。由同一 GitHub 账号维护，人工说明放评论。默认 `metadata-only` 且不自动写入，使用下面的手动流程。
+从 2.2.0 起只同步业务摘要。旧匿名配置（含旧版省略模式）升级时须确认外发后重新指定仓库或明确停用。旧摘要配置移除 `syncMode`，保留原有自动同步和评论选择，原来省略的开关仍关闭。安装不补传历史。原有工单按绑定更新，不另建单。
+
+`checkDependenciesOnDelivery: false` 跳过远端下游查询，保留本地提醒。使用已登录 `github.com` 的 `gh`，需支持 `api --paginate --slurp` 并有目标仓 Issues、标签及评论权限。配置中不保存令牌。首次按随机标识分页查重，后续核对仓库、作者、编号和受管正文。由同一 GitHub 账号维护，人工说明放评论。仅在显式设置 `autoSync: false` 后使用以下手动流程：
 
 ```powershell
 node .matt/runtime/tasks.mjs checkpoint orders                 # 在消费父目录先预览
@@ -68,11 +71,11 @@ node .matt/runtime/tasks.mjs issue orders --repo OWNER/REPO --apply
 node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已绑定的原需求
 ```
 
-匿名模式只发随机标识、固定阶段、数量及获准的同仓依赖关系。两种模式均保留 `autoClose: false`。关单需单独授权和当前验收通过，先 `issue orders --close` 预览，再加 `--repo OWNER/REPO --apply`。
+保留 `autoClose: false`。关单需单独授权和当前验收通过，先 `issue orders --close` 预览，再加 `--repo OWNER/REPO --apply`。
 
 ### 自动同步业务摘要和同仓改库登记
 
-确认仓库成员可以查看业务摘要和数据库登记、账号具备标签和评论权限后，合并以下字段到共同父目录 `.matt/workflow.json`，保留原有 `e2e` 等配置。`autoSync` 和 `progressComments` 默认关闭。仅开启 `issueTracker` 不会启用数据库登记。
+确认仓库成员可以查看业务摘要和数据库登记、账号具备标签和评论权限后，合并以下字段到共同父目录 `.matt/workflow.json`，保留原有 `e2e` 等配置。新配置 `autoSync` 和 `progressComments` 默认开启，可分别关闭。仅开启 `issueTracker` 不会启用数据库登记；启用 `dbChanges` 后仍由 Backend 登记独立改库单，同仓匹配后同步关联。
 
 ```json
 {
@@ -80,7 +83,6 @@ node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已
     "enabled": true,
     "provider": "github",
     "repository": "owner/peis-tasks",
-    "syncMode": "summary",
     "autoSync": true,
     "progressComments": true,
     "autoClose": false

@@ -42,7 +42,7 @@ function snapshot(root, requirement, file) {
   const docs = documentLocations(root, json(root, '.matt/workspace.json'));
   if (!docs.specs) throw new Error('请先确定本项目的 spec 位置');
   if (read(docs.specs, requirement + '/delivery.md') === null && !requirements(root).some(item => item.id === parts[0] && item.tracking)) {
-    throw new Error('请先在需求目录建立 delivery.md 或保存摘要模式的需求检查点');
+    throw new Error('请先在需求目录建立 delivery.md 或保存 GitHub 跟踪需求的检查点');
   }
   const relativePath = 'delivery-sql/' + file;
   const name = requirement + '/' + relativePath;

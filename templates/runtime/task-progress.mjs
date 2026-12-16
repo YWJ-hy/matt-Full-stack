@@ -77,7 +77,7 @@ export function deliveryDocument(root, id, notesFile) {
     }
     return { dir, name: 'delivery.md', text: delivery, token: record.token, notes, ...parseNotes(notes, id, '私有进度'), covered: /^Coverage:/m.test(shared ?? '') };
   }
-  if (notesFile) throw new Error('请先完成摘要模式建档或旧交付单迁移');
+  if (notesFile) throw new Error('请先完成 GitHub 需求建档或旧交付单迁移');
   if (delivery?.startsWith('[交付与验收 · GitHub Issue #')) throw new Error('缺少交付入口的私有账本，请恢复原绑定');
   const name = delivery === null && shared === null ? 'task.md' : 'delivery.md';
   const text = name === 'task.md' ? read(dir, name) : delivery;

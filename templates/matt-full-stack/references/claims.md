@@ -14,7 +14,7 @@
 prepare <键> --for dispatch|worker|review --revision <交接修订> --checkout <实际根目录> --base <起始SHA> --scope <职责及场景> --tests <测试边界>
 ```
 
-Orca 加 `--host orca`。架构师只用 `--for dispatch` 向 `recipientArgs` 对应的 Bot 发信。仅责任端接单后准备启动，开工后准备派审（另加 `--input <待审SHA或补丁路径和摘要>`）。传 `read` 数组，把 `instruction` 原文写入每位 worker 或 reviewer 的任务正文。返修续接同样传，派审附负责轴。准备不发送、不启动。
+Orca 加 `--host orca`。架构师只用 `--for dispatch`，原样使用 `recipientArgs` 发信，不自行选聊天。私聊发送带 `--json`，核实后给 `sent` 加 `--chat <message.to_handle>`；群内不加。仅责任端接单后准备启动，开工后准备派审（另加 `--input <待审SHA或补丁路径和摘要>`）。传 `read` 数组，把 `instruction` 原文写入每位 worker 或 reviewer 的任务正文。返修续接同样传，派审附负责轴。准备不发送、不启动。
 
 - 责任端 `intake <键> --revision <交接修订> --lean`，Orca 复用本轮合并接单。核对 `claimId`、授权、依赖、证据、`session` 和 `reviewers`。仅补配置用 `context <键> --view worker` 或 `--view review`。
 - 同角色新 worker / reviewer 各运行一次 `node "<tasks.mjs 绝对路径>" handoff <键> --revision <交接修订> --lean`，取得首次认领的 `roleConstraints` 全文（`content: null` 无附加约束），按 `documents.specs` 打开 `relativeFiles` 及引用。已持有同版全文复核时用 `--brief` 替代 `--lean`。

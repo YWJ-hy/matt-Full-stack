@@ -6,6 +6,7 @@ import { requireReviewChoice } from '../../templates/runtime/ux-review.mjs';
 import { requireSplit } from '../../templates/runtime/task-split.mjs';
 import { validDirectoryId } from '../../templates/runtime/task-spec.mjs';
 import { requireRoom } from '../../templates/runtime/orca-room.mjs';
+import { botRoute } from '../../templates/runtime/orca-chat.mjs';
 
 // Original needs and draft specs can be delegated before implementation approval.
 export function delegateReview({ root, client, role, request, requirement, subject, bodyFile, chat, peer = false, homes = botRoot(), cwd = process.cwd() }) {
@@ -28,7 +29,7 @@ export function delegateReview({ root, client, role, request, requirement, subje
   if (peer && (!validDirectoryId(id) || !request.startsWith(`${id}/`) || !request.slice(id.length + 1).trim() || requirement !== undefined)) throw new Error('直接沟通使用 --request <需求ID>/<问题标识>');
   const room = requireRoom(root, id, undefined, sender);
   if (room && (chat !== undefined || (requirement !== undefined && requirement !== room.requirement))) throw new Error('群内委派请沿用本需求话题，省略 --chat');
-  chat = room ? room.actor : chat ?? 'new';
+  chat = room ? room.actor : chat;
   const folder = peer ? `peer-requests/${sender}` : 'review-requests';
   const name = `.matt/private/${folder}/${role}-${digest(design ? requirement : request)}.json`;
   const path = safePath(root, name);
@@ -36,7 +37,7 @@ export function delegateReview({ root, client, role, request, requirement, subje
   function existing() {
     const saved = json(root, name, null);
     if (!saved) return null;
-    if (saved.request !== request || saved.bodyHash !== bodyHash || saved.subject !== subject || saved.chat !== chat || (!design && saved.target.toLowerCase() !== `bot:${config.bots[role]}`)) {
+    if (saved.request !== request || saved.bodyHash !== bodyHash || saved.subject !== subject || chat && saved.chat !== chat || (!design && saved.target.toLowerCase() !== `bot:${config.bots[role]}`)) {
       throw new Error(`请求标识已用于不同的委派，请核对 ${path}${design ? '；设计改版在原负责人聊天续接，不重新派单' : ''}`);
     }
     if (saved.status === 'sent' && saved.messageId || design && saved.status === 'local' && saved.botId === bindings.frontend?.id) return saved;
@@ -62,6 +63,11 @@ export function delegateReview({ root, client, role, request, requirement, subje
   if (!recipient) {
     throw new Error(`派发受阻，请核对 ${target} 的本机绑定和暂停状态`);
   }
+  const prior = existing();
+  if (prior && prior.botId === recipient.id) return prior;
+  if (prior) throw new Error('原收件 Bot 绑定已变化，请核对原请求');
+  const route = !room && peer && ['frontend', 'backend'].includes(role) ? botRoute(root, id, recipient.id, client) : null;
+  chat = route ? route.resolve(null, chat) : chat ?? 'new';
   const pending = { request, target, botId: recipient.id, subject, chat, bodyHash, status: 'unknown' };
   const before = encode(pending);
   mkdirSync(dirname(path), { recursive: true });
@@ -79,9 +85,11 @@ export function delegateReview({ root, client, role, request, requirement, subje
       write(root, name, encode(local), before);
       return local;
     }
-    const receipt = client.run(['orchestration', 'send', '--to', `bot:${pending.botId}`, ...(room ? [] : ['--chat', chat]), '--type', 'question', '--subject', design ? `UX 设计（仅方案） · ${subject}` : subject, '--body-file', file]);
+    const args = ['orchestration', 'send', '--to', `bot:${pending.botId}`, ...(room ? [] : ['--chat', chat]), '--type', 'question', '--subject', design ? `UX 设计（仅方案） · ${subject}` : subject, '--body-file', file];
+    const receipt = route ? route.send(args, chat) : client.run(args);
     if (typeof receipt.messageId !== 'string' || !receipt.messageId.trim()) throw new Error('缺少 Orca 消息 ID');
     const sent = { ...pending, status: 'sent', messageId: receipt.messageId };
+    if (receipt.chatId) sent.chatId = receipt.chatId;
     if (receipt.warnings?.length) sent.warnings = receipt.warnings;
     if (receipt.next) sent.next = receipt.next;
     write(root, name, encode(sent), before);

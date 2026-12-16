@@ -530,6 +530,7 @@ function fixture() {
     const command = args.slice(0, 2).join(' ');
     if (args[0] === 'agent-context') return { commands: ['bot list', 'bot create', 'repo list', 'repo add'].map(command => ({ command, flags: command === 'bot create' ? ['offer'] : [] })) };
     if (command === 'bot list') return { bots: bots.map(bot => ({ ...bot, ...(bot.id === self ? { self: true } : {}) })) };
+    if (command === 'bot chats') return { chats: [{ id: args[3].replace('bot-', 'chat-'), closed: false }] };
     if (command === 'repo list') return { repos };
     if (command === 'repo add') { const entry = { id: `repo-${repos.length}`, path: args[args.indexOf('--path') + 1], kind: 'git' }; repos.push(entry); return { repo: entry }; }
     if (command === 'bot create') { if (failOffer) throw new Error('connection lost after accepting offer'); return { offered: true, message: 'card' }; }
@@ -1199,10 +1200,26 @@ function privateChat(team, role, session = `chat-${role}`) {
     const spawn = child.spawnSync;
     process.env.ORCA_AGENT_SESSION_ID = ${JSON.stringify(session)};
     child.spawnSync = (exe, args, options) => {
+      if (args[0] === 'bot' && args[1] === 'chats') {
+        const fs = process.getBuiltinModule('node:fs');
+        const chats = fs.existsSync('chats.json') ? JSON.parse(fs.readFileSync('chats.json')) : [{ id: args[3].replace('bot-', 'chat-'), closed: false }];
+        return { status: 0, stdout: JSON.stringify({ result: { chats } }) };
+      }
+      if (args[0] === 'bot' && args[1] === 'item') {
+        const fs = process.getBuiltinModule('node:fs');
+        const view = JSON.parse(fs.readFileSync('item.json'));
+        if (args.includes('--after') && view.pages) Object.assign(view, view.pages[args[args.indexOf('--after') + 1]]);
+        if (args[2] === 'set') {
+          view.item.question = { eventId: fs.existsSync('questions.jsonl') ? 'e6' : 'e3' };
+          fs.appendFileSync('questions.jsonl', JSON.stringify(args) + '\\n');
+        }
+        return { status: 0, stdout: JSON.stringify({ result: view }) };
+      }
       if (args[0] === 'orchestration' && args[1] === 'send') {
         process.getBuiltinModule('node:fs').appendFileSync('mail.jsonl', JSON.stringify(args) + '\\n');
         if (process.getBuiltinModule('node:fs').existsSync('missing-receipt')) return { status: 0, stdout: '{"result":{}}' };
-        return { status: 0, stdout: JSON.stringify({ ok: true, result: { messageId: 'notice' } }) };
+        const message = { id: 'notice', to_handle: 'orca_session_id:' + args[3].replace('bot:bot-', 'chat-') };
+        return { status: 0, stdout: JSON.stringify({ ok: true, result: args.includes('--full') ? { message } : { messageId: 'notice' } }) };
       }
       if (args.join(' ') !== 'bot list --environment local --json') return spawn(exe, args, options);
       const bots = ${JSON.stringify(team.bots.map(bot => ({ ...bot, self: bot.id === `bot-${role}` })))};
@@ -1212,6 +1229,7 @@ function privateChat(team, role, session = `chat-${role}`) {
   `);
   const invoke = (name, args, status) => run(team.root, process.execPath, ['--import', mock, `.matt/runtime/${name}.mjs`, ...args], status);
   return { actor: `orca_session_id:${session}`, call: (...args) => JSON.parse(invoke('tasks', args, 0)),
+    ux: (...args) => JSON.parse(invoke('ux-review', args, 0)), deniedUx: (...args) => invoke('ux-review', args, 1),
     denied: (...args) => invoke('tasks', args, 1), deniedSession: (...args) => invoke('sessions', args, 1) };
 }
 
@@ -1402,7 +1420,7 @@ test('前端直接咨询后端不经架构师，不认领任务，按发送方�
   team.client.run = args => {
     if (args[0] !== 'orchestration') return original(args);
     mail.push(args);
-    return { messageId: `peer-${mail.length}` };
+    return { message: { id: `peer-${mail.length}`, to_handle: 'orca_session_id:chat-backend' } };
   };
   put(team.root, 'ask.txt', 'status 取值是什么？');
   const options = { ...team.options('frontend', homes.frontend), peer: true, role: 'backend', request: 'orders/status', subject: '确认字段', bodyFile: join(team.root, 'ask.txt') };
@@ -1411,8 +1429,71 @@ test('前端直接咨询后端不经架构师，不认领任务，按发送方�
   assert.throws(() => delegateReview({ ...options, role: 'frontend' }), /自己/);
   assert.throws(() => delegateReview({ ...options, peer: false, role: 'quality' }), /架构师/);
   assert.equal(delegateReview({ ...options, ...team.options('quality', homes.quality) }).messageId, 'peer-2');
-  assert.deepEqual(mail.map(args => args.slice(2, 8)), Array(2).fill(['--to', 'bot:bot-backend', '--chat', 'new', '--type', 'question']));
+  assert.deepEqual(mail.map(args => args.slice(2, 8)), ['new', 'chat-backend'].map(chat => ['--to', 'bot:bot-backend', '--chat', chat, '--type', 'question']));
   assert.ok(!existsSync(join(team.root, '.matt/private/tasks.json')));
+});
+
+test('同需求调查、补充咨询、正式派单和返修复用实际后端聊天，跨需求隔离', () => {
+  const team = fixture(), homes = installAll(team);
+  const { root, backend } = team;
+  snapshot(backend);
+  const base = run(backend, 'git', ['rev-parse', 'HEAD']).trim();
+  const sent = [], original = team.client.run;
+  team.client.run = args => {
+    if (args[0] !== 'orchestration') return original(args);
+    sent.push(args);
+    return { message: { id: `question-${sent.length}`, to_handle: 'orca_session_id:chat-backend' } };
+  };
+  put(root, 'ask.txt', '只读核对字段');
+  const options = { ...team.options('architect', homes.architect), peer: true, role: 'backend', subject: '字段', bodyFile: join(root, 'ask.txt') };
+  const ask = request => delegateReview({ ...options, request });
+  assert.equal(ask('orders/fields').chatId, 'chat-backend');
+  assert.equal(ask('orders/fields').messageId, 'question-1');
+  assert.equal(ask('orders/types').chat, 'chat-backend');
+  assert.deepEqual(sent.map(args => args[5]), ['new', 'chat-backend']);
+  assert.ok(sent.every(args => args.includes('--full')));
+  const lead = privateChat(team, 'architect'), owner = privateChat(team, 'backend', 'replacement');
+  const key = 'backend/orders';
+  const dispatch = (key, ...extra) => lead.call('dispatch', key, '--tier', 'fast', '--actor', lead.actor, '--return-to', lead.actor, '--basis', 'approved', ...extra);
+  const prepare = claim => ['prepare', claim.key, '--for', 'dispatch', '--revision', claim.handoffRevision, '--checkout', backend, '--base', base, '--scope', 'S1', '--tests', 'unit'];
+  const claim = dispatch(key);
+  const args = prepare(claim);
+  assert.deepEqual(lead.call(...args).recipientArgs, ['--to', 'bot:bot-backend', '--type', 'handoff', '--chat', 'chat-backend', '--full']);
+  assert.equal(lead.call(...prepare(dispatch('backend/other'))).recipientArgs[5], 'new');
+  put(root, 'chats.json', []);
+  assert.match(lead.denied(...args), /唯一/);
+  put(root, 'chats.json', [{ id: 'chat-backend', closed: true }]);
+  assert.equal(lead.call(...args).recipientArgs[5], 'new');
+  put(root, 'chats.json', [{ id: 'chat-backend', closed: true }, { id: 'replacement', closed: false }]);
+  lead.call('sent', key, '--at', '2', '--actor', lead.actor, '--claim-id', claim.claimId, '--evidence', 'msg', '--chat', owner.actor);
+  owner.call('start', key, '--at', '3', '--actor', owner.actor, '--claim-id', claim.claimId);
+  owner.call('hold', key, '--at', '4', '--evidence', '返修');
+  const retry = prepare(dispatch(key, '--at', '5'));
+  assert.equal(lead.call(...retry).recipientArgs[5], 'replacement');
+  put(root, 'chats.json', [{ id: 'replacement', closed: true }]);
+  assert.match(lead.denied(...retry), /transfer/);
+});
+
+test('首次咨询缺少目标聊天回执时，补问和正式派单都不再新开聊天', () => {
+  const team = fixture(), homes = installAll(team);
+  const { root, backend } = team;
+  snapshot(backend);
+  const base = run(backend, 'git', ['rev-parse', 'HEAD']).trim();
+  const original = team.client.run;
+  let sends = 0;
+  team.client.run = args => {
+    if (args[0] !== 'orchestration') return original(args);
+    sends++;
+    return { messageId: 'unconfirmed' };
+  };
+  put(root, 'ask.txt', '核对字段');
+  const ask = request => delegateReview({ ...team.options('architect', homes.architect), peer: true, role: 'backend', request, subject: '字段', bodyFile: join(root, 'ask.txt') });
+  assert.throws(() => ask('orders/first'), /缺少目标会话/);
+  assert.throws(() => ask('orders/second'), /送达待核对/);
+  assert.equal(sends, 1);
+  const lead = privateChat(team, 'architect');
+  const claim = lead.call('dispatch', 'backend/orders', '--tier', 'fast', '--actor', lead.actor, '--return-to', lead.actor, '--basis', 'approved');
+  assert.match(lead.denied('prepare', claim.key, '--for', 'dispatch', '--revision', claim.handoffRevision, '--checkout', backend, '--base', base, '--scope', 'S1', '--tests', 'unit'), /送达待核对/);
 });
 
 test('完整单先登记前端，契约发布后只唤醒前端，E2E 关闭由本端收尾', () => {
@@ -1471,7 +1552,8 @@ test('通知丢失不回滚交付，复查不重发，不唤醒同需求无关�
   assert.equal(result.notifications[0].status, 'blocked');
   assert.match(backend.call('notify', key)[0].detail, /不重复发送/);
   assert.match(lead.denied('notify', key), /仅 backend/);
-  assert.match(JSON.parse(get(root, 'mail.jsonl')).at(-2), /T02/);
+  const mail = JSON.parse(get(root, 'mail.jsonl'));
+  assert.match(mail[mail.indexOf('--body') + 1], /T02/);
   assert.equal(backend.call('context', key).status, 'delivered');
 });
 
@@ -1726,7 +1808,7 @@ test('Orca 私聊 Architect 只派给责任 Bot，不能代接、跨端开工或
   assert.deepEqual(architect.call('intake', '--role', 'architect', '--host', 'orca').environment.session.workerArgs, []);
   const prepare = ['prepare', key, '--revision', claim.handoffRevision, '--checkout', frontend, '--base', base, '--scope', 'S1', '--tests', 'unit', '--for'];
   const dispatch = architect.call(...prepare, 'dispatch');
-  assert.deepEqual(dispatch.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'handoff']);
+  assert.deepEqual(dispatch.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'handoff', '--chat', 'new', '--full']);
   assert.equal(dispatch.session, undefined);
   const target = team.bots.find(bot => bot.id === 'bot-frontend');
   target.paused = true;
@@ -1824,6 +1906,43 @@ test('Architect 本地 PreToolUse 拦截直接派工和代建树，保留定向�
     put(home, path, settings);
     assert.throws(() => buildPlan(options), /已有不同/);
   }
+});
+
+test('Orca 私聊事项只提问一次，核实原卡、原问题与本人选择，不接受代答或跨版本复用', () => {
+  const team = fixture();
+  installAll(team);
+  const { root } = team;
+  const { actor, ux, deniedUx } = privateChat(team, 'architect');
+  const item = { uid: 'ticket', number: 9, version: 2, lastEventId: 'e2', status: 'in_progress', owner: { botId: 'bot-architect' }, chat: { id: 'chat-architect' } };
+  const show = (...events) => put(root, 'item.json', { item, events });
+  show();
+  put(root, 'spec/booking/task.md', 'UX: choice frontend/booking\n');
+  const choose = ['choose', 'booking', '--return-to', actor, '--item', '9'];
+  const choice = ux(...choose);
+  assert.equal(ux(...choose).id, choice.id);
+  const args = JSON.parse(get(root, 'questions.jsonl'));
+  assert.ok(!args.join(' ').includes(choice.id));
+  assert.deepEqual(args.slice(0, 8), ['bot', 'item', 'set', '9', '--expected-version', '2', '--status', 'needs-you']);
+  const ask = { context: args[9], questions: [{ prompt: args[11], options: [args[13], args[15]].map(label => ({ label })) }] };
+  const question = { kind: 'commented', id: 'e3', actor: { kind: 'bot', botId: 'bot-architect', chatId: 'chat-architect' }, data: { ask } };
+  const answer = { kind: 'commented', id: 'e4', actor: { kind: 'owner' }, data: { text: choice.options[0] } };
+  const record = ['record-choice', 'booking', '--id', choice.id, '--via', 'orca'];
+  show(answer, question, { ...answer, actor: { kind: 'bot' } });
+  assert.match(deniedUx(...record), /待用户确认/);
+  show(question, answer, { ...answer, id: 'e5', data: { text: choice.options[1] } });
+  assert.match(deniedUx(...record), /不明确/);
+  item.chat.id = 'other';
+  show(question, answer);
+  assert.match(deniedUx(...record), /原提问会话/);
+  item.chat.id = 'chat-architect';
+  put(root, 'item.json', { item, pages: { e2: { events: [question], nextCursor: 'e3' }, e3: { events: [answer] } } });
+  assert.equal(ux(...record).mode, 'direct');
+  assert.match(ux(...record).receipt.source, /ticket\/e4$/);
+  put(root, 'spec/booking/task.md', 'UX: choice frontend/booking\n新范围\n');
+  show(question, answer);
+  const revised = ux(...choose);
+  assert.match(deniedUx(...record), /规格/);
+  assert.match(deniedUx('record-choice', 'booking', '--id', revised.id, '--via', 'orca'), /不一致/);
 });
 
 test('Orca 群内确认只认原话题本人发给接单者的答复，排除引用、自动消息、其他会话和失效回执', context => {

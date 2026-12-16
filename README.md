@@ -10,7 +10,7 @@
 
 **阶段交付和续做**。交付端将当前可用范围、遗留事项、恢复条件及历史写回交付文档，交付上游能力时提醒可能恢复的需求。直接问「还有哪些待办」或「继续 <需求ID>」。只缺联调的原需求不用重建，替身通过不算真实验收。[检查点与续做规则](templates/matt-full-stack/references/issues.md)
 
-**可选 GitHub Issues**。默认本地跟踪。按[工单仓指南](docs/github-issues-setup.md)准备私有仓库，`--github-issues OWNER/REPO` 配置匿名进度。也可[启用业务摘要自动同步和同仓改库登记](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。每个需求一张主单，按标签查看需求、缺陷、优化或改库任务。支持关联阻塞、查看下游及「继续 #42」。安装不联网同步。
+**可选 GitHub Issues**。默认本地跟踪。按[工单仓指南](docs/github-issues-setup.md)准备私有仓库，获准外发业务摘要后用 `--github-issues OWNER/REPO` 开启自动建单、更新和进展评论。每个需求一张主单，可[另启同仓改库登记](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)，将独立改库单关联到主单。支持关联阻塞、查看下游及「继续 #42」。安装不联网同步。
 
 **首次接入**：在前后端的共同父目录单开环境会话：「请按 [AI_SETUP.md](AI_SETUP.md) 初始化，仅开发。」`matt init` 安装派单工具；随后在**同一父目录**按提示显式运行一次 `$mattpocock-skills:setup-matt-pocock-skills`，确认两端共用的工单和领域文档约定。已有父层配置直接复用，不在子仓重复初始化。
 

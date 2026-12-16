@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { canonicalKey, packageId, specLocation, standardIntegration, validDirectoryId } from './task-spec.mjs';
 import { verifyAnswer, verifyPriorAnswer } from './design-answer.mjs';
+import { createClient } from '../orca/cli.mjs';
 import { requireRoom } from './orca-room.mjs';
 import { orcaCaller, requireDesigner, requireRole } from './orca-access.mjs';
 import { encode, json, read, safePath, write } from './workspace-files.mjs';
@@ -159,7 +160,70 @@ function dispatchUx(data, key, bound, approving, origin) {
   return { entry: 'ux/index.html', revision, digest: previous.digest, approvalId: previous.id };
 }
 
-function choose(root, id, data, command, values) {
+function choiceItem(client, number, botId, origin, after) {
+  const view = client.run(['bot', 'item', 'show', number, ...(after ? ['--after', after] : [])]);
+  const item = view.item;
+  if (item?.number !== Number(number) || item.owner?.botId !== botId || item.chat?.gone ||
+      `orca_session_id:${item.chat?.id}` !== origin || !item.uid || !Number.isSafeInteger(item.version) || !item.lastEventId) {
+    throw new Error('事项不属于当前 Bot 和原提问会话，或事项回执不完整');
+  }
+  return view;
+}
+
+function postChoice(root, record, choice, number, caller) {
+  if (!caller || caller.members || !/^[1-9]\d*$/.test(number)) throw new Error('请在 Orca 原私聊指定有效事项编号');
+  const client = createClient();
+  const botId = caller.bound(caller.role).id;
+  const { item } = choiceItem(client, number, botId, choice.origin);
+  if (!['planned', 'in_progress'].includes(item.status) || item.question || item.waitingAsk) throw new Error('请使用未关闭且没有待答问题的事项');
+  const bound = { ...choice, item: { number, uid: item.uid, botId, after: item.lastEventId } };
+  write(root, record, encode(bound), encode(choice), 0o600);
+  try {
+    const posted = client.run(['bot', 'item', 'set', number, '--expected-version', String(item.version), '--status', 'needs-you',
+      '--comment', choice.impact, '--ask', choice.question,
+      ...choice.options.flatMap(option => ['--option', option])]);
+    if (posted.item?.uid !== item.uid || !posted.item.question?.eventId) throw new Error('未取得原事项的提问事件 ID');
+    const confirmed = { ...bound, item: { ...bound.item, question: posted.item.question.eventId } };
+    write(root, record, encode(confirmed), encode(bound), 0o600);
+    return confirmed;
+  } catch (error) { throw new Error(`事项提问送达待核对，不要重复发送：${error.message}`); }
+}
+
+function itemChoice(choice, caller) {
+  const { number, uid, botId, after, question: questionId } = choice.item;
+  if (!caller || caller.members || caller.bound(caller.role).id !== botId) throw new Error('请由原提问 Bot 核对事项');
+  if (!questionId) throw new Error('事项提问回执不完整，请核对原事项，不要重复发送');
+  const client = createClient();
+  let cursor = after, asked = false, receipt;
+  const seen = new Set();
+  do {
+    if (seen.has(cursor)) throw new Error('事项活动分页异常');
+    seen.add(cursor);
+    const view = choiceItem(client, number, botId, choice.origin, cursor);
+    if (view.item.uid !== uid || !Array.isArray(view.events) || ['done', 'canceled'].includes(view.item.status)) throw new Error('原事项已变化或关闭');
+    for (const event of view.events) {
+      if (event.kind !== 'commented') continue;
+      const ask = event.data?.ask;
+      if (ask || event.id === questionId) {
+        if (!ask || event.id !== questionId) throw new Error('事项提问与本版选择不一致');
+        const question = ask.questions?.[0];
+        if (asked || event.actor?.kind !== 'bot' || event.actor.botId !== botId || `orca_session_id:${event.actor.chatId}` !== choice.origin ||
+            ask.context !== choice.impact || ask.questions?.length !== 1 || question?.multi || question?.prompt !== choice.question ||
+            !Array.isArray(question.options) || JSON.stringify(question.options.map(option => option.label)) !== JSON.stringify(choice.options)) throw new Error('事项提问与本版选择不一致');
+        asked = true;
+      } else if (asked && event.actor?.kind === 'owner') {
+        const answer = event.data?.text?.trim();
+        if (!event.id || !choice.options.includes(answer) || receipt && receipt.answer !== answer) throw new Error('事项答复不明确，请核对原选择');
+        receipt = { answer, source: `${choice.origin}/item/${uid}/${event.id}`, questionId };
+      }
+    }
+    cursor = view.nextCursor;
+  } while (cursor);
+  if (!receipt) throw new Error('待用户确认：原事项尚无可核实的本人答复，不重复提问');
+  return receipt;
+}
+
+function choose(root, id, data, command, values, caller) {
   if (!data?.tasks) throw new Error('请先在本版规格登记 UX: choice 及任务范围');
   const { choiceRecord, choice } = data;
   if (command === 'choose') {
@@ -167,19 +231,22 @@ function choose(root, id, data, command, values) {
     if (!origin?.trim()) throw new Error('需要 --return-to 原用户会话');
     if (choice && matchesSpec(data)) {
       if (choice.origin !== origin) throw new Error('当前规格已有选择记录，请回原用户会话续接');
+      if (values.item && choice.item && choice.item.number !== values.item) throw new Error('当前选择已绑定其他事项');
+      if (values.item && !choice.item && !choice.receipt) return postChoice(root, choiceRecord, choice, values.item, caller);
       return choice;
     }
     const usedSources = [...(choice?.usedSources ?? []), ...(choice?.receipt ? [choice.receipt.source] : [])];
     const decision = { id: randomUUID(), requirement: id, origin, spec: specDigest(data), scoped: true, tasks: data.tasks, options: Object.values(choices), usedSources,
       question: `需求 ${id} 的这些任务要什么时候看交互？`, recommendation: '由用户选择；没有专业建议时不推荐', impact: data.tasks.join('、') };
     write(root, choiceRecord, encode(decision), choice ? encode(choice) : null, 0o600);
-    return decision;
+    return values.item ? postChoice(root, choiceRecord, decision, values.item, caller) : decision;
   }
   if (!choice || !matchesSpec(data) || choice.id !== values.id) throw new Error('规格或范围已变化，请核对当前选择 ID');
   if (choice.receipt) return choice;
   const { event, quote } = values;
   if ((event || quote) && !(event && priorChoices.has(quote))) throw new Error('已有选择需提供 --event 和可明确匹配的 --quote；否则使用本次选择问题请用户作答');
-  const receipt = event ? verifyPriorAnswer(choice, values.via, event, [quote], root) : verifyAnswer(choice, values.via, root);
+  const receipt = event ? verifyPriorAnswer(choice, values.via, event, [quote], root) :
+    choice.item && values.via === 'orca' ? itemChoice(choice, caller) : verifyAnswer(choice, values.via, root);
   if (choice.usedSources.includes(receipt.source)) throw new Error('原选择已用于旧规格，请用户确认本版');
   if (!matchesSpec(data)) throw new Error('规格或范围已变化，不能沿用答复');
   const recorded = { ...choice, mode: priorChoices.get(receipt.answer), receipt };
@@ -189,10 +256,10 @@ function choose(root, id, data, command, values) {
 
 function main(root, argv) {
   const [command, id, ...args] = argv;
-  const flags = { choose: ['return-to'], 'record-choice': ['id', 'via', 'event', 'quote'], prepare: ['return-to', 'revision'], confirm: ['id', 'via'] };
+  const flags = { choose: ['return-to', 'item'], 'record-choice': ['id', 'via', 'event', 'quote'], prepare: ['return-to', 'revision'], confirm: ['id', 'via'] };
   if (command !== '--help' && !Object.hasOwn(flags, command)) throw new Error('ux-review.mjs choose|record-choice|prepare|confirm <需求ID> [选项]');
   if (argv.includes('--help')) {
-    const inputs = { 'return-to': '原用户会话', id: '问题ID', via: 'orca|codex|desktop', event: '已有用户消息ID', quote: '原话', revision: '方案修订' };
+    const inputs = { 'return-to': '原用户会话', item: '可选：Orca 私聊事项编号', id: '问题ID', via: 'orca|codex|desktop', event: '已有用户消息ID', quote: '原话', revision: '方案修订' };
     const commands = command === '--help' ? Object.keys(flags) : [command];
     return commands.map(name => `ux-review.mjs ${name} <需求ID> ${flags[name].map(flag => `--${flag} <${inputs[flag]}>`).join(' ')}`).join('\n') + '\n已有选择才附 --event 和 --quote；新方案送审才需 --revision。';
   }
@@ -204,7 +271,7 @@ function main(root, argv) {
   if (command === 'choose' || command === 'record-choice') {
     requireRole(caller, 'architect', 'frontend');
     if (caller && command === 'record-choice' && caller.actor !== data?.choice?.origin) throw new Error('请回原提问会话确认开工选择');
-    return choose(root, id, data, command, values);
+    return choose(root, id, data, command, values, caller);
   }
   if (!data?.revision && !data?.tasks) throw new Error('未登记需要 UX 的完整需求');
   const { record, dir, previous, shared } = data;

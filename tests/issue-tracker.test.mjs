@@ -17,7 +17,7 @@ function summaryWorkspace() {
   snapshot(repo(root, 'api', false));
   run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off']);
   const workflow = JSON.parse(get(root, '.matt/workflow.json'));
-  workflow.issueTracker = { ...settings, syncMode: 'summary', autoSync: true, progressComments: true };
+  workflow.issueTracker = { enabled: true, repository };
   workflow.dbChanges = { enabled: true };
   put(root, '.matt/workflow.json', workflow);
   put(root, 'spec/example/task.md', '# 私有任务\nIssue-Title: VIP 管理\nIssue-Summary: 维护会员档案\nIssue-Type: improvement\nIssue-Feature: S1 | 查询会员\n');
@@ -119,6 +119,7 @@ function fakeGitHub() {
   const request = (method, path, data, paged) => {
     if (path === 'user') return { id: 44 };
     if (path === base) return project;
+    if (path === `${base}/labels?per_page=100`) return [['requirement', 'status:pending', 'status:blocked', 'status:done'].map(name => ({ name }))];
     assert.ok(path.startsWith(`${base}/issues`));
     if (method !== 'GET') writes.push({ method, path, data });
     if (path === `${base}/issues` && method === 'POST') {
@@ -144,9 +145,10 @@ function fakeGitHub() {
     return issue;
   };
   const records = ['内部主题1', '内部主题2'].map((id, index) => ({ id, token: `${index}ee35c29-c200-440a-a1b2-ff723694dc78` }));
-  const snapshot = { phase: '待派单', delivered: 0, passed: 0, total: 2, notRun: 0, pending: [], scenes: [], waitingFor: [] };
+  const snapshot = { phase: '待派单', delivered: 0, passed: 0, total: 2, notRun: 0, pending: [], scenes: [], integration: [], waitingFor: [] };
   const sync = (item, options, progress = {}) => {
-    const result = syncIssue(settings, item, records, { ...snapshot, ...progress }, options, request);
+    const details = { title: '可外发标题', type: 'requirement', rows: [], features: [] };
+    const result = syncIssue({ ...settings, progressComments: false }, item, records, { ...snapshot, ...progress }, { ...options, details }, request);
     if (result.binding) item.issue = result.binding;
     return result;
   };
@@ -168,10 +170,16 @@ test('工单集成默认关闭，安装预览不写入，升级保留配置，�
   assert.equal(plan().issueTracker, undefined);
   install([...enable, '--apply']);
   assert.deepEqual(plan().issueTracker, issueSettings(settings));
+  assert.equal(plan().issueTracker.autoSync, true);
+  assert.equal(plan().issueTracker.progressComments, true);
+  assert.equal('syncMode' in plan().issueTracker, false);
   assert.match(install(['update', '--host', 'orca']), /changes=0/);
   assert.match(install(['update', '--github-issues', 'https://github.com/a/b', '--apply'], 1), /owner\/repo/);
   assert.deepEqual(plan().issueTracker, issueSettings(settings));
-  put(root, 'spec/internal/task.md', '# 内部说明\n');
+  const workflow = JSON.parse(get(root, '.matt/workflow.json'));
+  workflow.issueTracker.autoSync = false;
+  put(root, '.matt/workflow.json', workflow);
+  put(root, 'spec/internal/task.md', '# 内部说明\nIssue-Title: 内部管理\nPending: P1 | - | 适配 | 真实接口 | 读回\n');
   tasks(['checkpoint', 'internal', '--apply']);
   assert.match(tasks(['issue', 'internal', '--apply', '--repo', 'wrong/project'], 1), /--repo/);
   const index = '.matt/private/requirements.json';
@@ -181,7 +189,7 @@ test('工单集成默认关闭，安装预览不写入，升级保留配置，�
   assert.equal(JSON.parse(tasks(['resume', '#42'])).requirement, 'internal');
   assert.equal(JSON.parse(tasks(['resume', '#42', '--brief'])).requirement, 'internal');
   assert.match(tasks(['resume', '#43'], 1), /唯一/);
-  put(root, 'spec/internal/task.md', get(root, 'spec/internal/task.md') + '\nPending: P1 | - | 适配 | 真实接口 | 读回\n');
+  tasks(['approve', 'backend/internal', '--return-to', 'room', '--basis', '已确认']);
   assert.match(tasks(['issue', 'internal'], 1), /checkpoint/);
   install(['update', '--host', 'orca', '--github-issues', 'off', '--apply']);
   assert.deepEqual(plan().issueTracker, { enabled: false });
@@ -191,7 +199,40 @@ test('工单集成默认关闭，安装预览不写入，升级保留配置，�
   assert.equal(get(root, index), JSON.stringify(saved, null, 2));
 });
 
-test('只向指定私有仓发送固定元数据；预览、重试、分页查重、双向依赖和明确关单', () => {
+test('旧匿名配置（含省略模式）升级前须确认外发，旧摘要单保留手动选择', () => {
+  const { root, remote } = summaryWorkspace();
+  const install = (args, code) => run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'update', '--apply', ...args], code);
+  const path = '.matt/workflow.json';
+  const manifest = JSON.parse(get(root, '.matt/manifest.json'));
+  const workflow = JSON.parse(get(root, path));
+  for (const mode of [{}, { syncMode: 'metadata-only', autoSync: false, progressComments: false }]) {
+    put(root, '.matt/manifest.json', { ...manifest, version: '2.1.0' });
+    put(root, path, { ...workflow, issueTracker: { ...settings, ...mode } });
+    const before = get(root, path);
+    assert.match(install([], 1), /确认允许外发/);
+    assert.equal(get(root, path), before);
+    install(['--github-issues', repository]);
+    assert.deepEqual(JSON.parse(get(root, path)).issueTracker, issueSettings(settings));
+  }
+  put(root, path, { ...workflow, issueTracker: { ...settings, syncMode: 'summary' } });
+  install([]);
+  assert.deepEqual(JSON.parse(get(root, path)).issueTracker, { ...settings, autoSync: false, progressComments: false });
+  assert.equal(remote().writes, 0);
+});
+
+test('缺少可外发标题时明确待同步，补齐后只创建一张主单', () => {
+  const { root, call, remote } = summaryWorkspace();
+  put(root, 'spec/example/task.md', '# 私有标题\n');
+  const result = call('approve', 'backend/example', '--return-to', 'room', '--basis', '批准');
+  assert.equal(result.issueSync.action, 'pending');
+  assert.match(result.issueSync.reason, /Issue-Title/);
+  assert.equal(remote().writes, 0);
+  put(root, 'spec/example/task.md', '# 私有标题\nIssue-Title: 查询会员\n');
+  assert.equal(call('checkpoint', 'example', '--apply').issueSync.action, 'create');
+  assert.equal(remote().issues.length, 1);
+});
+
+test('只向指定私有仓发送业务摘要；预览、重试、分页查重、双向依赖和明确关单', () => {
   const { sync, source, target, writes, issues } = fakeGitHub();
   const blocked = { phase: '待解阻', waitingFor: [source.id], pending: [{ remaining: '内部合同', next: 'private-url' }], scenes: [{ scene: '商业细节' }] };
   assert.deepEqual(sync(target, {}, blocked).unlinkedRequirements, [source.id]);
@@ -245,7 +286,9 @@ test('安装后通过模拟 gh 走通建单、绑定、换会话续接、同版�
   snapshot(repo(root, 'ui', true));
   snapshot(repo(root, 'api', false));
   run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'on', '--e2e-provider', 'orca', '--github-issues', repository]);
-  put(root, 'spec/example/task.md', '# 本地专用说明\n');
+  const workflow = JSON.parse(get(root, '.matt/workflow.json'));
+  put(root, '.matt/workflow.json', { ...workflow, issueTracker: { ...settings, autoSync: false, progressComments: false } });
+  put(root, 'spec/example/task.md', '# 本地专用说明\nIssue-Title: 客户服务\n');
   put(root, 'mock-gh.mjs', `
     import childProcess from 'node:child_process';
     import { syncBuiltinESMExports } from 'node:module';
@@ -264,6 +307,7 @@ test('安装后通过模拟 gh 走通建单、绑定、换会话续接、同版�
       if (method === 'GET') {
         if (path === 'user') result = user;
         else if (path === base) result = project;
+        else if (path.startsWith(base + '/labels?')) result = [['requirement', 'status:pending', 'status:done'].map(name => ({ name }))];
         else if (args.includes('--paginate') && args.includes('--slurp')) result = [[]];
         else if (path === base + '/issues/88') result = current;
       } else {

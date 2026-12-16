@@ -9,22 +9,21 @@ export function validateProvider(value) {
 
 export function issueSettings(value) {
   if (value === undefined) return { enabled: false };
-  const fields = ['enabled', 'provider', 'repository', 'syncMode', 'autoClose', 'checkDependenciesOnDelivery', 'autoSync', 'progressComments'];
+  const fields = ['enabled', 'provider', 'repository', 'autoClose', 'checkDependenciesOnDelivery', 'autoSync', 'progressComments'];
   if (typeof value?.enabled !== 'boolean' || Object.keys(value).some(key => !fields.includes(key))) {
     throw new Error('issueTracker 需要布尔 enabled，仅接受工单配置字段，不能保存凭据');
   }
-  const { enabled, provider, repository, syncMode = 'metadata-only', autoClose = false, checkDependenciesOnDelivery = true } = value;
-  const { autoSync = false, progressComments = false } = value;
-  if ((provider !== undefined && provider !== 'github') || !['metadata-only', 'summary'].includes(syncMode) || autoClose !== false ||
-      ![autoSync, progressComments, checkDependenciesOnDelivery].every(flag => typeof flag === 'boolean') || progressComments && syncMode !== 'summary') {
-    throw new Error('请核对 issueTracker 的 github、metadata-only 或 summary、布尔开关及 autoClose: false。进度评论仅支持 summary');
+  const { enabled, provider = 'github', repository, autoClose = false, checkDependenciesOnDelivery = true } = value;
+  const { autoSync = true, progressComments = true } = value;
+  if (provider !== 'github' || autoClose !== false || ![autoSync, progressComments, checkDependenciesOnDelivery].every(flag => typeof flag === 'boolean')) {
+    throw new Error('请核对 issueTracker 的 github、布尔开关及 autoClose: false');
   }
   if (enabled || repository !== undefined) {
-    if (provider !== 'github' || typeof repository !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i.test(repository) || /\.git$/i.test(repository)) {
+    if (typeof repository !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i.test(repository) || /\.git$/i.test(repository)) {
       throw new Error('issueTracker 请明确指定 github 和独立工单仓 owner/repo，不接受地址、凭据或 .git 后缀');
     }
   }
-  return enabled ? { enabled, provider, repository: repository.toLowerCase(), syncMode, checkDependenciesOnDelivery, autoClose, autoSync, progressComments } : { enabled: false };
+  return enabled ? { enabled, provider, repository: repository.toLowerCase(), checkDependenciesOnDelivery, autoClose, autoSync, progressComments } : { enabled: false };
 }
 
 export function validateFrontendDesign(value) {

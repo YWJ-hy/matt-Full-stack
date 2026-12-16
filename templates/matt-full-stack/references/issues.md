@@ -12,7 +12,7 @@
 
 ## 阶段交付与续做（所有项目）
 
-先读 `run.mjs plan` 的 `issueTracker`。启用 `summary` 时，下文及各模板中的交付记录改用以下方式。其他模式保留原流程。
+先读 `run.mjs plan` 的 `issueTracker`。`enabled: true` 时，下文及各模板中的交付记录改用以下方式。未开启时保留本地流程。
 
 - 架构师或直收端在评审前将可外发业务名称写为根 `shared.md` 或 `task.md` 的 `Issue-Title: VIP 管理`，另写 `Issue-Type: requirement`（缺陷用 `bug`，优化用 `improvement`）、`Issue-Summary: 业务概述`，每个可共享场景写一行 `Issue-Feature: S1 | 查询会员`。只用获准公开给工单仓成员的单行摘要。禁止粘贴用户资料、路径、日志、SQL、密钥或原始消息。
 - 开发端 `progress`、`hold`、`complete` 和验收端 `verify` 用 `--issue-summary` 描述已完成内容、测试结果、当前限制、谁来处理和恢复条件。私有证据只填 `--evidence` 或本机报告。`autoSync: true` 时，程序在状态变更后创建或更新同一张主单，不要自行再发。遇到 `issueSync.action: pending` 说明本地已记录，报告原因，核对后用 `checkpoint <需求ID> --apply` 补传。勿重复提交原任务操作。
@@ -42,6 +42,6 @@
 
 只在 `run.mjs plan` 的 `issueTracker.enabled` 为 `true`、团队允许外发、目标及操作获授权时，由用户指定的交付端处理，不转发或重复同步。配置缺失或关闭时不调用 `gh`、不建仓、不要求登录。与原始工单约定冲突时停止同步并澄清，不自行双写。不得把镜像工单当作实现规格或勾选即通过的审批。
 
-- 一个需求最多绑定一张本地跟踪的主 Issue，不按任务端或分包建单。先核对是否有可复用的原工单，已有非受管单沿用原渠道，不创建重复镜像。每次保存阶段后执行 `tasks issue <需求ID>`，**这一步联网只读**。检查 `repository`、`action`、`payload`、`comments`、`addBlockedBy`。`metadata-only` 只发匿名进度，摘要模式按前述字段维护标题、标签和获准的进度评论。
+- 一个需求最多绑定一张本地跟踪的主 Issue，不按任务端或分包建单。先核对是否有可复用的原工单，已有非受管单沿用原渠道，不创建重复镜像。每次保存阶段后执行 `tasks issue <需求ID>`，**这一步联网只读**。检查 `repository`、`action`、`payload`、`comments`、`addBlockedBy`。按前述字段维护标题、标签和获准的进度评论。
 - 仅在授权覆盖本次目标、内容和关系时执行 `tasks issue <需求ID> --repo OWNER/REPO --apply`。首次按随机标识查重，之后核对原编号、作者及仓库。保留人工评论。仅追加同一工单仓内已绑定且仍开放的上游依赖。`unlinkedRequirements` 先核实上游绑定，再重新预览下游。不会删除已有关系。`blocking` 是同仓开放的下游候选编号，按前述提醒流程核对，不等于可以开工。
 - 不自动关闭或重开。只有真实验收通过、遗留项已清、人工明确授权关闭这一单时才先预览 `tasks issue <需求ID> --close`，再加 `--repo OWNER/REPO --apply`。仅开发交付仍注明 E2E 未执行。同步失败保留本地交付，明确报告未同步；回执不明先核实远端，再重新预览，不能盲目重发。工单仓、账号、标记或绑定冲突先人工核对，不自动迁移。

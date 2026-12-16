@@ -19,26 +19,16 @@ function github(method, endpoint, payload, paginate) {
   catch { throw new Error('GitHub 回执格式异常，请核对远端结果'); }
 }
 
-function metadata(token, progress) {
-  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(token)) throw new Error('无效需求跟踪标识');
-  const { phase, total, delivered, passed, notRun, pending, scenes, integration = [] } = progress;
-  const title = `REQ-${token.slice(0, 8).toUpperCase()}`;
-  const body = [tag(token), `状态：${phase}`, `任务端交付：${delivered}/${total}`, `组合验收通过：${passed}/${total}`,
-    `E2E 未执行：${notRun}`, `登记遗留项：${pending.length}`];
-  if (scenes.length) body.push(`场景相关任务全部通过：${scenes.filter(scene => scene.passed).length}/${scenes.length}`);
-  if (integration.length) body.push(`已登记联调用例真实通过：${integration.filter(item => item.result === 'real').length}/${integration.length}`);
-  return { title, body: body.join('\n\n') };
-}
-
 export function syncIssue(settings, record, records, progress, options, request = github) {
-  const { enabled, repository, checkDependenciesOnDelivery, syncMode, progressComments } = issueSettings(settings);
-  const summary = syncMode === 'summary';
+  const { enabled, repository, checkDependenciesOnDelivery, progressComments } = issueSettings(settings);
   if (!enabled) throw new Error('未启用 GitHub Issues');
   const { apply, close, repo } = options;
   if ((apply || repo !== undefined) && repo?.toLowerCase() !== repository) throw new Error('写入时须用 --repo 确认已配置的工单仓 owner/repo');
   if (record.issue && record.issue.repository !== repository) throw new Error('原工单属于其他仓库，不自动迁移');
   if (close && (!record.issue || progress.phase !== '已验收')) throw new Error('只可单独关闭已绑定、当前已验收且无遗留事项的需求');
-  const anonymous = metadata(record.token, progress);
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(record.token)) throw new Error('无效需求跟踪标识');
+  const legacyTitle = `REQ-${record.token.slice(0, 8).toUpperCase()}`;
+  if (!options.details) throw new Error('缺少可同步的需求摘要');
   const base = `repos/${repository}`;
   const endpoint = `${base}/issues`;
   const list = path => {
@@ -51,10 +41,9 @@ export function syncIssue(settings, record, records, progress, options, request 
       !project.has_issues || project.archived || project.disabled) throw new Error('请核对目标名称，仅允许启用 Issues 的可用私有仓库');
   const actor = request('GET', 'user');
   if (!validId(actor?.id)) throw new Error('无法确认 GitHub 登录身份');
-  const details = summary && options.details ? { ...options.details } : undefined;
-  if (summary && !details) throw new Error('缺少可同步的需求摘要');
-  if (summary && options.database) details.database = options.database(list, endpoint);
-  const payload = summary ? summaryPayload(tag(record.token), progress, details) : anonymous;
+  const details = { ...options.details };
+  if (options.database) details.database = options.database(list, endpoint);
+  const payload = summaryPayload(tag(record.token), progress, details);
   const labels = issue => (issue?.labels ?? []).map(item => item.name ?? item);
   const sameRepo = issue => issue?.repository_url?.toLowerCase() === `https://api.github.com/${base}`;
   function validate(issue, token, binding) {
@@ -73,7 +62,7 @@ export function syncIssue(settings, record, records, progress, options, request 
   if (record.issue) current = bound(record);
   else {
     const matches = list(`${endpoint}?state=all&per_page=100`).filter(item => !item.pull_request &&
-      (item.title === anonymous.title || item.body?.includes(tag(record.token))));
+      (item.title === legacyTitle || item.body?.includes(tag(record.token))));
     if (matches.length > 1) throw new Error('存在多个候选工单，请人工核对，不能重复创建');
     if (matches.length) {
       const match = validate(matches[0], record.token);
@@ -91,11 +80,11 @@ export function syncIssue(settings, record, records, progress, options, request 
     if (issue.state === 'open' && !upstream.some(item => item.id === issue.id)) add.push(issue);
   }
   if (close && upstream.some(item => item.state !== 'closed')) throw new Error('仍有未关闭的上游工单，请核对阻塞关系');
-  const titleChanged = summary && current && current.title !== payload.title;
-  if (titleChanged && current.title !== (record.issue?.title ?? anonymous.title)) throw new Error('工单标题已被修改，请先核对');
+  const titleChanged = current && current.title !== payload.title;
+  if (titleChanged && current.title !== (record.issue?.title ?? legacyTitle)) throw new Error('工单标题已被修改，请先核对');
   const originalLabels = labels(current);
-  const labelsChanged = summary && (payload.labels.some(name => !originalLabels.includes(name)) ||
-    originalLabels.some(name => managedLabels.includes(name) && !payload.labels.includes(name)));
+  const labelsChanged = payload.labels.some(name => !originalLabels.includes(name)) ||
+    originalLabels.some(name => managedLabels.includes(name) && !payload.labels.includes(name));
   const action = !current ? 'create' : current.state === 'closed' ? 'closed' : close ? 'close' :
     current.body !== payload.body || titleChanged || labelsChanged ? 'update' : 'unchanged';
   if (current && current.state === 'closed' && progress.phase !== '已验收') throw new Error('原工单已关闭但本地未验收，请核对，不自动重开');
@@ -106,7 +95,7 @@ export function syncIssue(settings, record, records, progress, options, request 
   const comment = progressComments && current && current.state === 'open' && record.issue?.body !== payload.body && record.issue
     ? progressComment(record, payload, details) : undefined;
   const comments = progressComments ? [...(record.issue?.comments ?? []), ...(comment ? [comment] : [])] : [];
-  const related = summary ? (details.database ?? []).filter(item => item.number && item.author === actor.id) : [];
+  const related = (details.database ?? []).filter(item => item.number && item.author === actor.id);
   let binding;
   if (apply) {
     options.beforeWrite?.();
@@ -127,10 +116,10 @@ export function syncIssue(settings, record, records, progress, options, request 
       current = validate(request('PATCH', `${endpoint}/${current.number}`, change), record.token, current);
     }
     if (current.body !== payload.body || current.state !== (close || action === 'closed' ? 'closed' : 'open')) throw new Error('工单写入回执不符，请核对远端');
-    binding = { repository, number: current.number, id: current.id, body: payload.body, ...(summary && { title: payload.title }) };
+    binding = { repository, number: current.number, id: current.id, body: payload.body, title: payload.title };
     if (comments.length) binding.comments = comments;
     options.saveBinding?.(binding);
-    if (summary && (current.title !== payload.title || payload.labels.some(name => !labels(current).includes(name)))) throw new Error('请核对工单标题和标签权限');
+    if (current.title !== payload.title || payload.labels.some(name => !labels(current).includes(name))) throw new Error('请核对工单标题和标签权限');
     for (const item of related) {
       const path = `${endpoint}/${item.number}`;
       const registry = request('GET', path);
@@ -168,6 +157,6 @@ export function syncIssue(settings, record, records, progress, options, request 
   }
   return { repository, action, applied: !!apply, payload, number: current?.number ?? null, blocking,
     addBlockedBy: add.map(issue => issue.number), unlinkedRequirements: missing,
-    ...(progressComments && { comments }), ...(summary && { relatedDatabase: related.map(({ number, status }) => ({ number, status })) }),
+    ...(progressComments && { comments }), relatedDatabase: related.map(({ number, status }) => ({ number, status })),
     ...(apply && { binding }) };
 }

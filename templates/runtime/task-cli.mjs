@@ -37,6 +37,7 @@ const descriptions = {
   compact: '核实摘要并备份旧交付记录后仅保留工单入口',
   basis: '批准范围、修订和来源', 'return-to': '原用户会话 ID', needs: '开工依赖键', integration: '组合依赖键',
   at: '当前 version', tier: 'fast|standard|full', actor: '实际操作会话 ID', 'claim-id': '本次 claimId',
+  chat: 'Orca 私聊 --full 回执中的 message.to_handle',
   brief: '摘要，不含完整交接材料', lean: '精简 JSON；relativeFiles 相对 specs，sceneCases 按场景列用例',
   draft: '仅核对草案分配与依赖，返回 totalScenes、roleCounts，跳过验收用例，不与 --session 或 --if-revision 同用',
   guide: '附下一步 args 和待补参数 requires，不授权或执行', view: 'worker|review|verify',

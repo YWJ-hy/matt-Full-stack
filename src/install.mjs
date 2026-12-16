@@ -110,6 +110,28 @@ function frontendWorkspace(root) {
   return mapping;
 }
 
+function upgradedWorkflow(text, version, githubIssues) {
+  let config;
+  try { config = JSON.parse(text.replace(/^\uFEFF/, '')); }
+  catch { throw new Error(`${workflowPath} 需要有效的 JSON`); }
+  const tracker = config?.issueTracker;
+  if (tracker && typeof tracker === 'object') {
+    const { syncMode, ...settings } = tracker;
+    const legacy = syncMode === 'metadata-only' || syncMode === undefined && version.localeCompare('2.2.0', 'en', { numeric: true }) < 0;
+    if (legacy) {
+      if (tracker.enabled === true && githubIssues === undefined) throw new Error('旧匿名工单配置不会自动升级。确认允许外发业务摘要和进展后用 --github-issues OWNER/REPO，或用 --github-issues off 停用');
+      if (tracker.enabled === true) {
+        delete settings.autoSync;
+        delete settings.progressComments;
+      }
+      config.issueTracker = settings;
+    } else if (syncMode === 'summary') {
+      config.issueTracker = { autoSync: false, progressComments: false, ...settings };
+    }
+  }
+  return { workflow: parseWorkflow(encode(config)), migrated: tracker !== config?.issueTracker };
+}
+
 function sync(root, command, apply, keep, requestedE2e, requestedProvider, requestedImpeccable, host, githubIssues) {
   const previous = read(root, statePath);
   const state = previous === null ? { format: 1, version: '0.0.0', files: {} } : JSON.parse(previous);
@@ -120,13 +142,13 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   const seeded = new Set(state.seeded ?? []);
   const oldWorkflow = read(root, workflowPath);
   if (oldWorkflow === null && seeded.has(workflowPath) && requestedE2e === undefined) throw new Error(`缺少 ${workflowPath}，请恢复文件或用 --e2e on|off 明确选择模式`);
-  const workflow = oldWorkflow === null ? { e2e: { enabled: previous !== null } } : parseWorkflow(oldWorkflow);
+  const { workflow, migrated } = oldWorkflow === null ? { workflow: { e2e: { enabled: previous !== null } } } : upgradedWorkflow(oldWorkflow, state.version, githubIssues);
   const enabled = requestedE2e ?? workflow.e2e.enabled;
   let provider = requestedProvider ?? savedProvider(workflow.e2e);
   if (!provider && seeded.has('e2e/matt.config.mjs')) provider = 'midscene';
   if (!provider && host === 'orca') provider = 'orca';
   if (!provider && enabled) provider = existsSync(safePath(root, '.matt/orca.json')) ? 'orca' : 'midscene';
-  let workflowChanged = false;
+  let workflowChanged = migrated;
   if (githubIssues !== undefined) {
     const tracker = issueSettings(githubIssues === 'off' ? { enabled: false }
       : { ...workflow.issueTracker, enabled: true, provider: 'github', repository: githubIssues });
@@ -136,6 +158,10 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
     }
   }
   if (workflow.issueTracker) console.log(`github-issues=${workflow.issueTracker.enabled ? workflow.issueTracker.repository : 'off'}（仅配置，不联网）`);
+  if (workflow.issueTracker?.enabled) {
+    const { autoSync, progressComments } = issueSettings(workflow.issueTracker);
+    console.log(`后续业务摘要同步 autoSync=${autoSync} progressComments=${progressComments}，请确认仓库成员可查看`);
+  }
   if (oldWorkflow === null || enabled !== workflow.e2e.enabled || provider !== workflow.e2e.provider) {
     workflow.e2e.enabled = enabled;
     workflow.e2e.provider = provider;

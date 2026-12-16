@@ -40,7 +40,7 @@ node bin/matt.mjs docs --workspace "$project"
 
 先核对前后端映射。角色不唯一时，根据用户确认的两个直接子仓补齐父目录 `.matt/workspace.json`，再运行 `docs`。此命令只读检查父目录和两个已映射仓的根目录。
 
-**可选需求工单仓。** 默认本地交付、提醒和续做。父层 `bin/matt.mjs init` 或 `update` 用 `--github-issues OWNER/REPO` 配置手动匿名同步，用 `--github-issues off` 停用。需要自动建单、进度评论、交付链接和同仓数据库登记时，确认业务摘要可见范围并按[自动同步配置](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)启用。工单仓无需映射为实现仓，安装和 `doctor` 不写远端。
+**可选需求工单仓。** 默认本地交付、提醒和续做。确认允许外发业务摘要、标签和进度评论后，父层 `bin/matt.mjs init` 或 `update` 用 `--github-issues OWNER/REPO` 开启自动同步，用 `--github-issues off` 停用。旧匿名配置升级须明确选择。改库登记按[同仓配置](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)单独开启。工单仓无需映射为实现仓，安装和 `doctor` 不写远端。
 
 | 文档发现结果 | AI 的下一步 |
 |---|---|
@@ -201,7 +201,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 跨端先登记获批的等待项。契约发布或交付后，运行器对解阻的另一端、已开启 E2E 且就绪的普通或完整单组合定向通知，回执见 `notifications`。轻量单由本端验收。问题由发现方直接问用户或用 `node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request orders/status-v1 --subject "字段含义" --body-file "<问题文件>" --json` 联系责任端。详见[点对点协作](templates/orca/protocol.md#点对点协作)。
 
-Architect 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 按 `recipientArgs` 发送 `handoff` → 核实后 `sent`。私聊首次另加 `--chat new`，续派用原聊天，群内不加。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由架构师开工。
+Architect 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 原样使用 `recipientArgs` 发送 `handoff` → 核实后 `sent`。私聊路由已含 `--chat` 和 `--full`，`sent` 传 `--chat <message.to_handle>`；群内不加。同一需求和前后端 Bot 的咨询、派单及返修优先用原聊天，绑定保存在 `.matt/private/bot-chats/`。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由架构师开工。
 
 已登记工作区由运行器核对当前 Orca 会话，私聊用本机 `bot list` 的唯一 `self`、项目绑定和身份标记，群聊用当前话题成员。新任务的 `--actor` 用快速接单回执中的 `actor`；旧单已用当前 Orca 会话的裸 ID 时沿用原值。无身份不能代登记，省略 `--host orca` 也不放行。普通终端仍可安装、查账和预览模型。旧单负责人不符时先确认停写，暂停后由正确责任端会话执行 `transfer`，核对原树和交接证据再续接。
 
@@ -224,7 +224,7 @@ Architect 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispat
 
 Architect 按风险分流：轻量单直接交责任端，普通单用一张 `task.md` 确认行为和用例，按需补专业意见。完整单由架构师自行调查。新多任务先按[拆分预审](templates/matt-full-stack/references/tasks.md#拆分预审)在原用户会话展示简介；确认后自行建包，再用 `delegate-review --to quality` 设计同版用例。派用例时附 `--requirement <需求ID>`。只确认拆分不授权开工。旧单不补审，升级无需修改配置。
 
-E2E 关闭时各端登记 `not-run`，不重复派 Quality 收尾。遇到新页面或未定稿交互，Architect 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
+E2E 关闭时各端登记 `not-run`，不重复派 Quality 收尾。遇到新页面或未定稿交互，Architect 按[开工前的交互选择](templates/matt-full-stack/references/ux.md)主动给选项。原私聊有对应事项时用 `choose --item <编号>` 发出选项，用户点击后直接核验事项，不要求再回复问题 ID。只有用户选先看方案，才用 `delegate-review --to design --requirement <需求ID>` 派设计：优先使用可用的 UX Bot，否则派前端 Bot 只出方案。暂停和恢复只影响新单，原负责人在原聊天续接；已有派单不会自动换人。发送回执保存在父目录 `.matt/private/review-requests/`。
 
 原型完成或改版后，设计负责人（UX 或受托的前端）**在自己的本机 Orca 会话直接向用户送审**从自己的 bot home 执行：
 

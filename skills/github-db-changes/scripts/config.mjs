@@ -46,7 +46,7 @@ function readConfigAt(root, relativePath) {
     config = config?.dbChanges;
     if (config === undefined) return null;
     if (config?.enabled === true && config.repositoryUrl === undefined) {
-      if (tracker?.enabled !== true || tracker.provider !== 'github' || typeof tracker.repository !== 'string' ||
+      if (tracker?.enabled !== true || tracker.provider !== undefined && tracker.provider !== 'github' || typeof tracker.repository !== 'string' ||
           !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/[a-z\d_.-]{1,100}$/i.test(tracker.repository)) {
         throw new Error(`${path} 的 dbChanges 需要启用的 issueTracker.repository 或独立 repositoryUrl`);
       }

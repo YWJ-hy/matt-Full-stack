@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createClient, localBots } from '../orca/cli.mjs';
 import { currentRoom } from './orca-room.mjs';
+import { botRoute } from './orca-chat.mjs';
 import { digest, encode, json, safePath, write } from './workspace-files.mjs';
 
 export function orcaCaller(root, { room = currentRoom(root), preview = false } = {}) {
@@ -43,22 +44,31 @@ export function requireRole(caller, ...roles) {
   }
 }
 
-export function notifyBot(root, caller, role, subject, body, revision) {
+export function notifyBot(root, caller, role, subject, body, revision, requirement) {
   const name = `.matt/private/orca-events/${digest(JSON.stringify([role, revision]))}.json`;
   const path = safePath(root, name);
   const target = caller.members ? caller.members[role]?.botId : caller.bound(role).id;
   if (!target) throw new Error(`当前话题缺少 ${role} Bot`);
+  const route = !caller.members && ['frontend', 'backend'].includes(role) ? botRoute(root, requirement, target) : null;
+  function existing() {
+    const previous = json(root, name, null);
+    if (!previous) return null;
+    if (previous.status === 'sent' && previous.target === target && previous.messageId) return previous;
+    throw new Error(`原通知送达不明或接收人已变化，请核对 ${name}，不重复发送`);
+  }
+  const previous = existing();
+  if (previous) return previous;
+  const chat = route?.resolve();
   const pending = { role, target, status: 'unknown' };
   const before = encode(pending);
   mkdirSync(dirname(path), { recursive: true });
   try { writeFileSync(path, before, { flag: 'wx', mode: 0o600 }); }
   catch (error) {
     if (error.code !== 'EEXIST') throw error;
-    const previous = json(root, name);
-    if (previous.status === 'sent' && previous.target === target && previous.messageId) return previous;
-    throw new Error(`原通知送达不明或接收人已变化，请核对 ${name}，不重复发送`);
+    return existing();
   }
-  const result = createClient().run(['orchestration', 'send', '--to', `bot:${target}`, '--type', 'handoff', '--subject', subject, '--body', body]);
+  const args = ['orchestration', 'send', '--to', `bot:${target}`, '--type', 'handoff', ...(chat ? ['--chat', chat] : []), '--subject', subject, '--body', body];
+  const result = route ? route.send(args, chat) : createClient().run(args);
   if (typeof result.messageId !== 'string' || !result.messageId.trim()) throw new Error(`通知缺少消息 ID，请核对 ${name}`);
   const sent = { ...pending, status: 'sent', messageId: result.messageId };
   write(root, name, encode(sent), before, 0o600);

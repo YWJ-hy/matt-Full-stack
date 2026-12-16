@@ -35,7 +35,7 @@
 - [ ] 核对文档链接
 ```
 
-**准备交给 Matt 管理**时，同一个需求无需手动建单。首次同步按隐藏标识查重。人工备注写在评论区，保留受管标题和正文。默认匿名单使用随机编号。需要业务标题、状态标签、自动更新和数据库关联时，按[同仓配置指南](../WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)启用摘要模式。下文的手动确认步骤适用于默认匿名模式。
+**准备交给 Matt 管理**时，同一个需求无需手动建单。首次同步按隐藏标识查重。人工备注写在评论区，保留受管标题和正文。启用后默认自动同步业务标题、状态标签和进展评论。需要关联独立数据库变更单时，按[同仓配置指南](../WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)另启登记。
 
 ## 3. 可选：接入 Matt 和 Orca
 
@@ -59,18 +59,18 @@ gh repo view octocat/matt-tasks --json nameWithOwner,visibility,hasIssuesEnabled
 
 如果工作区已安装支持 GitHub Issues 的 Matt，可直接把下面这段话发给 Orca 中负责交付的 Bot，替换仓库名即可：
 
-> 请将当前工作区的 GitHub 任务仓库设为 `octocat/matt-tasks`。先预览并核对配置，确认只配置进度跟踪后再应用。不要修改前后端仓库的远程地址，不要创建或更新任何 Issue。
+> 请将当前工作区的 GitHub 任务仓库设为 `octocat/matt-tasks`。允许后续自动同步业务摘要、标签及进度评论。先预览并核对配置再应用。不要修改前后端仓库的远程地址，安装期间不要创建或更新任何 Issue。
 
 如需手动配置，见[工作流配置：需求进度与可选 GitHub Issues](../WORKFLOW_CONFIG.md#需求进度与可选-github-issues)。如果旧版不识别 `--github-issues`，请先按 [Orca 升级指南](../ORCA_SETUP.md#5-升级与恢复)升级。
 
 ### 验证第一张进度单
 
-选择一个已有本地交付记录的需求，先让交付端 **只预览**：
+评审前在需求根 `shared.md` 或 `task.md` 填好可外发的 `Issue-Title` 和业务摘要。任务获批后检查 `issueSync` 的编号和链接；`pending` 时核实原因后用 `checkpoint <需求ID> --apply` 补传，不重复派单。若需逐次授权，先设 `autoSync: false`，选择已有本地检查点的需求让交付端 **只预览**：
 
 > 请预览把需求 `orders` 同步到 GitHub 的内容，告诉我目标仓库、将创建还是更新、要发送的字段和依赖关系。先不要写入 GitHub。
 
-把 `orders` 换成实际需求 ID。核对预览中只有随机标识、阶段、统计数量及允许公开给该仓库的依赖关系。确认无误后，再告诉交付端「同意将刚才预览的进度同步到 `octocat/matt-tasks`」。
+把 `orders` 换成实际需求 ID。核对业务标题、摘要、标签、进展评论和依赖关系。确认无误后，再告诉交付端「同意将刚才预览的进度同步到 `octocat/matt-tasks`」。
 
-回到 **Issues** 页面，应能看到类似 `REQ-A1B2C3D4` 的标题和 GitHub 分配的编号，例如 `#42`。以后在同一工作区可以说「继续 #42」。完整需求、代码和验收证据仍在本地；启用配置本身不会上传历史任务，也不会自动关单。
+回到 **Issues** 页面，应能看到类似 `【功能需求】订单查询` 的标题和 GitHub 分配的编号，例如 `#42`。以后在同一工作区可以说「继续 #42」。完整需求、代码和验收证据仍在本地；启用配置本身不会上传历史任务，也不会自动关单。
 
 参考：[GitHub 官方说明：创建只用于管理 Issues 的仓库](https://docs.github.com/zh/repositories/creating-and-managing-repositories/creating-an-issues-only-repository)。

@@ -27,6 +27,7 @@ import { prepareTask, startReceipt } from './task-prepare.mjs';
 import { batchSummary, prepareBatch, recordCase } from './task-e2e.mjs';
 import { bindRoom, requireRoom, roomProgress } from './orca-room.mjs';
 import { checkTaskRole, notifyBot, orcaCaller, requireRole } from './orca-access.mjs';
+import { botRoute } from './orca-chat.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
@@ -47,7 +48,7 @@ const commands = {
   prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
-  claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
+  claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence', 'chat'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
   progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract'], deliver: ['at', 'actor', 'evidence'],
   'e2e-prepare': ['candidate', 'deployment', 'target-branch'], 'e2e-record': ['id', 'result', 'observed', 'real', 'evidence'], 'e2e-summary': ['cases'],
@@ -203,7 +204,7 @@ function downstream(caller, key) {
   checkTaskRole(caller, 'begin', role, source.owner);
   const notifications = [];
   function send(target, subject, body, revision) {
-    try { notifications.push(notifyBot(root, caller, target, subject, body, revision)); }
+    try { notifications.push(notifyBot(root, caller, target, subject, body, revision, requirement)); }
     catch (error) { notifications.push({ role: target, status: 'blocked', detail: error.message }); }
   }
   const delivered = source.status === 'delivered';
@@ -704,15 +705,14 @@ function requirementAction(command, ref, values) {
     const previewRevision = digest(JSON.stringify([report, document, records.find(item => item.id === id), read(root, workflowPath), snapshot]));
     if (expected !== undefined && expected !== previewRevision) throw new Error('阶段预览已变化，请重新预览并确认');
     const settings = issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker);
-    const result = checkpoint(root, report, document, records, !!values.apply, settings.syncMode === 'summary');
+    const result = checkpoint(root, report, document, records, !!values.apply, settings.enabled);
     return values.apply ? result : { ...report, ...result, previewRevision };
   }
   if (command === 'issue') {
     const record = records.find(item => item.id === id);
     if (!record || !checkpoint(root, report, document, records, false).current) throw new Error('请先核对并保存当前阶段 checkpoint --apply');
-    const summary = tracker.syncMode === 'summary';
-    if (values.compact && (!summary || values.close)) throw new Error('仅摘要模式可单独迁移交付单');
-    const details = summary ? issueDetails(document, report, timeline(db, id)) : undefined;
+    if (values.compact && values.close) throw new Error('请单独迁移交付单');
+    const details = issueDetails(document, report, timeline(db, id));
     const revision = digest(JSON.stringify([record, document, details, tracker]));
     if (values.apply && values.compact && values['if-revision'] !== revision) throw new Error('请核实旧交付记录、工单摘要和备份范围，再用 --compact --if-revision 确认迁移');
     const beforeWrite = () => {
@@ -720,7 +720,7 @@ function requirementAction(command, ref, values) {
       const ledger = loadLedger();
       const snapshot = requirementReport(ledger, id, records, latest);
       if (JSON.stringify(issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker)) !== JSON.stringify(tracker) ||
-          summary && JSON.stringify(issueDetails(latest, snapshot, timeline(ledger, id))) !== JSON.stringify(details) ||
+          JSON.stringify(issueDetails(latest, snapshot, timeline(ledger, id))) !== JSON.stringify(details) ||
           !checkpoint(root, snapshot, latest, records, false).current) throw new Error('同步过程中配置或交付版本已变化，请重新核对');
     };
     const saveBinding = binding => {
@@ -732,7 +732,7 @@ function requirementAction(command, ref, values) {
     if (values.compact) result.previewRevision = revision;
     if (binding) {
       saveBinding(binding);
-      if (summary) Object.assign(result, linkDelivery(root, document, records, record, values.compact, report.progress));
+      Object.assign(result, linkDelivery(root, document, records, record, values.compact, report.progress));
       if (record.syncPending) {
         delete record.syncPending;
         saveRequirements(root, records);
@@ -933,7 +933,12 @@ function execute(command, positionals, values, lean) {
         if (!room.members[role] || room.actor !== state.dispatcher) throw new Error('请由原派发会话核对本话题接单成员');
         prepared.recipientArgs = ['--to', `bot:${room.members[role].botId}`, '--type', 'handoff'];
       } else if (caller) {
-        prepared.recipientArgs = ['--to', `bot:${caller.bound(role).id}`, '--type', 'handoff'];
+        const botId = caller.bound(role).id;
+        const route = botRoute(root, requirement, botId);
+        const chat = route.resolve(state.owner);
+        prepared.recipientArgs = ['--to', `bot:${botId}`, '--type', 'handoff', '--chat', chat, '--full'];
+        prepared.instruction += ' 此前只读咨询不授权开工，以本次正式交接为准。';
+        if (chat === 'new' && route.previous) prepared.instruction += ' 原调查会话不可续接，派单正文须附已核实的调查结论。';
       }
     }
     return prepared;
@@ -1025,6 +1030,16 @@ function execute(command, positionals, values, lean) {
       }
       const result = advance(command, options, current,
         (action, options) => transition(tasks, action, key, options, receipt));
+      if (values.chat !== undefined && (!caller || caller.members)) throw new Error('--chat 仅用于 Orca 私聊派单回执');
+      if (caller && !caller.members && (command === 'sent' && values.chat !== undefined || ['start', 'accept', 'begin', 'transfer'].includes(command))) {
+        const [role, requirement] = key.split('/');
+        const route = botRoute(root, requirement, caller.bound(role).id);
+        if (command === 'sent') {
+          if (values.chat === 'new') throw new Error('请用 --chat 指定实际送达的聊天 ID');
+          const chat = route.resolve(result.owner, values.chat);
+          route.bind(chat);
+        } else route.bind(caller.actor);
+      }
       if (command === 'dispatch') {
         if (caller && key.startsWith(`${caller.role}/`)) implementationMode = executorMode(caller.role, result.history);
         const { state } = currentState(tasks, result, values);

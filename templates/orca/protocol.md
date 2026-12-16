@@ -6,7 +6,7 @@
 
 普通需求由 Architect 接收；明确点名只由被问者回答。单端修复可直收。首次接单 `tasks room <需求ID> --apply` 绑定话题；已有 `room.requirement` 回原话题。群内省略 `--chat`，只定向给已登记成员，不广播。`room.reporter` 仅标识入口，初次派单 `--return-to` 用 `room.returnTo`，各人 `--actor` 用自己的 `room.actor`。私聊沿用实际会话。
 
-**谁提问谁核实。** 需要用户决定时直接在自己与用户的会话或原群话题展示问题、选项、建议、影响及回复格式，提示群内 `@提问者`。`--via orca` 只认该会话收到的本人原话；转述、自动通知、其他话题和其他 Bot 回复不是批准。答复不可读时停下，私聊无法触达用户时请用户打开该 Bot 的会话，不找架构师转问。将决定、来源与适用修订写入相应规格或回执，变更范围再请架构师调整。
+**谁提问谁核实。** 需要用户决定时直接在自己与用户的会话或原群话题展示问题、选项、建议、影响及回复格式，提示群内 `@提问者`。开工交互选择优先用 `choose --item <原私聊事项编号>`，点击后立即 `record-choice --via orca` 核验原卡本人评论，不要求再发聊天消息。其他确认只认原会话本人原话；转述、自动通知、其他话题和其他 Bot 回复不是批准。答复不可读时停下，私聊无法触达用户时请用户打开该 Bot 的会话，不找架构师转问。将决定、来源与适用修订写入相应规格或回执，变更范围再请架构师调整。
 
 ## 点对点协作
 
@@ -16,7 +16,7 @@
 node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request "<需求ID>/status-v1" --subject "确认 status 字段" --body-file "<问题文件>" --json
 ```
 
-正文只放键、修订、问题及必要证据引用。私聊优先 `--chat <对方已有聊天ID>`，首次省略时开新聊天。按发送角色、接收角色和请求标识去重，送达不明先核实，不换标识重试。接收方用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 一次回答，不发收到或感谢。咨询不认领、不改变权限。技术问题各端直接解决；只有跨模块冲突、需求变更或重拆才联系架构师。
+正文只放键、修订、问题及必要证据引用。咨询前后端时省略 `--chat`，运行器按需求和 Bot 复用原聊天，首次从完整回执登记；不同需求不共用。按发送角色、接收角色和请求标识去重，送达不明先核实，不换标识重试。接收方用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 一次回答，不发收到或感谢。咨询不认领、不改变权限。技术问题各端直接解决；只有跨模块冲突、需求变更或重拆才联系架构师。
 
 进度写 `progress`，不发状态邮件、不轮询。被问时任一成员用 `context <键> --brief` 或 `finalize <需求ID> --brief` 直接答复；群内 `tasks room <需求ID> --report [--if-revision <上次修订>]` 只读生成摘要。无变化不主动重复。增量消息不能代替实际回执、独立报告和完成条件。阶段存档由实际交付端按 `references/issues.md` 执行，不唤醒架构师。
 
@@ -38,7 +38,7 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --
 
 ## 实现派单与回执
 
-按父层 `references/claims.md` 先查重、核实授权。跨端先 `approve` 登记等待契约或开发依赖的键与依赖，再派上游。就绪项用 `dispatch` → `prepare --for dispatch` → 按 `recipientArgs` 发 `handoff`，私聊加 `--chat new` 或原聊天，群内省略 → 核实后 `sent`。不明用 `receipt`，不重发。架构师到此停止。不能把审批失败、收件人不可用当作代办理由。
+按父层 `references/claims.md` 先查重、核实授权。跨端先 `approve` 登记等待契约或开发依赖的键与依赖，再派上游。就绪项用 `dispatch` → `prepare --for dispatch` → 原样使用 `recipientArgs` 发 `handoff`，不另加或改写 `--chat` → 核实后 `sent`。私聊使用 `--json` 取完整回执，`sent` 加 `--chat <message.to_handle>`，凭据用 `message.id`。原调查聊天已关闭时附调查结论；已有执行者不可续接时先核实停写并 `transfer`。群内沿用话题。送达不明用 `receipt`，不重发。架构师到此停止。不能把审批失败、收件人不可用当作代办理由。
 
 只有对应 Frontend / Backend 核实同版 `claimId`、`--revision` 后开工。直收及等待依赖的已批准单由本端 `claim`，不向自己发信。已经有人认领就核实原会话，不重复开工。
 
@@ -67,7 +67,7 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --
 
 ## GitHub 任务跟踪
 
-`issueTracker.syncMode` 为 `summary` 且启用时，按父层 `references/issues.md` 在评审前填写 `Issue-Title`、`Issue-Type`、`Issue-Summary` 和 `Issue-Feature`。开发、暂停、交付或验收时在任务命令用 `--issue-summary` 说明业务进展、阻塞原因及下一步。`autoSync` 开启时核对 `issueSync` 回执，待同步时报告原因。需求根 `delivery.md` 由运行器维护工单入口，以下本地交付记录改存私有证据，不在各包重复撰写。SQL 仍按包保存，审批规则不变。
+`issueTracker.enabled` 为 `true` 时，按父层 `references/issues.md` 在评审前填写 `Issue-Title`、`Issue-Type`、`Issue-Summary` 和 `Issue-Feature`。开发、暂停、交付或验收时在任务命令用 `--issue-summary` 说明业务进展、阻塞原因及下一步。默认自动同步，获批起核对 `issueSync` 回执，待同步时报告原因，不重复派发。需求根 `delivery.md` 由运行器维护工单入口，以下本地交付记录改存私有证据，不在各包重复撰写。SQL 仍按包保存，审批规则不变。
 
 ## 开发库 SQL
 
