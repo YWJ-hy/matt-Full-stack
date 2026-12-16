@@ -154,7 +154,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 - `list` 的筛选条件取交集。`--active` 指实现未交付且未取消，包含暂停项，不代表需求是否已验收。`--status` 可选 `approved`、`claimed`、`sent`、`accepted`、`working`、`held`、`delivered`、`canceled`。新单查重仍覆盖全部记录；依赖校验不受筛选影响。
 - `history` 按原顺序返回事件。`--since-version N` 只返回每个任务键版本大于 N 的事件，不是全局游标。多端进度不同应分键传 `--task` 和已读版本。`--stage implementation|test|review` 只筛显式标记的事件，不能据此断言某阶段未执行。
 - `intake --role architect --pending --session <ID>` 读取全量 `pending` 和 `pendingRevision`。只在仍持有本会话完整列表时追加 `--if-pending <pendingRevision>`；按 ID 合并 `pendingDelta.added`、`updated`、`removed` 后用全表查重。若返回 `pending` 则整表替换。运行器每次查本机索引与任务版本；仅在指定会话时为每个角色保留一份 ID 与摘要（`.matt/private/pending-<角色>.json`），不保存会话 ID 或正文。环境、会话、基线不匹配或文件不可用时返回全量。丢失上下文时去掉条件参数；单独 `pending` 始终只读全量。
-- `dispatch` 成功直接给出 `handoffRevision`，责任端用 `intake <键> --revision <handoffRevision>`，Orca 在 `doctor --quick --intake` 加 `--task <键> --revision <handoffRevision>`。无论环境是否复用，都校验当前交接，核对 `task.claimId` 和 `task.handoffRevision`，无需重复运行 `handoff`。独立 worker 和 reviewer 仍分别读取同版输入。
+- `dispatch`、`claim` 成功直接给出 `handoffRevision`，责任端用 `intake <键> --revision <handoffRevision>`，Orca 在 `doctor --quick --intake` 加 `--task <键> --revision <handoffRevision>`。无论环境是否复用，都校验当前交接，核对 `task.claimId` 和 `task.handoffRevision`，无需重复运行 `handoff`。独立 worker 和 reviewer 仍分别读取同版输入。
 - `handoff` 只读取交接所需状态与固定输入，不解析模型配置。实际接单、派审和 `complete` 仍要核实执行与审查计划。可在本端说明中附调查 SHA、符号和证据，作为定位线索；实现者和独立审查者仍须核对当前源码。
 
 ### 精简回执与同版交接
@@ -163,7 +163,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 - `intake`、`handoff`、`check`、`context`、`summary` 可加 `--lean`。保留固定角色正文与业务依据；`relativeFiles` 相对 `specs`，`roleScenes` 按端列场景，`sceneCases` 按场景列用例，空依赖列表可能省略。精简和完整环境的复用修订分开。需要原字段时去掉开关，不与 `--brief` 混用。
 - Orca 前后端按[执行模式](#前后端执行模式)和本单 `next` 开工。`environment.session.mode: direct` 用 `start`，不返回实现 worker 启动参数；`mode: worker` 用 `begin`。返修已有 `resumeWorker` 时只续接原 worker。主会话和 worker 都按角色的 `worktree` 设置隔离，均须独立派审。
-- `context <键> --view worker|review|verify` 只查本步启动、派审或验收组合，Orca 派发加 `--host orca`。不代替接单或首次交接。`intake`、`context`、`dispatch`、`start`、`begin` 可加 `--guide` 取 `next.args` 与 `next.requires`，用真实值补齐参数，版本冲突先重查，不自动执行或重试。
+- `context <键> --view worker|review|verify` 只查本步启动、派审或验收组合，Orca 派发加 `--host orca`。不代替接单或首次交接。`intake`、`context`、`dispatch`、`claim`、`start`、`begin` 可加 `--guide` 取 `next.args` 与 `next.requires`，用真实值补齐参数，版本冲突先重查，不自动执行或重试。
 - `prepare <键> --for dispatch|worker|review` 按父层 `references/claims.md` 准备同版材料，不派发。`begin --receipt` 校验已有 Orca 启动回执再登记；`complete --dry-run` 复用交付检查但不更新版本。检查不代表验收、批准或测试。
 - `node .matt/runtime/review.mjs <prepare|check|worktree|merge> --help` 分别给出补丁制备、同版复核、隔离树与合并预检入参。仅处理明确指定的文件，路径用仓内相对路径和 `/`，补丁留在 `.matt/private/reviews/`。合并检查依赖 Git 的 `merge-tree --write-tree`，不支持时使用隔离试合并。不合回、不清理用户工作树。
 

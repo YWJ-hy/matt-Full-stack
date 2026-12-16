@@ -189,6 +189,7 @@ export function progressReport(report, document, records) {
     if (active.some(task => task.acceptance === 'failed')) return '验收失败';
     if (blocked) return delivered ? '部分交付，等待依赖或遗留处理' : '待解阻';
     if (!tasks.length) return '待派单';
+    if (active.length && active.every(task => ['approved', 'claimed', 'sent', 'accepted'].includes(task.implementation))) return '待开工';
     if (delivered !== total) return delivered ? '部分交付' : '开发中';
     if (integration.some(item => item.result !== 'real')) return '待真实联调';
     if (active.some(task => task.integrationIssue || task.delivery?.unchecked && task.acceptance !== 'passed')) return '待核实';

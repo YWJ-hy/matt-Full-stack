@@ -27,7 +27,7 @@ import { prepareTask, startReceipt } from './task-prepare.mjs';
 import { batchSummary, prepareBatch, recordCase } from './task-e2e.mjs';
 import { bindRoom, requireRoom, roomProgress } from './orca-room.mjs';
 import { checkTaskRole, notifyBot, orcaCaller, requireRole } from './orca-access.mjs';
-import { botRoute } from './orca-chat.mjs';
+import { botRoute, chatTitle } from './orca-chat.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
@@ -196,15 +196,23 @@ function checkScope(task) {
   }
 }
 
-function downstream(caller, key) {
-  const { tasks } = loadLedger();
+function openingStep(mode, worker) {
+  if (worker) return { action: 'begin', hint: '用 begin 续接原 worker 和原树，核实并登记续接回执，不另行开工' };
+  if (mode === 'worker') return { action: 'begin', hint: '用 begin 接单，按配置核实并登记工作树，准备并启动实现 worker，核实并登记启动回执；主会话不代写' };
+  const choice = mode === 'direct' ? '仅由本会话 start' : '默认由本会话 start，复杂或并行任务可在开工前改用 begin 委派并登记真实启动回执';
+  return { action: 'start', hint: `${choice}；按配置核实并登记工作树后开始实现、自测` };
+}
+
+function downstream(caller, key, recheck = false) {
+  const db = loadLedger();
+  const { tasks } = db;
   const source = findTask(tasks, key);
   const [role, requirement] = key.split('/');
   if (!caller || !source?.owner) throw new Error('请从当前任务的 Orca 责任端复核通知');
   checkTaskRole(caller, 'begin', role, source.owner);
   const notifications = [];
-  function send(target, subject, body, revision) {
-    try { notifications.push(notifyBot(root, caller, target, subject, body, revision, requirement)); }
+  function send(target, subject, body, revision, owner) {
+    try { notifications.push(notifyBot(root, caller, target, subject, body, revision, requirement, owner)); }
     catch (error) { notifications.push({ role: target, status: 'blocked', detail: error.message }); }
   }
   const delivered = source.status === 'delivered';
@@ -218,11 +226,19 @@ function downstream(caller, key) {
     if (id !== requirement) continue;
     const related = task.key === key || [...task.integration, ...task.needs].some(dep => canonicalKey(dep) === canonicalKey(key));
     if (!related) continue;
-    if (task.status === 'approved' && target !== role) {
+    const resume = recheck && task.status === 'claimed';
+    if ((task.status === 'approved' || resume) && target !== role) {
       const state = inspect(tasks, task);
-      if (nextStep(state, { scopeIssue: checkScope(task) }).action !== 'claim') continue;
+      if (nextStep(state, { scopeIssue: checkScope(task) }).action !== (resume ? 'confirm-dispatch' : 'claim')) continue;
       if (!task.needs.some(dep => canonicalKey(dep) === canonicalKey(key)) && !state.readiness?.contract?.published) continue;
-      send(target, `依赖就绪 · ${task.key}`, `${key} 已就绪。核对 ${task.key} v${task.version} 的批准与依赖；仅责任端按原键 claim，已有认领勿重复开工。`, ['ready', task.key, task.version]);
+      const { history } = detailedTask(db, task);
+      const mode = executorMode(target, history);
+      const step = openingStep(mode, latestReceipts(history, 'orca').worker);
+      const receipt = history.findLast(event => event.command === 'claim');
+      if (resume && receipt?.receiver !== target) continue;
+      const action = resume ? '已认领，待开工。核对原 claimId 和会话回执，按最新 next 续接' : '仍待认领时按原键 claim --guide，已有认领则核对原会话及回执，按最新 next 续接';
+      const body = `${key} 已就绪。请接手已批准的 ${task.key} v${task.version} 并继续开发。先用 intake ${task.key} --guide 核对当前批准、版本和依赖；${action}，不重复认领或启动。${mode} 模式：${step.hint}。不得仅认领或接单就结束本轮；受阻或回执不明时报告原因。`;
+      send(target, `${resume ? '待开工' : '依赖就绪'} · ${task.key}`, body, resume ? ['resume', task.key, task.claimId] : ['ready', task.key, task.version], resume ? task.dispatcher : task.owner);
     }
     if (!delivered || !e2e.enabled || task.tier === 'fast' || task.status !== 'delivered') continue;
     const outcome = summary(tasks, task, targetsFor);
@@ -289,11 +305,10 @@ function checkExecutor(task, command, options) {
 
 function receivingStep(task, role, e2eEnabled, worker, mode) {
   if (!task.key.startsWith(`${role}/`)) return;
-  if (task.next.action === 'claim') task.next.hint = '核实本端批准与依赖后认领，直收无需向自己派单';
+  if (task.next.action === 'claim') task.next.hint = '核实本端批准与依赖后 claim --guide，按回执继续开工，不向自己派单';
   if (['confirm-dispatch', 'begin'].includes(task.next.action)) {
-    if (worker) task.next = { action: 'begin', hint: '核对 claimId 后接单，续接原 worker 和原树，不另行开工' };
-    else if (mode === 'worker') task.next = { action: 'begin', hint: '核对 claimId 后必须委派实现 worker，启动失败先核实回执，不切回主会话' };
-    else task.next = { action: 'start', hint: mode === 'direct' ? '核对 claimId 后仅由主会话实现、自测' : '核对 claimId 后主会话直接开发；复杂或并行任务确需委派才改用 begin' };
+    task.next = openingStep(mode, worker);
+    task.next.hint = `待开工：核对 claimId 后${task.next.hint}。受阻时报告原因`;
   }
   if (task.next.action === 'verify') {
     if (e2eEnabled && task.tier !== 'fast') task.next = { action: 'wait-owner', hint: '由 quality Bot 登记验收状态' };
@@ -779,7 +794,7 @@ function briefTask(task) {
   const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
     integrationIssue, acceptance, merge, next } = task;
   return { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
-    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, notifications: task.notifications, issueSync: task.issueSync };
+    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, implementationMode: task.implementationMode, handoffRevision: task.handoffRevision, notifications: task.notifications, issueSync: task.issueSync };
 }
 
 const issueEvents = ['approve', 'dispatch', 'start', 'begin', 'progress', 'hold', 'design-hold', 'design-answer', 'complete', 'deliver', 'verify', 'cancel'];
@@ -846,7 +861,7 @@ function main() {
   if (['progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'].includes(command)) flags.push(['issue-summary', { type: 'string' }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
-  if (['intake', 'context', 'dispatch', 'begin', 'start'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
+  if (['intake', 'context', 'dispatch', 'claim', 'begin', 'start'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
   if (args.includes('--help')) return commandHelp(command, flags);
   const { positionals, values: { brief, lean, guide, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
@@ -878,7 +893,14 @@ function execute(command, positionals, values, lean) {
     return values.apply ? withLock('tasks', bind) : bind();
   }
   if (command === 'e2e-prepare') {
-    requireRole(orcaCaller(root), 'quality');
+    const caller = orcaCaller(root);
+    requireRole(caller, 'quality');
+    if (caller) {
+      const key = taskKey(loadLedger().tasks, positionals[0]);
+      const requirement = key.split('/')[1];
+      const room = requireRoom(root, requirement, undefined, 'quality');
+      if (!room) botRoute(root, requirement, caller.bound('quality').id).resolve(null, caller.actor);
+    }
     return prepareBatch(root, positionals[0], values, verificationContext);
   }
   if (command === 'e2e-record') {
@@ -936,7 +958,7 @@ function execute(command, positionals, values, lean) {
         const botId = caller.bound(role).id;
         const route = botRoute(root, requirement, botId);
         const chat = route.resolve(state.owner);
-        prepared.recipientArgs = ['--to', `bot:${botId}`, '--type', 'handoff', '--chat', chat, '--full'];
+        prepared.recipientArgs = ['--to', `bot:${botId}`, '--type', 'handoff', '--chat', chat, '--full', '--subject', chatTitle(root, requirement, role)];
         prepared.instruction += ' 此前只读咨询不授权开工，以本次正式交接为准。';
         if (chat === 'new' && route.previous) prepared.instruction += ' 原调查会话不可续接，派单正文须附已核实的调查结论。';
       }
@@ -993,7 +1015,7 @@ function execute(command, positionals, values, lean) {
   if (command === 'notify') {
     const key = taskKey(loadLedger().tasks, positionals[0]);
     const room = requireRoom(root, key.split('/')[1], undefined, key.split('/')[0]);
-    return downstream(orcaCaller(root, { room }), key);
+    return downstream(orcaCaller(root, { room }), key, true);
   }
   const result = withLock('tasks', () => {
     const ledger = loadLedger();
@@ -1008,6 +1030,7 @@ function execute(command, positionals, values, lean) {
         checkTaskRole(caller, command, role, values.actor, e2e);
       }
       if (caller && ['verify', 'merged'].includes(command)) values.orcaRole = caller.role;
+      if (command === 'claim' && caller?.role === role) values.receiver = role;
       if (caller && command.startsWith('design-')) {
         const task = findTask(ledger.tasks, key);
         if (task?.owner) checkTaskRole(caller, command, role, task.owner);
@@ -1028,33 +1051,37 @@ function execute(command, positionals, values, lean) {
       if (caller && options.worker && options.worker.replace(/^orca_session_id:/, '') === options.actor?.replace(/^orca_session_id:/, '')) {
         throw new Error('实现 worker 必须独立于接单主会话');
       }
+      const previousOwner = current?.owner;
       const result = advance(command, options, current,
         (action, options) => transition(tasks, action, key, options, receipt));
       if (values.chat !== undefined && (!caller || caller.members)) throw new Error('--chat 仅用于 Orca 私聊派单回执');
-      if (caller && !caller.members && (command === 'sent' && values.chat !== undefined || ['start', 'accept', 'begin', 'transfer'].includes(command))) {
-        const [role, requirement] = key.split('/');
-        const route = botRoute(root, requirement, caller.bound(role).id);
-        if (command === 'sent') {
-          if (values.chat === 'new') throw new Error('请用 --chat 指定实际送达的聊天 ID');
-          const chat = route.resolve(result.owner, values.chat);
-          route.bind(chat);
-        } else route.bind(caller.actor);
-      }
-      if (command === 'dispatch') {
+      if (command === 'dispatch' || command === 'claim') {
         if (caller && key.startsWith(`${caller.role}/`)) implementationMode = executorMode(caller.role, result.history);
         const { state } = currentState(tasks, result, values);
         if (state.roleConstraints) handoffRevision = handoff(state).handoffRevision;
       }
+      if (caller && !caller.members) {
+        const [role, requirement] = key.split('/');
+        const delivery = command === 'sent' && values.chat !== undefined;
+        const executing = caller.role === role && ['dispatch', 'claim', 'start', 'accept', 'begin', 'transfer'].includes(command);
+        if (delivery || executing || command === 'verify' && caller.role === 'quality') {
+          const route = botRoute(root, requirement, caller.bound(delivery ? role : caller.role).id);
+          route.bind(delivery ? values.chat : caller.actor, { owner: delivery || executing ? previousOwner : null, transfer: command === 'transfer' });
+        }
+      }
       return result;
     });
     const result = inspect(db.tasks, changed);
-    if (['dispatch', 'begin', 'start', 'complete'].includes(command)) {
+    if (['dispatch', 'claim', 'begin', 'start', 'complete'].includes(command)) {
       result.next = nextStep(result, { integrationIssue: integrationIssue(root, changed) });
-      if (implementationMode) receivingStep(result, caller.role, undefined, latestReceipts(changed.history, 'orca').worker, implementationMode);
-      if (command !== 'start') {
+      if (implementationMode) {
+        result.implementationMode = implementationMode;
+        receivingStep(result, caller.role, undefined, latestReceipts(changed.history, 'orca').worker, implementationMode);
+      }
+      if (handoffRevision) result.handoffRevision = handoffRevision;
+      if (command !== 'start' && command !== 'claim') {
         delete result.history;
         delete result.designDecisions;
-        result.handoffRevision = handoffRevision;
       }
     }
     return result;

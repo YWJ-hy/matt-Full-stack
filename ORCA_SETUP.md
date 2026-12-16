@@ -201,7 +201,11 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 跨端先登记获批的等待项。契约发布或交付后，运行器对解阻的另一端、已开启 E2E 且就绪的普通或完整单组合定向通知，回执见 `notifications`。轻量单由本端验收。问题由发现方直接问用户或用 `node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request orders/status-v1 --subject "字段含义" --body-file "<问题文件>" --json` 联系责任端。详见[点对点协作](templates/orca/protocol.md#点对点协作)。
 
-Architect 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 原样使用 `recipientArgs` 发送 `handoff` → 核实后 `sent`。私聊路由已含 `--chat` 和 `--full`，`sent` 传 `--chat <message.to_handle>`；群内不加。同一需求和前后端 Bot 的咨询、派单及返修优先用原聊天，绑定保存在 `.matt/private/bot-chats/`。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由架构师开工。
+Architect 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 原样使用 `recipientArgs` 发送 `handoff` → 核实后 `sent`。私聊路由已含 `--chat`、`--subject` 和 `--full`，`sent` 传 `--chat <message.to_handle>`；群内沿用原话题。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由架构师开工。
+
+从 2.3.0 起，前后端的咨询、开发、返修及 Quality 的用例设计、验收按需求 ID 和 Bot ID 复用专属聊天，绑定保存在 `.matt/private/bot-chats/`。新聊天标题取 `Issue-Title`、规格一级标题或需求 ID，加上职责。Home 可咨询，不作任务聊天；直收开发也请先切到本需求专属聊天。原执行会话为 Home 或失效时先核实停写，再按 `hold`、`transfer` 交接，不自动换人。
+
+依赖就绪后由责任端 `claim --guide`，按 `next` 继续到开工或报告阻塞。若下游本端认领后仍停在 `claimed`，上游可用 `tasks.mjs notify <上游键>` 向原会话发送一次续接提醒；不重新派单、不轮询。升级前的旧认领没有本端身份记录，须先核实原会话手动续接。
 
 已登记工作区由运行器核对当前 Orca 会话，私聊用本机 `bot list` 的唯一 `self`、项目绑定和身份标记，群聊用当前话题成员。新任务的 `--actor` 用快速接单回执中的 `actor`；旧单已用当前 Orca 会话的裸 ID 时沿用原值。无身份不能代登记，省略 `--host orca` 也不放行。普通终端仍可安装、查账和预览模型。旧单负责人不符时先确认停写，暂停后由正确责任端会话执行 `transfer`，核对原树和交接证据再续接。
 

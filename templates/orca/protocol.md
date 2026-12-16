@@ -16,7 +16,7 @@
 node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request "<需求ID>/status-v1" --subject "确认 status 字段" --body-file "<问题文件>" --json
 ```
 
-正文只放键、修订、问题及必要证据引用。咨询前后端时省略 `--chat`，运行器按需求和 Bot 复用原聊天，首次从完整回执登记；不同需求不共用。按发送角色、接收角色和请求标识去重，送达不明先核实，不换标识重试。接收方用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 一次回答，不发收到或感谢。咨询不认领、不改变权限。技术问题各端直接解决；只有跨模块冲突、需求变更或重拆才联系架构师。
+正文只放键、修订、问题及必要证据引用。咨询前后端或 Quality 时省略 `--chat`。私聊按需求和 Bot 复用同一专属聊天，含子任务、返修及 Quality 用例设计和验收。首次从完整回执登记，不使用 Home，不同需求不共用。按发送角色、接收角色和请求标识去重，送达不明先核实，不换标识重试。接收方用 `orca orchestration reply --id <原消息ID> --body-file <结果文件>` 一次回答，不发收到或感谢。咨询不认领、不改变权限。技术问题各端直接解决；只有跨模块冲突、需求变更或重拆才联系架构师。
 
 进度写 `progress`，不发状态邮件、不轮询。被问时任一成员用 `context <键> --brief` 或 `finalize <需求ID> --brief` 直接答复；群内 `tasks room <需求ID> --report [--if-revision <上次修订>]` 只读生成摘要。无变化不主动重复。增量消息不能代替实际回执、独立报告和完成条件。阶段存档由实际交付端按 `references/issues.md` 执行，不唤醒架构师。
 
@@ -38,16 +38,16 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --
 
 ## 实现派单与回执
 
-按父层 `references/claims.md` 先查重、核实授权。跨端先 `approve` 登记等待契约或开发依赖的键与依赖，再派上游。就绪项用 `dispatch` → `prepare --for dispatch` → 原样使用 `recipientArgs` 发 `handoff`，不另加或改写 `--chat` → 核实后 `sent`。私聊使用 `--json` 取完整回执，`sent` 加 `--chat <message.to_handle>`，凭据用 `message.id`。原调查聊天已关闭时附调查结论；已有执行者不可续接时先核实停写并 `transfer`。群内沿用话题。送达不明用 `receipt`，不重发。架构师到此停止。不能把审批失败、收件人不可用当作代办理由。
+按父层 `references/claims.md` 先查重、核实授权。跨端先 `approve` 登记等待契约或开发依赖的键与依赖，再派上游。就绪项用 `dispatch` → `prepare --for dispatch` → 原样使用 `recipientArgs` 发 `handoff` → 核实后 `sent`。私聊参数已含 `--chat` 和 `--subject`，不重复传。使用 `--json` 取完整回执，`sent` 加 `--chat <message.to_handle>`，凭据用 `message.id`。原调查聊天已关闭时附调查结论；已有执行者不可续接时先核实停写并 `transfer`。群内沿用话题。送达不明用 `receipt`，不重发。架构师到此停止。不能把审批失败、收件人不可用当作代办理由。
 
-只有对应 Frontend / Backend 核实同版 `claimId`、`--revision` 后开工。直收及等待依赖的已批准单由本端 `claim`，不向自己发信。已经有人认领就核实原会话，不重复开工。
+只有对应 Frontend / Backend 核实同版 `claimId`、`--revision` 后开工。直收及等待依赖的已批准单由本端在专属会话 `claim --guide`，不向自己发信。核对返回的 `handoffRevision`、`implementationMode`，本轮按 `next` 继续，不得停在认领或接单。收到续接提醒时先查 `intake <键> --guide`，沿用原认领；已有启动回执先核实，禁止重复开工。旧单缺修订时核对原交接约定。无法继续须报告阻塞原因。
 
 - **执行选择**：按接单回执 `environment.session.implementationMode` 和 `next` 办理，所有档位一致。`worker` 必须 `begin` 委派；`direct` 只许 `start`；`auto` 默认 `start`，确需独立上下文或并行时可在开工前选 `begin`。已选执行者优先于新配置。每键只允许一个写入者。
 - **委派实现**：主会话负责调查、技术方案、范围和验收标准，`begin` 接单后按下文准备 worker。编写代码、测试、自测与返修都交给 worker，主会话不代写。`accepted` 先核对启动回执，失败或不明时报告阻塞，禁止改为主会话开发。`resumeWorker` 只续接原执行者。连续两轮返修仍未解决，主会话先分析失败证据、调整方案，再交回原 worker；超出批准范围先暂停确认。交付核对关键变更、测试证据和审查结论，不重复整轮审查。
 - **直接实现**：主会话 `start` 后按 `session.instruction` 实现、自测。隔离时先按父层 `references/worktrees.md` 建树或续用原树，用 `progress --tree` 登记实际回执后再写入。不准备实现 worker。
 - **两种路径都要独立审查**：本端固定版本后 `prepare --for review`，按独立报告及测试证据 `complete`。返修复用原执行者和原树，复审仍独立。用户确认和跨端问题由本端 Bot 直接沟通。
 
-`progress --contract`、`complete` 后看 `notifications`。运行器对已批准且解阻的另一端、启用 E2E 的普通或完整单就绪组合定向发送一次通知。`blocked` 表示登记已完成但通知受阻，核实实际消息后用 `tasks notify <键>` 复查，不重交付；送达不明不自动重发。已有接单者的契约修改、缺陷或其他依赖直接联系受影响者。E2E 关闭时各端登记 `not-run`；启用时轻量单由本端验证，普通和完整单由 Quality 核实后 `verify`，缺陷直接交责任端。合回、清理另取授权，由本端办理。
+`progress --contract`、`complete` 后看 `notifications`。运行器对已批准且解阻的另一端、启用 E2E 的普通或完整单就绪组合定向发送一次通知。`blocked` 表示登记已完成但通知受阻，核实实际消息后用 `tasks notify <上游键>` 复查，不重交付；送达不明不自动重发。复查时，下游自行认领后仍为 `claimed` 且依赖仍有效，给原认领会话一次续接提醒。不要轮询。已有接单者的契约修改、缺陷或其他依赖直接联系受影响者。E2E 关闭时各端登记 `not-run`；启用时轻量单由本端验证，普通和完整单由 Quality 核实后 `verify`，缺陷直接交责任端。合回、清理另取授权，由本端办理。
 
 生成交接正文用父层 `references/claims.md` 的 `prepare --for dispatch|worker|review`，带 `--host orca`。补上相关场景、契约及附件引用。worker 与 reviewer 各执行一次 `read` 参数数组，`relativeFiles` 相对 `specs`，无需层层复制。新会话无法读取才附同版正文。只传当前职责的约束和证据，不转发项目私有配置。
 

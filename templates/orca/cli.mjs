@@ -11,11 +11,11 @@ export function createClient({ cwd = process.cwd(), env = process.env, command =
   delete localEnv.ORCA_PAIRING_CODE;
   return {
     command,
-    run(args) {
+    run(args, input) {
       // Mail is always carried by the caller's Orca. Supplying --environment can refuse the send.
       const localOnly = args[0] === 'agent-context' || (args[0] === 'orchestration' && args[1] === 'send');
       const flags = localOnly ? ['--json'] : ['--environment', 'local', '--json'];
-      const result = spawn(command, [...args, ...flags], { cwd, env: localEnv, encoding: 'utf8', windowsHide: true, shell: false, timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
+      const result = spawn(command, [...args, ...flags], { cwd, env: localEnv, input, encoding: 'utf8', windowsHide: true, shell: false, timeout: 30000, maxBuffer: 8 * 1024 * 1024 });
       if (result.error) {
         const gap = result.error.code === 'ENOBUFS' ? '输出不完整，请核对原始回执；' : '';
         throw new Error(`Orca ${args.slice(0, 2).join(' ')}：${result.error.message}；${gap}未自动重试`);

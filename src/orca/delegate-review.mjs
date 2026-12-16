@@ -6,7 +6,7 @@ import { requireReviewChoice } from '../../templates/runtime/ux-review.mjs';
 import { requireSplit } from '../../templates/runtime/task-split.mjs';
 import { validDirectoryId } from '../../templates/runtime/task-spec.mjs';
 import { requireRoom } from '../../templates/runtime/orca-room.mjs';
-import { botRoute } from '../../templates/runtime/orca-chat.mjs';
+import { botRoute, chatTitle } from '../../templates/runtime/orca-chat.mjs';
 
 // Original needs and draft specs can be delegated before implementation approval.
 export function delegateReview({ root, client, role, request, requirement, subject, bodyFile, chat, peer = false, homes = botRoot(), cwd = process.cwd() }) {
@@ -66,8 +66,9 @@ export function delegateReview({ root, client, role, request, requirement, subje
   const prior = existing();
   if (prior && prior.botId === recipient.id) return prior;
   if (prior) throw new Error('原收件 Bot 绑定已变化，请核对原请求');
-  const route = !room && peer && ['frontend', 'backend'].includes(role) ? botRoute(root, id, recipient.id, client) : null;
+  const route = !room && ['frontend', 'backend', 'quality'].includes(role) ? botRoute(root, id, recipient.id, client) : null;
   chat = route ? route.resolve(null, chat) : chat ?? 'new';
+  const title = route && chat === 'new' ? chatTitle(root, id, role) : null;
   const pending = { request, target, botId: recipient.id, subject, chat, bodyHash, status: 'unknown' };
   const before = encode(pending);
   mkdirSync(dirname(path), { recursive: true });
@@ -85,8 +86,9 @@ export function delegateReview({ root, client, role, request, requirement, subje
       write(root, name, encode(local), before);
       return local;
     }
-    const args = ['orchestration', 'send', '--to', `bot:${pending.botId}`, ...(room ? [] : ['--chat', chat]), '--type', 'question', '--subject', design ? `UX 设计（仅方案） · ${subject}` : subject, '--body-file', file];
-    const receipt = route ? route.send(args, chat) : client.run(args);
+    const topic = design ? `UX 设计（仅方案） · ${subject}` : title ?? subject;
+    const args = ['orchestration', 'send', '--to', `bot:${pending.botId}`, ...(room ? [] : ['--chat', chat]), '--type', 'question', '--subject', topic, '--body-file', title ? '-' : file];
+    const receipt = route ? route.send(args, chat, title ? `${subject}\n${body}` : undefined) : client.run(args);
     if (typeof receipt.messageId !== 'string' || !receipt.messageId.trim()) throw new Error('缺少 Orca 消息 ID');
     const sent = { ...pending, status: 'sent', messageId: receipt.messageId };
     if (receipt.chatId) sent.chatId = receipt.chatId;

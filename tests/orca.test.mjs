@@ -530,7 +530,7 @@ function fixture() {
     const command = args.slice(0, 2).join(' ');
     if (args[0] === 'agent-context') return { commands: ['bot list', 'bot create', 'repo list', 'repo add'].map(command => ({ command, flags: command === 'bot create' ? ['offer'] : [] })) };
     if (command === 'bot list') return { bots: bots.map(bot => ({ ...bot, ...(bot.id === self ? { self: true } : {}) })) };
-    if (command === 'bot chats') return { chats: [{ id: args[3].replace('bot-', 'chat-'), closed: false }] };
+    if (command === 'bot chats') return { chats: [{ id: args[3].replace('bot-', 'chat-'), home: false, closed: false }] };
     if (command === 'repo list') return { repos };
     if (command === 'repo add') { const entry = { id: `repo-${repos.length}`, path: args[args.indexOf('--path') + 1], kind: 'git' }; repos.push(entry); return { repo: entry }; }
     if (command === 'bot create') { if (failOffer) throw new Error('connection lost after accepting offer'); return { offered: true, message: 'card' }; }
@@ -1202,7 +1202,7 @@ function privateChat(team, role, session = `chat-${role}`) {
     child.spawnSync = (exe, args, options) => {
       if (args[0] === 'bot' && args[1] === 'chats') {
         const fs = process.getBuiltinModule('node:fs');
-        const chats = fs.existsSync('chats.json') ? JSON.parse(fs.readFileSync('chats.json')) : [{ id: args[3].replace('bot-', 'chat-'), closed: false }];
+        const chats = fs.existsSync('chats.json') ? JSON.parse(fs.readFileSync('chats.json')) : [{ id: args[3].replace('bot-', 'chat-'), home: false, closed: false }];
         return { status: 0, stdout: JSON.stringify({ result: { chats } }) };
       }
       if (args[0] === 'bot' && args[1] === 'item') {
@@ -1458,19 +1458,19 @@ test('同需求调查、补充咨询、正式派单和返修复用实际后端�
   const prepare = claim => ['prepare', claim.key, '--for', 'dispatch', '--revision', claim.handoffRevision, '--checkout', backend, '--base', base, '--scope', 'S1', '--tests', 'unit'];
   const claim = dispatch(key);
   const args = prepare(claim);
-  assert.deepEqual(lead.call(...args).recipientArgs, ['--to', 'bot:bot-backend', '--type', 'handoff', '--chat', 'chat-backend', '--full']);
+  assert.deepEqual(lead.call(...args).recipientArgs, ['--to', 'bot:bot-backend', '--type', 'handoff', '--chat', 'chat-backend', '--full', '--subject', 'orders · 后端开发']);
   assert.equal(lead.call(...prepare(dispatch('backend/other'))).recipientArgs[5], 'new');
   put(root, 'chats.json', []);
   assert.match(lead.denied(...args), /唯一/);
-  put(root, 'chats.json', [{ id: 'chat-backend', closed: true }]);
+  put(root, 'chats.json', [{ id: 'chat-backend', home: false, closed: true }]);
   assert.equal(lead.call(...args).recipientArgs[5], 'new');
-  put(root, 'chats.json', [{ id: 'chat-backend', closed: true }, { id: 'replacement', closed: false }]);
+  put(root, 'chats.json', [{ id: 'chat-backend', home: false, closed: true }, { id: 'replacement', home: false, closed: false }]);
   lead.call('sent', key, '--at', '2', '--actor', lead.actor, '--claim-id', claim.claimId, '--evidence', 'msg', '--chat', owner.actor);
   owner.call('start', key, '--at', '3', '--actor', owner.actor, '--claim-id', claim.claimId);
   owner.call('hold', key, '--at', '4', '--evidence', '返修');
   const retry = prepare(dispatch(key, '--at', '5'));
   assert.equal(lead.call(...retry).recipientArgs[5], 'replacement');
-  put(root, 'chats.json', [{ id: 'replacement', closed: true }]);
+  put(root, 'chats.json', [{ id: 'replacement', home: false, closed: true }]);
   assert.match(lead.denied(...retry), /transfer/);
 });
 
@@ -1496,11 +1496,77 @@ test('首次咨询缺少目标聊天回执时，补问和正式派单都不再�
   assert.match(lead.denied('prepare', claim.key, '--for', 'dispatch', '--revision', claim.handoffRevision, '--checkout', backend, '--base', base, '--scope', 'S1', '--tests', 'unit'), /送达待核对/);
 });
 
+test('专属聊天拒绝 Home、跨需求和错误执行会话；直收与分步认领都受检', () => {
+  const team = fixture();
+  installAll(team);
+  const { root } = team;
+  const lead = privateChat(team, 'architect'), home = privateChat(team, 'frontend', 'home');
+  const owner = privateChat(team, 'frontend'), other = privateChat(team, 'frontend', 'other');
+  put(root, 'chats.json', [{ id: 'home', home: true }, { id: owner.actor, home: false }, { id: 'other', home: false }]);
+  const approval = ['--tier', 'fast', '--basis', 'approved', '--return-to', lead.actor];
+  const key = 'frontend/orders';
+  assert.match(home.denied('dispatch', key, ...approval, '--actor', home.actor), /Home/);
+  lead.call('approve', key, ...approval);
+  const claim = ['claim', key, '--at', '1', '--actor'];
+  assert.match(home.denied(...claim, home.actor), /Home/);
+  const result = owner.call(...claim, owner.actor, '--guide');
+  assert.equal(result.implementationMode, 'auto');
+  assert.equal(result.next.action, 'start');
+  assert.equal(owner.call('finalize', 'orders', '--brief').progress.phase, '待开工');
+  assert.match(other.denied(...result.next.args, '--actor', other.actor), /复用/);
+  assert.match(owner.denied('dispatch', 'frontend/other', ...approval, '--actor', owner.actor), /其他需求/);
+  assert.equal(owner.call(...result.next.args, '--actor', owner.actor).status, 'working');
+  const dispatched = lead.call('dispatch', 'frontend/pay', ...approval, '--actor', lead.actor, '--guide');
+  assert.equal(dispatched.next.action, 'confirm-dispatch');
+  assert.match(lead.denied(...dispatched.next.args, '--chat', home.actor, '--evidence', 'msg'), /Home/);
+});
+
+test('依赖解阻后 worker 模式从认领续接到真实启动，复查只提醒原会话一次', () => {
+  const team = fixture();
+  installAll(team);
+  const { root } = team;
+  put(root, '.matt/sessions.json', { version: 1, roles: { frontend: { implementationMode: 'worker', worktree: true } } });
+  const lead = privateChat(team, 'architect'), backend = privateChat(team, 'backend'), frontend = privateChat(team, 'frontend');
+  const key = 'backend/orders/T01', ui = 'frontend/orders/T02';
+  const approval = ['--tier', 'full', '--return-to', lead.actor, '--basis', 'approved'];
+  lead.call('approve', ui, ...approval, '--needs', key);
+  const api = lead.call('dispatch', key, ...approval, '--actor', lead.actor);
+  backend.call('start', key, '--at', '2', '--actor', backend.actor, '--claim-id', api.claimId);
+  const sent = backend.call('complete', key, '--at', '3', '--actor', backend.actor, '--revision', 'sha', '--tests', 'ok', '--standards', 'A', '--spec', 'B', '--reviewer', 'one:standards', '--reviewer', 'two:spec', '--evidence', 'tested');
+  assert.equal(sent.notifications[0].chatId, 'chat-frontend');
+  const mail = () => get(root, 'mail.jsonl').trim().split('\n').map(line => JSON.parse(line));
+  const [first] = mail();
+  assert.equal(first[first.indexOf('--chat') + 1], 'new');
+  assert.match(first[first.indexOf('--body') + 1], /claim --guide.*worker 模式.*begin.*工作树.*启动实现 worker.*启动回执.*不得仅认领.*报告原因/);
+  const intake = () => frontend.call('intake', ui, '--guide').task;
+  const actor = ['--actor', frontend.actor];
+  const claim = frontend.call(...intake().next.args, ...actor);
+  assert.equal(claim.implementationMode, 'worker');
+  assert.equal(claim.handoffRevision, frontend.call('handoff', ui).handoffRevision);
+  assert.equal(claim.next.action, 'begin');
+  assert.deepEqual(intake().next, claim.next);
+  const reminder = backend.call('notify', key);
+  assert.equal(reminder[0].chatId, 'chat-frontend');
+  assert.deepEqual(backend.call('notify', key), reminder);
+  assert.equal(mail().length, 2);
+  const second = mail()[1];
+  assert.equal(second[second.indexOf('--chat') + 1], 'chat-frontend');
+  assert.match(second[second.indexOf('--body') + 1], /已认领，待开工.*不重复认领/);
+  const accepted = frontend.call(...claim.next.args, ...actor, '--guide');
+  assert.equal(accepted.status, 'accepted');
+  assert.deepEqual(backend.call('notify', key), []);
+  const tree = frontend.call(...accepted.next.args, '--tree', 'tree', '--tree-evidence', 'created', '--guide');
+  assert.equal(tree.next.action, 'record-start');
+  assert.match(frontend.denied(...tree.next.args, '--worker', 'worker'), /回执/);
+  assert.equal(frontend.call(...tree.next.args, '--worker', 'worker', '--evidence', 'started').status, 'working');
+});
+
 test('完整单先登记前端，契约发布后只唤醒前端，E2E 关闭由本端收尾', () => {
   const team = fixture();
   installAll(team);
   const { root } = team;
   const dir = join(root, 'spec', 'orders');
+  put(root, '.matt/sessions.json', { version: 1, roles: { frontend: { implementationMode: 'direct' } } });
   const template = (name, rows) => get(source, `templates/spec/${name}.md`).replace(/^(\|[-|]+\|)\r?$/m, `$1\n${rows}`);
   put(dir, 'shared.md', template('shared', '| S1 | 本人 | 查询 | 订单 |').replace('Database: pending', 'Database: none 只读查询') + '\nUX: none 沿用现状\n');
   put(dir, 'task.md', template('task', '| backend | S1 | backend.md |\n| frontend | S1 | frontend.md |'));
@@ -1519,8 +1585,11 @@ test('完整单先登记前端，契约发布后只唤醒前端，E2E 关闭由�
   const contract = backend.call('context', api).readiness.contract.digest;
   const published = backend.call('progress', api, '--at', '3', '--actor', backend.actor, '--contract', contract, '--evidence', 'api.md');
   assert.equal(published.notifications[0].target, 'bot-frontend');
-  const uiClaim = frontend.call(...accept);
+  const uiClaim = frontend.call(...accept, '--guide', '--brief');
   assert.equal(uiClaim.status, 'claimed');
+  assert.equal(uiClaim.implementationMode, 'direct');
+  assert.equal(uiClaim.next.args[0], 'start');
+  assert.match(uiClaim.next.hint, /待开工/);
   const delivery = ['--revision', 'sha', '--tests', 'ok', '--standards', 'A', '--spec', 'B', '--reviewer', 'one:standards', '--reviewer', 'two:spec', '--evidence', 'tested'];
   backend.call('complete', api, '--at', '4', '--actor', backend.actor, ...delivery);
   assert.equal(backend.call('intake', api, '--host', 'orca', '--guide').task.next.action, 'wait-integration');
@@ -1532,7 +1601,9 @@ test('完整单先登记前端，契约发布后只唤醒前端，E2E 关闭由�
   const verify = ['verify', api, '--at', '5', '--candidate', candidate, '--result', 'not-run', '--evidence', 'off'];
   assert.match(lead.denied(...verify, '--actor', lead.actor), /仅 backend/);
   backend.call(...verify, '--actor', backend.actor);
-  assert.equal(JSON.parse(get(root, 'mail.jsonl'))[3], 'bot:bot-frontend');
+  const mail = JSON.parse(get(root, 'mail.jsonl'));
+  assert.equal(mail[3], 'bot:bot-frontend');
+  assert.match(mail[mail.indexOf('--body') + 1], /direct 模式.*start/);
 });
 
 test('通知丢失不回滚交付，复查不重发，不唤醒同需求无关任务', () => {
@@ -1559,12 +1630,16 @@ test('通知丢失不回滚交付，复查不重发，不唤醒同需求无关�
 
 test('跨端交付后仅就绪组合通知一次 Quality，实际验收和合回不再需要派发者', () => {
   const team = fixture();
-  installAll(team);
+  const homes = installAll(team);
   const { root } = team;
   snapshot(team.frontend);
   snapshot(team.backend);
   put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
   put(root, 'spec/orders/task.md', 'UX: none 沿用现状\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n| frontend/orders | S1 |\n| backend/orders | S1 |');
+  const list = team.client.run;
+  team.client.run = args => args[0] === 'orchestration' ? { message: { id: 'cases', to_handle: 'orca_session_id:chat-quality' } } : list(args);
+  const cases = delegateReview({ ...team.options('architect', homes.architect), role: 'quality', request: 'orders/cases', subject: '设计用例', bodyFile: join(root, 'spec/orders/task.md') });
+  assert.equal(cases.chat, 'new');
   const lead = privateChat(team, 'architect');
   const complete = role => {
     const owner = privateChat(team, role);
@@ -1580,12 +1655,17 @@ test('跨端交付后仅就绪组合通知一次 Quality，实际验收和合回
   assert.deepEqual(owner.call('notify', delivered.key), delivered.notifications);
   const notice = JSON.parse(get(root, 'mail.jsonl'));
   assert.deepEqual(notice.slice(0, 6), ['orchestration', 'send', '--to', 'bot:bot-quality', '--type', 'handoff']);
-  assert.match(notice.at(-2), /frontend\/orders/);
-  assert.match(notice.at(-2), /backend\/orders/);
+  assert.equal(notice[notice.indexOf('--chat') + 1], cases.chatId);
+  assert.match(notice[notice.indexOf('--body') + 1], /frontend\/orders/);
+  assert.match(notice[notice.indexOf('--body') + 1], /backend\/orders/);
   const quality = privateChat(team, 'quality');
   const verify = quality.call('context', delivered.key, '--view', 'verify', '--guide');
   assert.equal(owner.call('intake', delivered.key, '--host', 'orca', '--guide').task.next.action, 'wait-owner');
   assert.ok(verify.next.args.includes(quality.actor));
+  const home = privateChat(team, 'quality', 'home');
+  const prepare = ['e2e-prepare', delivered.key, '--candidate', verify.candidate, '--deployment', 'pair'];
+  assert.match(home.denied(...prepare), /复用/);
+  assert.equal(quality.call(...prepare).mode, 'direct');
   assert.match(lead.denied('verify', delivered.key, '--actor', lead.actor), /仅 quality/);
   assert.match(owner.denied('verify', delivered.key, '--actor', owner.actor), /仅 quality/);
   quality.call(...verify.next.args, '--result', 'passed', '--evidence', 'pair');
@@ -1808,7 +1888,7 @@ test('Orca 私聊 Architect 只派给责任 Bot，不能代接、跨端开工或
   assert.deepEqual(architect.call('intake', '--role', 'architect', '--host', 'orca').environment.session.workerArgs, []);
   const prepare = ['prepare', key, '--revision', claim.handoffRevision, '--checkout', frontend, '--base', base, '--scope', 'S1', '--tests', 'unit', '--for'];
   const dispatch = architect.call(...prepare, 'dispatch');
-  assert.deepEqual(dispatch.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'handoff', '--chat', 'new', '--full']);
+  assert.deepEqual(dispatch.recipientArgs, ['--to', 'bot:bot-frontend', '--type', 'handoff', '--chat', 'new', '--full', '--subject', 'change · 前端开发']);
   assert.equal(dispatch.session, undefined);
   const target = team.bots.find(bot => bot.id === 'bot-frontend');
   target.paused = true;
@@ -2001,24 +2081,27 @@ test('评审前委派从 Architect 向绑定的 bot 发一封 question，重复�
   const bodyFile = join(homes.architect, 'request.txt');
   put(homes.architect, 'request.txt', '请核对领取工单的业务用例。');
   const options = { ...f.options('architect', homes.architect), role: 'quality', request: 'claim/v1', subject: '领取工单', bodyFile };
+  put(f.root, 'spec/claim/task.md', '# 工单管理\n');
   const sent = [];
   const list = f.client.run;
-  f.client.run = args => {
+  f.client.run = (args, input) => {
     if (args[0] === 'bot') return list(args);
     sent.push(args);
-    return { messageId: `msg-${sent.length}` };
+    if (sent.length === 1) assert.equal(input, '领取工单\n请核对领取工单的业务用例。');
+    return { message: { id: `msg-${sent.length}`, to_handle: 'orca_session_id:chat-quality' } };
   };
   const result = delegateReview(options);
   assert.equal(result.status, 'sent');
   assert.equal(result.messageId, 'msg-1');
   assert.deepEqual(delegateReview(options), result);
-  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:bot-quality', '--chat', 'new', '--type', 'question', '--subject', options.subject, '--body-file', bodyFile]]);
+  assert.deepEqual(sent, [['orchestration', 'send', '--to', 'bot:bot-quality', '--chat', 'new', '--type', 'question', '--subject', '工单管理 · 用例设计与验收', '--body-file', '-', '--full']]);
   assert.throws(() => delegateReview({ ...options, subject: '另一封请求' }), /请求标识/);
   assert.throws(() => delegateReview({ ...options, request: '../cases' }), /需求 ID/);
   assert.throws(() => delegateReview({ ...options, role: 'architect' }), /自行调查/);
   assert.equal(sent.length, 1);
-  delegateReview({ ...options, request: 'claim/v2', chat: 'quality-chat' });
-  assert.equal(sent[1][5], 'quality-chat');
+  assert.throws(() => delegateReview({ ...options, request: 'claim/v2', chat: 'other' }), /复用/);
+  delegateReview({ ...options, request: 'claim/v2' });
+  assert.equal(sent[1][5], 'chat-quality');
   assert.throws(() => delegateReview({ ...options, role: 'ux' }), /design/);
   assert.equal(sent.length, 2);
   assert.ok(!existsSync(join(f.root, '.matt/private/tasks.json')));
@@ -2039,7 +2122,7 @@ test('Orca 拆分未确认时只派调查，确认后原聊天建包、齐包才
   team.client.run = args => {
     if (args[0] !== 'orchestration') return list(args);
     sent.push(args);
-    return { messageId: `msg-${sent.length}` };
+    return { message: { id: `msg-${sent.length}`, to_handle: 'orca_session_id:chat-quality' } };
   };
   const initial = { ...team.options('architect', homes.architect), role: 'quality', request: 'booking/v1', subject: '预约', bodyFile };
   const quality = { ...initial, requirement, request: 'booking/cases-v1', role: 'quality' };

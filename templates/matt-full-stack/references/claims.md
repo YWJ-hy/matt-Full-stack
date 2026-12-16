@@ -8,7 +8,7 @@
 
 ## 同版交接
 
-派发用 `dispatch` 返回的 `handoffRevision`，分步认领再取 `handoff <键>`。传运行时绝对路径、键、claimId、修订、职责、批准范围、checkout、基线、测试边界和回报会话。可生成结构化正文：
+派发用 `dispatch` 或 `claim` 返回的 `handoffRevision`。Orca 责任端分步认领用 `claim --guide`，本轮按 `next` 继续开工，已认领则在原会话 `intake <键> --guide` 续接。传运行时绝对路径、键、claimId、修订、职责、批准范围、checkout、基线、测试边界和回报会话。可生成结构化正文：
 
 ```text
 prepare <键> --for dispatch|worker|review --revision <交接修订> --checkout <实际根目录> --base <起始SHA> --scope <职责及场景> --tests <测试边界>

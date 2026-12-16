@@ -1,7 +1,7 @@
 import { digest, read } from './workspace-files.mjs';
 
 const types = { requirement: '功能需求', bug: '缺陷修复', improvement: '优化' };
-const states = { approved: '待开工', claimed: '已派单', sent: '已派单', accepted: '已接单', working: '开发中', held: '已暂停', delivered: '已交付', canceled: '已取消' };
+const states = { approved: '待开工', claimed: '已认领，待开工', sent: '已派单，待开工', accepted: '已接单，待开工', working: '开发中', held: '已暂停', delivered: '已交付', canceled: '已取消' };
 const results = { passed: '通过', failed: '失败', stale: '待复验', 'not-run': '未执行', unverified: '待核实', unrecorded: '待验收' };
 const nextSteps = { pending: '确认分工并开工', developing: '继续开发、自测和审查', blocked: '核实阻塞原因，满足恢复条件后继续',
   approval: '等待用户确认开发库变更', testing: '核实联调与验收结果', rework: '修复问题并重新验证', done: '已完成', canceled: '已取消' };
