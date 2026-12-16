@@ -9,20 +9,22 @@ export function validateProvider(value) {
 
 export function issueSettings(value) {
   if (value === undefined) return { enabled: false };
-  const fields = ['enabled', 'provider', 'repository', 'syncMode', 'autoClose', 'checkDependenciesOnDelivery'];
+  const fields = ['enabled', 'provider', 'repository', 'syncMode', 'autoClose', 'checkDependenciesOnDelivery', 'autoSync', 'progressComments'];
   if (typeof value?.enabled !== 'boolean' || Object.keys(value).some(key => !fields.includes(key))) {
     throw new Error('issueTracker 需要布尔 enabled，仅接受工单配置字段，不能保存凭据');
   }
   const { enabled, provider, repository, syncMode = 'metadata-only', autoClose = false, checkDependenciesOnDelivery = true } = value;
-  if ((provider !== undefined && provider !== 'github') || syncMode !== 'metadata-only' || autoClose !== false || typeof checkDependenciesOnDelivery !== 'boolean') {
-    throw new Error('issueTracker 仅支持 github、metadata-only、autoClose: false 和布尔 checkDependenciesOnDelivery');
+  const { autoSync = false, progressComments = false } = value;
+  if ((provider !== undefined && provider !== 'github') || !['metadata-only', 'summary'].includes(syncMode) || autoClose !== false ||
+      ![autoSync, progressComments, checkDependenciesOnDelivery].every(flag => typeof flag === 'boolean') || progressComments && syncMode !== 'summary') {
+    throw new Error('请核对 issueTracker 的 github、metadata-only 或 summary、布尔开关及 autoClose: false。进度评论仅支持 summary');
   }
   if (enabled || repository !== undefined) {
     if (provider !== 'github' || typeof repository !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i.test(repository) || /\.git$/i.test(repository)) {
       throw new Error('issueTracker 请明确指定 github 和独立工单仓 owner/repo，不接受地址、凭据或 .git 后缀');
     }
   }
-  return enabled ? { enabled, provider, repository: repository.toLowerCase(), syncMode, checkDependenciesOnDelivery, autoClose } : { enabled: false };
+  return enabled ? { enabled, provider, repository: repository.toLowerCase(), syncMode, checkDependenciesOnDelivery, autoClose, autoSync, progressComments } : { enabled: false };
 }
 
 export function validateFrontendDesign(value) {
@@ -44,6 +46,14 @@ export function parseWorkflow(text) {
   validateProvider(config.e2e.provider);
   validateFrontendDesign(config.frontendDesign);
   issueSettings(config.issueTracker);
+  if (config.dbChanges !== undefined) {
+    const registry = config.dbChanges;
+    if (typeof registry?.enabled !== 'boolean' || Object.keys(registry).some(key => !['enabled', 'database', 'repositoryUrl'].includes(key)) ||
+        registry.repositoryUrl !== undefined && (typeof registry.repositoryUrl !== 'string' || !/^https:\/\/github\.com\/[a-z0-9-]+\/(?!\.{1,2}\/?$)[a-z0-9_.-]+\/?$/i.test(registry.repositoryUrl) || /\.git\/?$/i.test(registry.repositoryUrl)) ||
+        registry.database !== undefined && (typeof registry.database !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(registry.database))) {
+      throw new Error('请核对 dbChanges.enabled、database 和 repositoryUrl');
+    }
+  }
   return config;
 }
 
@@ -58,6 +68,7 @@ export function workflowPlan(root, workspace, workflow) {
   const impeccable = inspectImpeccable(root, workspace.frontend?.repo);
   const result = { enabled: e2e.enabled, provider: savedProvider(e2e) ?? null };
   if (workflow.issueTracker) result.issueTracker = issueSettings(workflow.issueTracker);
+  if (workflow.dbChanges) result.dbChanges = workflow.dbChanges;
   if (frontendDesign.provider !== 'none' || impeccable.provider === 'impeccable') {
     Object.assign(result, { frontendDesign, impeccable, reviewDetector: frontendDesign.detect, detectorScope: '前端 reviewer 扫描固定候选，Frontend 的实现收尾扫描单列' });
   }

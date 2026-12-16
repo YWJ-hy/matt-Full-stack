@@ -33,6 +33,8 @@ const help = {
 };
 
 const descriptions = {
+  'issue-summary': '工单可见的进展、阻塞及下一步，不含私有证据', 'notes-file': '相对 .matt/private 的完整结构化进度文件',
+  compact: '核实摘要并备份旧交付记录后仅保留工单入口',
   basis: '批准范围、修订和来源', 'return-to': '原用户会话 ID', needs: '开工依赖键', integration: '组合依赖键',
   at: '当前 version', tier: 'fast|standard|full', actor: '实际操作会话 ID', 'claim-id': '本次 claimId',
   brief: '摘要，不含完整交接材料', lean: '精简 JSON；relativeFiles 相对 specs，sceneCases 按场景列用例',

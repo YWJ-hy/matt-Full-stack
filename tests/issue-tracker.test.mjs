@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { source } from '../src/release.mjs';
 import { issueSettings } from '../templates/runtime/workflow.mjs';
@@ -10,6 +10,107 @@ import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
 const repository = 'account/private-tasks';
 const settings = { enabled: true, provider: 'github', repository };
 const apply = { apply: true, repo: repository };
+
+function summaryWorkspace() {
+  const root = temp('issue-summary-');
+  snapshot(repo(root, 'ui', true));
+  snapshot(repo(root, 'api', false));
+  run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off']);
+  const workflow = JSON.parse(get(root, '.matt/workflow.json'));
+  workflow.issueTracker = { ...settings, syncMode: 'summary', autoSync: true, progressComments: true };
+  workflow.dbChanges = { enabled: true };
+  put(root, '.matt/workflow.json', workflow);
+  put(root, 'spec/example/task.md', '# 私有任务\nIssue-Title: VIP 管理\nIssue-Summary: 维护会员档案\nIssue-Type: improvement\nIssue-Feature: S1 | 查询会员\n');
+  put(root, 'summary-remote.json', { labels: [], issues: [], comments: [], writes: 0 });
+  const call = (...args) => JSON.parse(run(root, process.execPath, ['--import', new URL('./fixtures/summary-gh.mjs', import.meta.url).href, '.matt/runtime/tasks.mjs', ...args]));
+  const remote = () => JSON.parse(get(root, 'summary-remote.json'));
+  const change = updates => put(root, 'summary-remote.json', { ...remote(), ...updates });
+  return { root, call, remote, change };
+}
+
+test('主动建单与私有交付存档，断线补传、评论去重、恢复、同仓改库双向引用', () => {
+  const { root, call, remote, change } = summaryWorkspace();
+  const key = 'backend/example';
+  change({ offline: true });
+  const dispatch = call('dispatch', key, '--tier', 'fast', '--actor', 'owner', '--return-to', 'room', '--basis', '私有批准');
+  assert.equal(dispatch.issueSync.action, 'pending');
+  assert.equal(remote().writes, 0);
+  change({ offline: false });
+  const start = call('start', key, '--at', '2', '--actor', 'developer', '--claim-id', dispatch.claimId, '--brief');
+  assert.equal(start.issueSync.action, 'create', JSON.stringify(start.issueSync));
+  const [issue] = remote().issues;
+  assert.equal(issue.title, '【优化】VIP 管理');
+  assert.match(issue.body, /维护会员档案[\s\S]*查询会员[\s\S]*后端/);
+  assert.deepEqual(issue.labels.map(item => item.name), ['improvement', 'status:developing']);
+  assert.equal(call('resume', '#11').requirement, 'example');
+  const link = get(root, 'spec/example/delivery.md');
+  assert.match(link, /^\[交付与验收 .*https:\/\/github.com\/account\/private-tasks\/issues\/11\)\n$/);
+  issue.labels.push({ name: 'keep' });
+  change({ lost: true, issues: [issue] });
+  const update = call('progress', key, '--actor', 'developer', '--at', '3', '--evidence', '本机日志', '--issue-summary', '已完成会员查询');
+  assert.equal(update.issueSync.action, 'pending');
+  change({ lost: false });
+  const saved = call('checkpoint', 'example', '--apply');
+  assert.equal(saved.issueSync.action, 'unchanged', JSON.stringify(saved.issueSync));
+  assert.equal(remote().comments.length, 1);
+  assert.match(remote().comments[0].body, /已完成会员查询/);
+  const db = { number: 19, html_url: `https://github.com/${repository}/issues/19`, labels: [{ name: 'db-change' }], user: { id: 23 }, state: 'open',
+    body: 'DB-CHANGE/2\n\n```json\n{"database":"development","task":"example","objects":["public.vip"],"summary":"新增会员表"}\n```' };
+  change({ issues: [...remote().issues, db] });
+  put(root, '.matt/private/db-changes/example.json', { version: 1, task: 'example', id: 'a', state: 'planned', approval: 'approval', objects: ['public.vip'] });
+  put(root, '.matt/private/notes.txt', 'Pending: P1 | - | 等待配置 | 环境恢复 | 联调\nIntegration: C1 | mock | 本机日志\nProvides: vip.query\n');
+  const checkpoint = call('checkpoint', 'example', '--notes-file', 'notes.txt', '--apply');
+  assert.equal(checkpoint.issueSync.action, 'update', JSON.stringify(checkpoint.issueSync));
+  assert.match(remote().issues[0].body, /#19 · 等待人工审批/);
+  assert.equal(remote().issues[1].body, db.body);
+  assert.ok(remote().issues.every(item => item.labels.some(label => label.name === 'status:approval')));
+  assert.ok(remote().issues[0].labels.some(label => label.name === 'keep'));
+  assert.ok(remote().comments.some(item => item.number === 19 && item.body === '关联需求 #11'));
+  assert.doesNotMatch(JSON.stringify(remote()), /本机日志|私有|等待配置/);
+  assert.equal(call('resume', '#11').progress.pending[0].remaining, '等待配置');
+  assert.equal(get(root, 'spec/example/delivery.md'), link);
+  const count = remote().writes;
+  call('checkpoint', 'example', '--apply');
+  assert.equal(remote().writes, count);
+});
+
+test('旧交付单先保留，核对修订后迁移并备份原文，结构化联调记录可续接', () => {
+  const { root, call } = summaryWorkspace();
+  const delivery = 'spec/example/delivery.md';
+  put(root, delivery, '# 私有旧资料\nIntegration: C1 | mock | 仅本地\n');
+  const result = call('checkpoint', 'example', '--apply');
+  assert.equal(result.issueSync.migrationRequired, true, JSON.stringify(result.issueSync));
+  const original = get(root, delivery);
+  const preview = call('issue', 'example', '--compact');
+  call('issue', 'example', '--compact', '--if-revision', preview.previewRevision, '--apply', '--repo', repository);
+  assert.doesNotMatch(get(root, delivery), /私有旧资料|matt:progress/);
+  const record = JSON.parse(get(root, '.matt/private/requirements.json')).records[0];
+  assert.equal(get(root, record.tracking.archive), original);
+  assert.equal(call('resume', '#11').progress.integration[0].result, 'mock');
+  assert.equal(call('issue', 'example').action, 'unchanged');
+});
+
+test('遇到同步锁保留进度，后续事件合并补传，预览和跨仓切换不写远端', () => {
+  const { root, call, remote } = summaryWorkspace();
+  const key = 'backend/example';
+  put(root, '.matt/private/requirements.lock', '999');
+  const dispatch = call('dispatch', key, '--tier', 'fast', '--actor', 'owner', '--return-to', 'room', '--basis', '批准');
+  assert.equal(dispatch.issueSync.action, 'pending');
+  unlinkSync(join(root, '.matt/private/requirements.lock'));
+  call('checkpoint', 'example');
+  assert.equal(remote().writes, 0);
+  call('start', key, '--at', '2', '--actor', 'developer', '--claim-id', dispatch.claimId);
+  assert.equal(remote().issues.length, 1);
+  assert.equal(remote().comments.length, 0);
+  const before = remote().writes;
+  const workflow = JSON.parse(get(root, '.matt/workflow.json'));
+  workflow.issueTracker.repository = 'other/tasks';
+  put(root, '.matt/workflow.json', workflow);
+  const result = call('hold', key, '--at', '3', '--reason', 'blocked', '--evidence', '需要新接口', '--issue-summary', '等待上游');
+  assert.equal(result.issueSync.action, 'pending');
+  assert.match(result.issueSync.reason, /迁移/);
+  assert.equal(remote().writes, before);
+});
 
 function fakeGitHub() {
   const project = { full_name: repository, private: true, visibility: 'private', has_issues: true };

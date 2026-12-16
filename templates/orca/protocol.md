@@ -64,9 +64,13 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --
 
 需求或实现取决于数据库结构时，已绑定数据库工具的 bot 用 `matt_db_schema` 的 `list_tables` 和 `describe_table` 核对相关表。独立 worker 在自己的会话中查找该工具；工具不可用时，把表名和待核实的字段或约束交回派发 bot。由 bot 查表后回传所需元数据。连接串只保存在项目父目录的私有配置中。
 
+## GitHub 任务跟踪
+
+`issueTracker.syncMode` 为 `summary` 且启用时，按父层 `references/issues.md` 在评审前填写 `Issue-Title`、`Issue-Type`、`Issue-Summary` 和 `Issue-Feature`。开发、暂停、交付或验收时在任务命令用 `--issue-summary` 说明业务进展、阻塞原因及下一步。`autoSync` 开启时核对 `issueSync` 回执，待同步时报告原因。需求根 `delivery.md` 由运行器维护工单入口，以下本地交付记录改存私有证据，不在各包重复撰写。SQL 仍按包保存，审批规则不变。
+
 ## 开发库 SQL
 
-每次开始改库、发起审批、执行或结束登记前，Backend 从 `project.json` 取 `repos.backend.checkout`，在 bot home 运行 `node skills/github-db-changes/scripts/check.mjs config "<后端仓路径>"`。以返回的 `path` 和 `enabled` 为准。共同父目录的 `.matt/private/db-changes.json` 优先，仅缺失时读取后端仓 `.github/db-changes.json`。两处都缺失或生效配置明确关闭时跳过 GitHub 步骤，继续本机登记、人工确认与 MCP 执行。配置报错时暂停并核实，禁止自行换仓。
+每次开始改库、发起审批、执行或结束登记前，Backend 从 `project.json` 取 `repos.backend.checkout`，在 bot home 运行 `node skills/github-db-changes/scripts/check.mjs config "<后端仓路径>"`。以返回的 `path` 和 `enabled` 为准。依次查共同父目录 `.matt/private/db-changes.json`、后端仓 `.github/db-changes.json`、父目录 `.matt/workflow.json` 的 `dbChanges`。未配置或生效配置明确关闭时跳过 GitHub 登记，继续本机登记、人工确认与 MCP 执行。配置报错时暂停并核实，禁止自行换仓。
 
 `enabled: true` 时，Backend 与独立成员在 `repositoryUrl` 指向的仓库每个改库任务创建或续接一条 `db-change` Issue，按 `database` 别名（默认 `development`）跨 Issue 复查。启用后的地址或队列无法核实时，暂停本次写库。具体命令和冲突判定见该 skill 的 `SKILL.md`。
 

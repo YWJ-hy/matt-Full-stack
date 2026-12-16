@@ -114,7 +114,7 @@ export function taskDocuments(root, key, layout) {
 export function cardRevision(text, record) {
   const revision = digest(text);
   if (!record?.cardRevision) return revision;
-  if (!text.includes(`<!-- matt:progress ${record.token} -->`)) throw new Error('任务卡的阶段记录标识已变化，请核对原交接修订');
+  if (!record.tracking && !text.includes(`<!-- matt:progress ${record.token} -->`)) throw new Error('任务卡的阶段记录标识已变化，请核对原交接修订');
   return revision === record.snapshot ? record.cardRevision : revision;
 }
 

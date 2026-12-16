@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { documentLocations } from '../docs.mjs';
 import { taskPlan } from '../task-coverage.mjs';
 import { packageId } from '../task-spec.mjs';
+import { requirements } from '../task-progress.mjs';
 import { findTask, loadLedger } from '../task-store.mjs';
 import { encode, json, read, safePath, write } from '../workspace-files.mjs';
 import { databaseConfig, developmentTarget } from './config.mjs';
@@ -40,7 +41,9 @@ function snapshot(root, requirement, file) {
   if (!connectionString) throw new Error('本项目尚未启用开发库写连接');
   const docs = documentLocations(root, json(root, '.matt/workspace.json'));
   if (!docs.specs) throw new Error('请先确定本项目的 spec 位置');
-  if (read(docs.specs, requirement + '/delivery.md') === null) throw new Error('请先在需求目录建立 delivery.md');
+  if (read(docs.specs, requirement + '/delivery.md') === null && !requirements(root).some(item => item.id === parts[0] && item.tracking)) {
+    throw new Error('请先在需求目录建立 delivery.md 或保存摘要模式的需求检查点');
+  }
   const relativePath = 'delivery-sql/' + file;
   const name = requirement + '/' + relativePath;
   const sql = read(docs.specs, name);
@@ -63,7 +66,7 @@ export async function confirmDevelopmentSql(root, { requirement, file, impact, o
   const { sql, scope, connectionString } = snapshot(root, requirement, file);
   const plan = planDevelopmentChange(root, { requirement, objects, impact, entity });
   const intent = { impact, objects: plan.objects, entity: plan.entity };
-  if (!await confirm({ ...scope, ...intent, sql })) return { status: '未批准' };
+  if (!await confirm({ ...scope, ...intent, sql }, plan.id)) return { status: '未批准' };
   const record = { version: 3, ...scope, ...intent, registration: { task: plan.task, id: plan.id }, binding: sha256(connectionString) };
   Object.assign(record, { approvedAt: new Date().toISOString(), nonce: randomUUID() });
   const approvalId = sha256(JSON.stringify(record));

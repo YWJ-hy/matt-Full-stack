@@ -62,6 +62,24 @@ function registryFixture() {
   });
 }
 
+test('workflow 同仓登记需显式启用，可独立分仓且不覆盖已有开关', () => {
+  const project = repo(temp('shared-registry-'), 'api', false);
+  const workspace = dirname(project);
+  const tracker = { enabled: true, provider: 'github', repository: 'acme/shared' };
+  const resolveConfig = () => runRegistry('config', [project]);
+  put(workspace, '.matt/workflow.json', { issueTracker: tracker });
+  assert.equal(resolveConfig().enabled, false);
+  put(workspace, '.matt/workflow.json', { issueTracker: tracker, dbChanges: { enabled: true, database: 'vip' } });
+  assert.equal(resolveConfig().repositoryUrl, repositoryUrl);
+  assert.equal(resolveConfig().database, 'vip');
+  put(workspace, '.matt/workflow.json', { dbChanges: { enabled: true, repositoryUrl } });
+  assert.equal(resolveConfig().repositoryUrl, repositoryUrl);
+  put(workspace, '.matt/workflow.json', { dbChanges: { enabled: true } });
+  assert.throws(resolveConfig, /issueTracker/);
+  put(project, configPath, { enabled: false });
+  assert.equal(resolveConfig().enabled, false);
+});
+
 test('off/missing and invalid or legacy enabled config never touch GitHub', () => {
   const f = registryFixture();
   const oldUrl = repositoryUrl + '/issues/17';

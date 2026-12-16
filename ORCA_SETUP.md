@@ -40,7 +40,7 @@ node bin/matt.mjs docs --workspace "$project"
 
 先核对前后端映射。角色不唯一时，根据用户确认的两个直接子仓补齐父目录 `.matt/workspace.json`，再运行 `docs`。此命令只读检查父目录和两个已映射仓的根目录。
 
-**可选需求工单仓。** 默认本地交付、提醒和续做，无需 GitHub。只有用户明确启用且允许发送匿名进度时，在父层 `bin/matt.mjs init` 或 `update` 的预览与应用里同时追加 `--github-issues OWNER/REPO`，停用用 `--github-issues off`。不将工单仓映射为实现仓，不替用户创建仓库、自动化或工单。完整 `doctor` 只报告配置，远端读写由指定交付端按授权分开预览和执行；可在 Orca Tasks 查看已接入的工单。见[需求进度与可选 GitHub Issues](WORKFLOW_CONFIG.md#需求进度与可选-github-issues)。
+**可选需求工单仓。** 默认本地交付、提醒和续做。父层 `bin/matt.mjs init` 或 `update` 用 `--github-issues OWNER/REPO` 配置手动匿名同步，用 `--github-issues off` 停用。需要自动建单、进度评论、交付链接和同仓数据库登记时，确认业务摘要可见范围并按[自动同步配置](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)启用。工单仓无需映射为实现仓，安装和 `doctor` 不写远端。
 
 | 文档发现结果 | AI 的下一步 |
 |---|---|
@@ -139,7 +139,7 @@ node bin/matt-orca.mjs apply --workspace "$project"
 
 涉及改库时，Backend 在开工评审前只读核实现状并提出设计，架构师向用户展示需求根 `data-model.md` 中的改库清单。获批后，Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。
 
-个人启用 GitHub 改库登记时，在共同父目录的 `.matt/private/db-changes.json` 填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}`，替换为实际仓库地址。共用开发库的成员使用同一仓库与 `database` 别名（默认 `development`）。仅当私有文件缺失时才读取后端仓根目录的 `.github/db-changes.json`。两处都缺失时默认关闭。私有文件写 `{"enabled":false}` 可单独关闭，配置错误会报错并停止。
+个人启用 GitHub 改库登记时，在共同父目录的 `.matt/private/db-changes.json` 填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}`，替换为实际仓库地址。共用开发库的成员使用同一仓库与 `database` 别名（默认 `development`）。仅当私有文件缺失时才读取后端仓根目录的 `.github/db-changes.json`。两处都缺失时才读取父目录 `.matt/workflow.json` 的 `dbChanges`，未配置时关闭。私有文件写 `{"enabled":false}` 可单独关闭，配置错误会报错并停止。
 
 已有项目按第 5 节升级后可继续沿用旧配置。需要迁移时，将原文件内容复制到私有路径，运行 `plan --json` 或完整 `doctor --json`，核对 `database.githubRegistry` 的生效路径、开关、仓库和别名。安装器不会移动或删除旧文件。Backend 的 bot home 随安装取得 `github-db-changes`，其他成员可以单独安装该 skill。
 

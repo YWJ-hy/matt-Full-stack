@@ -4,7 +4,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod';
 import { connectionFor, databaseConfig } from './config.mjs';
 import { confirmDevelopmentSql, applyDevelopmentSql, planDevelopmentChange, finishDevelopmentChange } from './development.mjs';
-import { listChanges } from './local-changes.mjs';
+import { listChanges, markApproval } from './local-changes.mjs';
+import { autoSync } from '../tasks.mjs';
 import { confirmWithPerson } from './confirmation.mjs';
 
 const [root, role] = process.argv.slice(2);
@@ -81,20 +82,44 @@ const changeFields = {
   entity: z.string().trim().min(1).max(128).optional().describe('建表时填团队共用的业务实体名称，impact 写用途及一行代表什么'),
 };
 const textResult = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
+function syncDatabase(task, registration, approval) {
+  try {
+    if (registration) markApproval(root, task, registration, approval);
+    return autoSync(task.split('/')[0]);
+  } catch (error) { return { action: 'pending', reason: error.message }; }
+}
+
 if (initial.developmentWriteConnectionString && role === 'backend') {
   server.registerTool('plan_dev_change', { description: '在本机共享工作区登记任务改库意图，先检查与其他任务的重叠。', inputSchema: changeFields },
-    async args => textResult(planDevelopmentChange(root, args)));
+    async args => {
+      const plan = planDevelopmentChange(root, args);
+      return textResult({ ...plan, issueSync: syncDatabase(plan.task) });
+    });
   server.registerTool('list_dev_changes', { description: '查看本机任务的开发库范围、状态和登记编号。', annotations: { readOnlyHint: true } },
     async () => textResult(listChanges(root).map(({ execution, ...record }) => record)));
   server.registerTool('finish_dev_change', { description: '确认复用、撤回或人工核实中断结果后结束指定版本的本机登记。',
     inputSchema: { task: z.string(), id: z.string(), result: z.enum(['withdrawn','reused','applied']), evidence: z.string().trim().min(1) } },
-    async args => textResult(await finishDevelopmentChange(root, args)));
+    async args => {
+      const result = await finishDevelopmentChange(root, args);
+      return textResult({ ...result, issueSync: syncDatabase(args.task) });
+    });
   server.registerTool('confirm_dev_sql', {
     description: '向人展示本需求的完整 SQL、目标开发库和影响，取得本次执行的批准编号。',
     inputSchema: { ...changeFields, objects: changeFields.objects.optional(), file: z.string().min(1) },
   }, async (args, { signal }) => {
-    const result = await confirmDevelopmentSql(root, args, review => confirmWithPerson(server.server, review, signal));
-    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+    let registration;
+    try {
+      const result = await confirmDevelopmentSql(root, args, (review, id) => {
+        registration = id;
+        syncDatabase(args.requirement, id, 'approval');
+        return confirmWithPerson(server.server, review, signal);
+      });
+      const issueSync = syncDatabase(args.requirement, registration, result.approvalId ? 'approved' : 'declined');
+      return textResult({ ...result, issueSync });
+    } catch (error) {
+      if (registration) syncDatabase(args.requirement, registration, 'declined');
+      throw error;
+    }
   });
   server.registerTool('apply_dev_sql', {
     description: '按用户表单取得的单次人工批准执行固定版本的开发 SQL。重复调用返回同一回执。',
@@ -110,7 +135,7 @@ if (initial.developmentWriteConnectionString && role === 'backend') {
         if (client.getTransactionStatus() !== 'I') throw new Error('脚本结束时事务尚未提交');
       } finally { await client.end().catch(() => {}); }
     });
-    return { isError: result.status !== '执行成功', content: [{ type: 'text', text: JSON.stringify(result) }] };
+    return { isError: result.status !== '执行成功', ...textResult({ ...result, issueSync: syncDatabase(result.requirement) }) };
   });
 }
 

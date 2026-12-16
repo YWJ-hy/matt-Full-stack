@@ -34,9 +34,9 @@ export function pendingRequirements(root, tasks, reuse) {
     const item = records.get(id);
     const current = versions(grouped.get(id) ?? []);
     const changed = !item || JSON.stringify(item.versions) !== JSON.stringify(current);
-    if (!changed && ['已验收', '已取消'].includes(item.phase)) return [];
+    if (!changed && !item.syncPending && ['已验收', '已取消'].includes(item.phase)) return [];
     if (reuse) entries.push([id, digest(JSON.stringify([item, current]))]);
-    return [{ id, lastCheckpoint: item?.phase ?? null, changed, waitingFor: item?.waitingFor, capabilities: item?.capabilities }];
+    return [{ id, lastCheckpoint: item?.phase ?? null, changed, waitingFor: item?.waitingFor, capabilities: item?.capabilities, syncPending: item?.syncPending }];
   });
   if (!reuse) return pending;
   const { role, environmentRevision, previous } = reuse;
@@ -59,11 +59,26 @@ export function pendingRequirements(root, tasks, reuse) {
   return { pendingRevision, pendingDelta: { added, updated, removed } };
 }
 
-export function deliveryDocument(root, id) {
+function issueLink(binding) {
+  return `[交付与验收 · GitHub Issue #${binding.number}](https://github.com/${binding.repository}/issues/${binding.number})\n`;
+}
+
+export function deliveryDocument(root, id, notesFile) {
   const { dir } = specLocation(root, id);
   if (!existsSync(dir)) return null;
   const shared = read(dir, 'shared.md');
   const delivery = read(dir, 'delivery.md');
+  const record = requirements(root).find(item => item.id === id);
+  if (record?.tracking) {
+    if (delivery && (!record.issue || delivery.replaceAll('\r\n', '\n') !== issueLink(record.issue))) throw new Error('交付入口已被修改，请核对原工单绑定和本地记录');
+    const notes = notesFile ? read(root, `.matt/private/${notesFile}`) : record.tracking.notes;
+    if (typeof notes !== 'string' || notes.split(/\r?\n/).some(line => line.trim() && !/^(Pending|Integration|Provides):/.test(line))) {
+      throw new Error('私有进度文件只接受 Pending:、Integration:、Provides:，每行一项');
+    }
+    return { dir, name: 'delivery.md', text: delivery, token: record.token, notes, ...parseNotes(notes, id, '私有进度'), covered: /^Coverage:/m.test(shared ?? '') };
+  }
+  if (notesFile) throw new Error('请先完成摘要模式建档或旧交付单迁移');
+  if (delivery?.startsWith('[交付与验收 · GitHub Issue #')) throw new Error('缺少交付入口的私有账本，请恢复原绑定');
   const name = delivery === null && shared === null ? 'task.md' : 'delivery.md';
   const text = name === 'task.md' ? read(dir, name) : delivery;
   if (text === null && shared === null) return null;
@@ -76,6 +91,10 @@ export function deliveryDocument(root, id) {
   const start = matches[0]?.index;
   const block = token ? text.slice(start, text.indexOf(end) + end.length) : '';
   const notes = block ? text.replace(block, '') : text ?? '';
+  return { dir, name, text, block, token, ...parseNotes(notes, id, name), covered: /^Coverage:/m.test(shared ?? '') };
+}
+
+function parseNotes(notes, id, name) {
   const provides = [], pending = [], integration = [];
   for (const line of notes.split(/\r?\n/)) {
     if (line.startsWith('Provides:')) {
@@ -99,7 +118,28 @@ export function deliveryDocument(root, id) {
     }
     pending.push({ key, upstream: upstream === '-' ? null : upstream, remaining, condition, next });
   }
-  return { dir, name, text, block, token, pending, integration, provides: unique(provides), covered: /^Coverage:/m.test(shared ?? '') };
+  return { pending, integration, provides: unique(provides) };
+}
+
+export function linkDelivery(root, document, records, record, compact, progress) {
+  const { dir, name, text, block } = document;
+  if (!record.tracking) {
+    if (!compact) return { migrationRequired: true };
+    if (digest(text) !== record.snapshot) throw new Error('迁移前请重新核对交付文档');
+    const notes = text.split(/\r?\n/).filter(line => /^(Pending|Integration|Provides):/.test(line)).join('\n');
+    const archive = `.matt/private/delivery-archive/${record.token}.md`;
+    if (read(root, archive) !== text) write(root, archive, text, null, 0o600);
+    record.tracking = { notes, archive, revision: digest(JSON.stringify(progress)) };
+    if (name === 'task.md') {
+      const card = text.replace(block, '');
+      record.snapshot = digest(card);
+      write(dir, name, card, text);
+    }
+    saveRequirements(root, records);
+  }
+  const link = issueLink(record.issue);
+  write(dir, 'delivery.md', link, name === 'delivery.md' ? text : null);
+  return { url: `https://github.com/${record.issue.repository}/issues/${record.issue.number}` };
 }
 
 function sceneProgress(coverage, rows) {
@@ -185,7 +225,7 @@ export function briefReport(report) {
       integrationBlockedBy: integrationBlockedBy.length ? integrationBlockedBy : undefined,
       cleanup: cleanup !== 'unrecorded' ? cleanup : undefined, users: users.length ? users : undefined };
   });
-  return { brief: true, requirement, document, progress, tasks, steps,
+  return { brief: true, requirement, document, progress, tasks, steps, issueSync: report.issueSync,
     coverageIssues: coverage?.issues.length ? coverage.issues : undefined,
     applied, changed, current, previewRevision, readBack: applied || undefined, content: applied ? undefined : content };
 }
@@ -209,7 +249,7 @@ function markdown(report) {
   return lines.join('\n');
 }
 
-export function checkpoint(root, report, document, records, apply) {
+export function checkpoint(root, report, document, records, apply, summary = false) {
   if (!document) throw new Error('请先建立需求目录和 shared.md、task.md 或 delivery.md');
   const { dir, name, block, text } = document;
   const { requirement: id, progress } = report;
@@ -221,6 +261,19 @@ export function checkpoint(root, report, document, records, apply) {
     throw new Error('阶段标识丢失、变化或被其他需求占用，请核对原交付文档和本地索引');
   }
   const token = document.token ?? randomUUID();
+  const { phase, waitingFor, capabilities, provides } = progress;
+  if (prior?.tracking || summary && !prior && !document.token && (!text?.trim() || name === 'task.md')) {
+    const notes = document.notes ?? (text ?? '').split(/\r?\n/).filter(line => /^(Pending|Integration|Provides):/.test(line)).join('\n');
+    const record = { ...prior, id, token, phase, waitingFor, capabilities, provides, versions: versions(report.tasks),
+      tracking: { ...prior?.tracking, notes, revision: digest(JSON.stringify(progress)) } };
+    const current = JSON.stringify(record) === JSON.stringify(prior);
+    if (apply && !current) {
+      if (prior) Object.assign(prior, record);
+      else records.push(record);
+      saveRequirements(root, records);
+    }
+    return { document: join(dir, 'delivery.md'), applied: apply, changed: !current, progress, current: apply || current };
+  }
   const content = markdown(report);
   const previous = block.replaceAll('\r\n', '\n').split('\n');
   const history = previous.filter(line => /^- \d{4}-\d\d-\d\dT/.test(line));
@@ -231,7 +284,6 @@ export function checkpoint(root, report, document, records, apply) {
   const lastHeading = text?.match(/^##? .+$/gm)?.at(-1)?.trim();
   const heading = name === 'task.md' && lastHeading !== '## 交付记录' ? `## 交付记录${newline}${newline}` : '';
   const next = block ? text.replace(block, () => nextBlock) : `${text ?? '# 交接与验收'}${newline}${newline}${heading}${nextBlock}${newline}`;
-  const { phase, waitingFor, capabilities, provides } = progress;
   const record = { ...prior, id, token, phase, waitingFor, capabilities, provides, versions: versions(report.tasks), snapshot: digest(next) };
   if (name === 'task.md' && (next !== text || prior?.cardRevision)) {
     record.cardRevision = cardRevision(text, prior);

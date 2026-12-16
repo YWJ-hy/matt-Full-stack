@@ -18,7 +18,8 @@ export function repositoryRoot(cwd = process.cwd()) {
 
 export function readRegistryConfig(root) {
   const backend = resolve(root);
-  return readConfigAt(dirname(backend), privateConfigFile) ?? readConfigAt(backend, configFile) ?? disabled(join(backend, configFile));
+  return readConfigAt(dirname(backend), privateConfigFile) ?? readConfigAt(backend, configFile) ??
+    readConfigAt(dirname(backend), '.matt/workflow.json') ?? disabled(join(backend, configFile));
 }
 
 function disabled(path) {
@@ -40,6 +41,18 @@ function readConfigAt(root, relativePath) {
   let config;
   try { config = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')); }
   catch { throw new Error(`无法读取 ${path}，请核对 JSON 配置`); }
+  if (relativePath === '.matt/workflow.json') {
+    const tracker = config?.issueTracker;
+    config = config?.dbChanges;
+    if (config === undefined) return null;
+    if (config?.enabled === true && config.repositoryUrl === undefined) {
+      if (tracker?.enabled !== true || tracker.provider !== 'github' || typeof tracker.repository !== 'string' ||
+          !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/[a-z\d_.-]{1,100}$/i.test(tracker.repository)) {
+        throw new Error(`${path} 的 dbChanges 需要启用的 issueTracker.repository 或独立 repositoryUrl`);
+      }
+      config = { ...config, repositoryUrl: `https://github.com/${tracker.repository}` };
+    }
+  }
   if (typeof config?.enabled !== 'boolean') throw new Error(`${path} 需要布尔字段 enabled`);
   if (!config.enabled) return disabled(path);
   if (Object.hasOwn(config, 'issueUrl')) {

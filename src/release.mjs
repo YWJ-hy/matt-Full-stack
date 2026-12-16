@@ -7,12 +7,17 @@ export const version = JSON.parse(readFileSync(join(source, 'package.json'))).ve
 const runtimeFiles = names => Object.fromEntries(names.map(name => [`.matt/runtime/${name}`, `templates/runtime/${name}`]));
 export const workflowGuides = ['acceptance', 'adr', 'claims', 'coverage', 'diagnosis', 'dispatch', 'frontend-design',
   'full', 'issues', 'recovery', 'review', 'tasks', 'ux', 'worktrees'].map(name => `.agents/skills/matt-full-stack/references/${name}.md`);
+export const issueAssets = {
+  ...runtimeFiles(['issue-summary.mjs', 'github-issues.mjs', 'database-mcp/local-changes.mjs']),
+  ...Object.fromEntries(['config', 'issues', 'scopes'].map(name => [`.matt/runtime/registry/${name}.mjs`, `skills/github-db-changes/scripts/${name}.mjs`])),
+  '.matt/runtime/database-mcp/scopes.mjs': 'skills/github-db-changes/scripts/scopes.mjs',
+};
 export const managed = {
+  ...issueAssets,
   ...runtimeFiles(['task-cli.mjs', 'task-prepare.mjs', 'task-e2e.mjs', 'orca-room.mjs', 'orca-access.mjs', 'review.mjs']),
   '.matt/orca/cli.mjs': 'templates/orca/cli.mjs',
-  ...runtimeFiles(['worktree-codegraph.mjs', 'launch.mjs', 'task-flow.mjs', 'task-spec.mjs', 'task-split.mjs', 'task-coverage.mjs', 'task-progress.mjs', 'github-issues.mjs']),
-  '.matt/runtime/database-mcp/scopes.mjs': 'skills/github-db-changes/scripts/scopes.mjs',
-  ...runtimeFiles(['database-mcp/local-changes.mjs', 'database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),
+  ...runtimeFiles(['worktree-codegraph.mjs', 'launch.mjs', 'task-flow.mjs', 'task-spec.mjs', 'task-split.mjs', 'task-coverage.mjs', 'task-progress.mjs']),
+  ...runtimeFiles(['database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),
   ...runtimeFiles(['run.mjs', 'workflow.mjs', 'frontend-design.mjs', 'design.mjs', 'design-answer.mjs', 'ux-review.mjs', 'system-env.mjs', 'sessions.mjs', 'task-store.mjs', 'tasks.mjs', 'workspace-files.mjs', 'docs.mjs', 'adr.mjs']),
   '.matt/AI_SETUP.md': 'AI_SETUP.md',
   '.matt/ORCA_SETUP.md': 'ORCA_SETUP.md',

@@ -9,6 +9,8 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 **直接沟通。** 专业问题按[点对点协作](references/protocol.md#点对点协作)用 `ask` 直达责任 Bot，谁需要用户决定谁直接问。只查进度用 `context <键> --brief` 或 `finalize <需求ID> --brief`，不经架构师、不广播、不轮询。
 
+**任务跟踪。** 开启摘要模式时按[GitHub 任务跟踪](references/protocol.md#github-任务跟踪)填写可外发的需求标题和 `--issue-summary`，核对 `issueSync`。审批凭据、测试日志、原始数据只留本地。
+
 **直接调用**：Matt 脚本是命令工具，不读脚本源码猜参数或返回值。缺参只查 `node .matt/runtime/tasks.mjs <子命令> --help` 或对应工具帮助；失败先按错误恢复。仅工具维护或常规诊断无解时针对性读实现。传给 worker、reviewer 和调查者，不限制业务代码检索、测试、审查；截断继续核实，缺证据标未验证。
 
 ## 接单

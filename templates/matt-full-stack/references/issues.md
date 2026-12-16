@@ -12,6 +12,12 @@
 
 ## 阶段交付与续做（所有项目）
 
+先读 `run.mjs plan` 的 `issueTracker`。启用 `summary` 时，下文及各模板中的交付记录改用以下方式。其他模式保留原流程。
+
+- 架构师或直收端在评审前将可外发业务名称写为根 `shared.md` 或 `task.md` 的 `Issue-Title: VIP 管理`，另写 `Issue-Type: requirement`（缺陷用 `bug`，优化用 `improvement`）、`Issue-Summary: 业务概述`，每个可共享场景写一行 `Issue-Feature: S1 | 查询会员`。只用获准公开给工单仓成员的单行摘要。禁止粘贴用户资料、路径、日志、SQL、密钥或原始消息。
+- 开发端 `progress`、`hold`、`complete` 和验收端 `verify` 用 `--issue-summary` 描述已完成内容、测试结果、当前限制、谁来处理和恢复条件。私有证据只填 `--evidence` 或本机报告。`autoSync: true` 时，程序在状态变更后创建或更新同一张主单，不要自行再发。遇到 `issueSync.action: pending` 说明本地已记录，报告原因，核对后用 `checkpoint <需求ID> --apply` 补传。勿重复提交原任务操作。
+- 根 `delivery.md` 由程序写入链接，不在卡片或分包另写进度。私有证据与跟踪数据留在本地。`Pending:`、`Integration:`、`Provides:` 变更时先用 `resume` 取全量，在 `.matt/private/` 准备更新后的完整列表文件，使用 `checkpoint <需求ID> --notes-file <相对文件名>` 预览，再带同一文件及 `--apply --if-revision <previewRevision>` 保存。移除已解决条目前先核实证据。旧文档返回 `migrationRequired` 时保留原文，按 `WORKFLOW_CONFIG.md` 核实后迁移。
+
 以下 `tasks` 均指在共同父目录执行 `node .matt/runtime/tasks.mjs`。Orca 各端各自登记，由程序生成需求级进度，阶段存档由交付端按修订写入；非 Orca 宿主由派发会话负责。原始工单、需求跟踪和改库登记是三件事。无远端也要能交付和续做，不要求用户另建任务、提供技术设计或维护索引。
 
 1. **接单先查重。** 用 `intake --role architect --pending --session <ID>`（Orca 用接单入口）返回的 `pending`。同会话仍持有完整列表才追加 `--if-pending <pendingRevision>`。若返回 `pendingDelta`，按 ID 增加 `added`、替换 `updated`、删除 `removed`，用合并后的全表查重；返回 `pending` 则整表替换。缺上下文、回执不全或有疑问用 `tasks pending` 重取全表。`changed` 仅反映本机快照和派单版本，不遍历规格或刷新基线。具体状态以 `tasks resume <需求ID>` 和现场为准。账本外的历史需求按用户给出的目录核对。
@@ -32,10 +38,10 @@
 4. **主动提醒。** 有本端交付时对照 `progress.reminders`，按等待的上游 ID 或同名能力找候选。只读匹配到的原单，核实指定版本、测试环境和其他阻塞。对本次新具备条件的事项，向用户说明原需求、可恢复步骤、还缺什么，询问是否继续。不要自动改依赖状态、派单或关单。无需常驻进程，定时检查另需明确配置。
 5. **继续原需求。** 用户说「继续 X」时执行 `tasks resume X --brief`（已绑定的本项目跟踪单也可 `tasks resume "#42" --brief`），核对规格、阶段历史、`progress.pending`、用例和各端 `steps`。只对待办或受影响端用完整 `context` 核对批准、原执行者、工作树、契约与版本证据；有缺口时查完整 `resume` 和 `history`，同一需求的历史只取一次，版本变化重新核对。仅缺验证就直接复验，需适配则按[原键返修](recovery.md#分步操作与恢复)。新聊天不继承旧会话身份。范围不变不要求重审整个需求；业务变化只确认差异。已清理的工作树不恢复写入，新增范围或交付后的独立缺陷另开关联任务。完成后更新同一份交付记录，再检查关联提醒。
 
-## 可选 GitHub 进度镜像
+## 手动 GitHub 同步（未开启 autoSync）
 
 只在 `run.mjs plan` 的 `issueTracker.enabled` 为 `true`、团队允许外发、目标及操作获授权时，由用户指定的交付端处理，不转发或重复同步。配置缺失或关闭时不调用 `gh`、不建仓、不要求登录。与原始工单约定冲突时停止同步并澄清，不自行双写。不得把镜像工单当作实现规格或勾选即通过的审批。
 
-- 一个需求最多绑定一张本地跟踪的主 Issue，不按任务端或分包建单。先核对是否有可复用的原工单，已有非受管单沿用原渠道，不创建重复镜像。每次保存阶段后执行 `tasks issue <需求ID>`，**这一步联网只读**。检查 `repository`、`action`、`payload`、`addBlockedBy`。不得另附标题、需求名、场景、文档路径、源码、日志、数据库或用户信息。
-- 仅在授权覆盖本次目标、内容和关系时执行 `tasks issue <需求ID> --repo OWNER/REPO --apply`。首次按随机标识查重，之后核对原编号、作者及仓库。状态写在受管正文，不改标签、标题或人工评论。要记备注用评论。仅追加同一工单仓内已绑定且仍开放的上游依赖；`unlinkedRequirements` 先核实上游绑定，再重新预览下游。不会删除已有关系。`blocking` 是同仓开放的下游候选编号，按前述提醒流程核对，不等于可以开工。
+- 一个需求最多绑定一张本地跟踪的主 Issue，不按任务端或分包建单。先核对是否有可复用的原工单，已有非受管单沿用原渠道，不创建重复镜像。每次保存阶段后执行 `tasks issue <需求ID>`，**这一步联网只读**。检查 `repository`、`action`、`payload`、`comments`、`addBlockedBy`。`metadata-only` 只发匿名进度，摘要模式按前述字段维护标题、标签和获准的进度评论。
+- 仅在授权覆盖本次目标、内容和关系时执行 `tasks issue <需求ID> --repo OWNER/REPO --apply`。首次按随机标识查重，之后核对原编号、作者及仓库。保留人工评论。仅追加同一工单仓内已绑定且仍开放的上游依赖。`unlinkedRequirements` 先核实上游绑定，再重新预览下游。不会删除已有关系。`blocking` 是同仓开放的下游候选编号，按前述提醒流程核对，不等于可以开工。
 - 不自动关闭或重开。只有真实验收通过、遗留项已清、人工明确授权关闭这一单时才先预览 `tasks issue <需求ID> --close`，再加 `--repo OWNER/REPO --apply`。仅开发交付仍注明 E2E 未执行。同步失败保留本地交付，明确报告未同步；回执不明先核实远端，再重新预览，不能盲目重发。工单仓、账号、标记或绑定冲突先人工核对，不自动迁移。

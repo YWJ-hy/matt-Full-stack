@@ -36,7 +36,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 
 `.matt/private/requirements.json` 存本地索引、随机标识和可选工单绑定。与 `tasks.json`、`task-history/` 一起私下备份恢复，不能提交。新聊天可用同一本机记录，不要把私有历史贴入共享规格。换机先恢复并核对账本，缺记录时以原文档查证，不重新创建或凭工单恢复写入权。`requirements.lock` 是阶段写入锁，确认进程已退出才处理残留锁。
 
-**可选镜像仅支持 GitHub.com 私有仓库。** 不涉及业务仓 remote、原始工单源、GitHub 改库登记或 Orca 的代码仓映射。确认有权对外发送元数据后，在工具包根目录运行（通用宿主省略 `--host orca`；首次安装可把参数加到原 `init` 命令）：
+**可选跟踪只使用 GitHub.com 私有仓库。** 需求和改库登记可以共用一个仓库，业务代码仍可留在原平台。确认有权对外发送元数据后，在工具包根目录运行以下命令。通用宿主省略 `--host orca`，首次安装可把参数加到原 `init` 命令。
 
 ```powershell
 node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-issues OWNER/REPO
@@ -58,7 +58,7 @@ node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-is
 }
 ```
 
-`checkDependenciesOnDelivery: false` 跳过远端下游查询，保留本地提醒。只支持 `metadata-only` 和 `autoClose: false`。不在配置中保存令牌。使用已登录 `github.com` 的 `gh`（支持 `api --paginate --slurp`，有目标仓读取权限，写入还需 Issues 写权限）。只有 `issue` 子命令联网；首次按随机标识查询所有状态的工单，之后核对仓库、作者、编号和受管正文。由同一 GitHub 账号维护，人工说明放评论。
+`checkDependenciesOnDelivery: false` 跳过远端下游查询，保留本地提醒。使用已登录 `github.com` 的 `gh`，需支持 `api --paginate --slurp` 并有目标仓 Issues 读写权限。配置中不保存令牌。首次按随机标识分页查重，后续核对仓库、作者、编号和受管正文。由同一 GitHub 账号维护，人工说明放评论。默认 `metadata-only` 且不自动写入，使用下面的手动流程。
 
 ```powershell
 node .matt/runtime/tasks.mjs checkpoint orders                 # 在消费父目录先预览
@@ -68,7 +68,41 @@ node .matt/runtime/tasks.mjs issue orders --repo OWNER/REPO --apply
 node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已绑定的原需求
 ```
 
-只发随机标识、固定阶段、数量及获准的同仓依赖关系，不发需求名称、场景文本、路径或证据。不要外发命令的完整返回值。关单需单独授权和当前验收通过；先 `issue orders --close` 预览，再加 `--repo OWNER/REPO --apply`。联网失败、状态不明先读回远端，不影响本地进度。操作细则见消费父目录 `.agents/skills/matt-full-stack/references/issues.md`。
+匿名模式只发随机标识、固定阶段、数量及获准的同仓依赖关系。两种模式均保留 `autoClose: false`。关单需单独授权和当前验收通过，先 `issue orders --close` 预览，再加 `--repo OWNER/REPO --apply`。
+
+### 自动同步业务摘要和同仓改库登记
+
+确认仓库成员可以查看业务摘要和数据库登记、账号具备标签和评论权限后，合并以下字段到共同父目录 `.matt/workflow.json`，保留原有 `e2e` 等配置。`autoSync` 和 `progressComments` 默认关闭。仅开启 `issueTracker` 不会启用数据库登记。
+
+```json
+{
+  "issueTracker": {
+    "enabled": true,
+    "provider": "github",
+    "repository": "owner/peis-tasks",
+    "syncMode": "summary",
+    "autoSync": true,
+    "progressComments": true,
+    "autoClose": false
+  },
+  "dbChanges": { "enabled": true, "database": "development" }
+}
+```
+
+- 先在根 `shared.md`（普通或轻量单用 `task.md`）填好可外发字段。`Issue-Title` 必填，`Issue-Type` 默认 `requirement`，可选 `bug`、`improvement`。每个 `Issue-Feature` 关联一个场景，关联任务均验收通过才勾选。进度命令用 `--issue-summary` 写一句完成范围、阻塞原因或下一步。私有证据用 `--evidence`。禁止把日志、患者资料、SQL 和密钥写进可外发字段。
+
+```text
+Issue-Title: VIP 管理
+Issue-Type: requirement
+Issue-Summary: 支持检索会员并维护会员档案
+Issue-Feature: S1 | 查询会员
+Issue-Feature: S2 | 编辑会员
+```
+
+- 任务获批、开工、进展、暂停、交付、验收、取消、应用检查点和开发库审批等事件自动触发同步。正文变化时按 `progressComments` 追加摘要。用 `is:issue is:open label:status:approval` 查待审批项，`label:db-change` 查改库登记。`issueSync.action` 为 `pending` 时核对原因，下一次事件会重试，也可执行 `checkpoint orders --apply`。预览、查询和安装不触发自动写入。
+- 新单绑定成功后，根 `delivery.md` 只放链接。私有结构化进度、绑定和待同步任务随 `.matt/private/` 备份。`checkpoint orders --notes-file orders.txt` 使用 `.matt/private/orders.txt` 的完整 `Pending:`、`Integration:`、`Provides:` 列表，核对后追加 `--apply --if-revision <previewRevision>`。切勿把工单上的勾选当作验收证据。
+- 旧单保留原文。按已有材料补齐可外发摘要和需要保留的业务历史，先核对已有工单，运行 `issue orders --compact` 预览，再用 `issue orders --compact --repo OWNER/REPO --apply --if-revision <previewRevision>`。同步成功才在 `.matt/private/delivery-archive/` 备份旧文并精简入口，历史私有原文不上传。轻量卡保留任务正文。
+- 改库配置按父目录 `.matt/private/db-changes.json`、后端 `.github/db-changes.json`、父目录 `.matt/workflow.json` 的 `dbChanges` 顺序取首个已配置项。显式关闭也生效。独立部署可设 `dbChanges.repositoryUrl` 为完整 GitHub 仓库主页。关闭任务跟踪前先独立配置或关闭依赖它的登记。切换登记仓前，团队一起核对在途任务、迁移已交付表的历史并保持库别名一致。工具不跨仓搬单。
 
 ## 共享文档与角色约束
 

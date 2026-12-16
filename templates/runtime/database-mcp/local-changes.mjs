@@ -57,6 +57,13 @@ function save(root, record) {
   return record;
 }
 
+export function markApproval(root, task, id, approval) {
+  return locked(root, () => {
+    const record = json(root, file(task), null);
+    if (record?.id === id && record.state === 'planned') save(root, { ...record, approval });
+  });
+}
+
 export function registerChange(root, { task, target, objects, impact, entity }) {
   file(task);
   objects = checkObjects(objects);

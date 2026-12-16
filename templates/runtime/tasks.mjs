@@ -1,17 +1,21 @@
 import { execFileSync } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { digest, encode, json, read, safePath } from './workspace-files.mjs';
+import { digest, encode, json, read, safePath, write } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { advance, deliveryReport, implementationSession, nextStep, taskSessions } from './task-flow.mjs';
 import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { splitReview } from './task-split.mjs';
 import { checkCoverage, checkStep, coverageReceipt, pendingInput, readiness, specificationSnapshot, taskPlan } from './task-coverage.mjs';
-import { briefReport, checkpoint, deliveryDocument, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
+import { briefReport, checkpoint, deliveryDocument, linkDelivery, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
 import { syncIssue } from './github-issues.mjs';
+import { issueDetails, issueText } from './issue-summary.mjs';
+import { listChanges } from './database-mcp/local-changes.mjs';
+import { readRegistryConfig } from './registry/config.mjs';
+import { taskIssues } from './registry/issues.mjs';
 import { issueSettings, parseWorkflow, savedProvider, workflowPath, workflowPlan } from './workflow.mjs';
 import { dispatchScope } from './ux-review.mjs';
 import { verifyAnswer } from './design-answer.mjs';
@@ -33,7 +37,7 @@ const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 
   'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain']);
 const commands = {
   intake: ['role', 'session', 'if-revision', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
-  pending: [], checkpoint: ['apply', 'if-revision'], resume: [], issue: ['repo', 'apply', 'close'],
+  pending: [], checkpoint: ['apply', 'if-revision', 'notes-file'], resume: [], issue: ['repo', 'apply', 'close', 'compact', 'if-revision'],
   notify: [],
   room: ['apply', 'report', 'if-revision'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
@@ -617,6 +621,33 @@ function requirementReport(db, id, records, document) {
   return report;
 }
 
+function databaseProgress(id, tracker, list, endpoint) {
+  const backend = json(root, '.matt/workspace.json').backend?.repo;
+  const config = backend && readRegistryConfig(resolve(root, backend));
+  const belongs = task => task.split('/')[0] === id;
+  const local = listChanges(root).filter(item => belongs(item.task));
+  const entries = [];
+  if (local.length && config?.enabled && config.repositoryUrl.toLowerCase() === `https://github.com/${tracker.repository}`) {
+    const issues = list(`${endpoint}?labels=db-change&state=all&sort=created&direction=asc&per_page=100`);
+    const claims = taskIssues([issues], config).filter(item => belongs(item.task));
+    for (const claim of claims) {
+      const plan = local.find(item => item.task === claim.task);
+      if (!plan || claims.some(other => other !== claim && !other.result && other.task === claim.task)) continue;
+      if (plan.objects.slice().sort().join('\n') !== claim.objects.slice().sort().join('\n')) continue;
+      entries.push({ claim, plan });
+    }
+  }
+  for (const plan of local) if (!entries.some(item => item.plan === plan)) entries.push({ plan });
+  const states = { planned: ['developing', '准备脚本'], approval: ['approval', '等待人工审批'], approved: ['developing', '已批准，待执行'],
+    declined: ['blocked', '未批准'], executing: ['developing', '执行中'], uncertain: ['blocked', '执行结果待核实'],
+    applied: ['done', '已执行'], reused: ['done', '已复用'], withdrawn: ['canceled', '已撤回'] };
+  return entries.map(({ claim, plan }) => {
+    const stage = claim?.result ?? (plan.state === 'planned' ? plan.approval ?? 'planned' : plan.state);
+    const [status, result] = states[stage];
+    return { number: claim?.number, author: claim?.authorId, task: claim?.task, database: claim?.database, status, result };
+  });
+}
+
 function requirementAction(command, ref, values) {
   let id = required(ref, '需求 ID，例如 ticket-claim');
   if (command === 'finalize') {
@@ -642,7 +673,7 @@ function requirementAction(command, ref, values) {
       id = matches[0].id;
     }
   }
-  const document = validDirectoryId(id) ? deliveryDocument(root, id) : null;
+  const document = validDirectoryId(id) ? deliveryDocument(root, id, values['notes-file']) : null;
   if (command === 'resume' && tracker && document?.token !== records.find(item => item.id === id)?.token) {
     throw new Error('当前规格与工单绑定不一致，请核对原交付文档及标识');
   }
@@ -657,22 +688,40 @@ function requirementAction(command, ref, values) {
     if (snapshotIssues.size) report.progress.snapshotIssues = [...snapshotIssues];
     const previewRevision = digest(JSON.stringify([report, document, records.find(item => item.id === id), read(root, workflowPath), snapshot]));
     if (expected !== undefined && expected !== previewRevision) throw new Error('阶段预览已变化，请重新预览并确认');
-    const result = checkpoint(root, report, document, records, !!values.apply);
+    const settings = issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker);
+    const result = checkpoint(root, report, document, records, !!values.apply, settings.syncMode === 'summary');
     return values.apply ? result : { ...report, ...result, previewRevision };
   }
   if (command === 'issue') {
     const record = records.find(item => item.id === id);
     if (!record || !checkpoint(root, report, document, records, false).current) throw new Error('请先核对并保存当前阶段 checkpoint --apply');
+    const summary = tracker.syncMode === 'summary';
+    if (values.compact && (!summary || values.close)) throw new Error('仅摘要模式可单独迁移交付单');
+    const details = summary ? issueDetails(document, report, timeline(db, id)) : undefined;
+    const revision = digest(JSON.stringify([record, document, details, tracker]));
+    if (values.apply && values.compact && values['if-revision'] !== revision) throw new Error('请核实旧交付记录、工单摘要和备份范围，再用 --compact --if-revision 确认迁移');
     const beforeWrite = () => {
       const latest = deliveryDocument(root, id);
-      const snapshot = requirementReport(loadLedger(), id, records, latest);
+      const ledger = loadLedger();
+      const snapshot = requirementReport(ledger, id, records, latest);
       if (JSON.stringify(issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker)) !== JSON.stringify(tracker) ||
+          summary && JSON.stringify(issueDetails(latest, snapshot, timeline(ledger, id))) !== JSON.stringify(details) ||
           !checkpoint(root, snapshot, latest, records, false).current) throw new Error('同步过程中配置或交付版本已变化，请重新核对');
     };
-    const { binding, ...result } = syncIssue(tracker, record, records, report.progress, { ...values, beforeWrite });
-    if (binding) {
+    const saveBinding = binding => {
       record.issue = binding;
       saveRequirements(root, records);
+    };
+    const database = (list, endpoint) => databaseProgress(id, tracker, list, endpoint);
+    const { binding, ...result } = syncIssue(tracker, record, records, report.progress, { ...values, details, database, beforeWrite, saveBinding });
+    if (values.compact) result.previewRevision = revision;
+    if (binding) {
+      saveBinding(binding);
+      if (summary) Object.assign(result, linkDelivery(root, document, records, record, values.compact, report.progress));
+      if (record.syncPending) {
+        delete record.syncPending;
+        saveRequirements(root, records);
+      }
     }
     return result;
   }
@@ -715,7 +764,61 @@ function briefTask(task) {
   const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
     integrationIssue, acceptance, merge, next } = task;
   return { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
-    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, notifications: task.notifications };
+    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, notifications: task.notifications, issueSync: task.issueSync };
+}
+
+const issueEvents = ['approve', 'dispatch', 'start', 'begin', 'progress', 'hold', 'design-hold', 'design-answer', 'complete', 'deliver', 'verify', 'cancel'];
+
+function publishProgress(id, tracker) {
+  const settings = issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker);
+  if (JSON.stringify(settings) !== JSON.stringify(tracker)) throw new Error('同步配置已变，请重新核对');
+  withLock('tasks', () => requirementAction('checkpoint', id, { apply: true }));
+  const records = requirements(root);
+  const record = records.find(item => item.id === id);
+  record.syncPending = true;
+  saveRequirements(root, records);
+  const { action, number, url, migrationRequired, unlinkedRequirements } = requirementAction('issue', id, { apply: true, repo: tracker.repository });
+  return { action, number, url, migrationRequired, unlinkedRequirements };
+}
+
+export function autoSync(id) {
+  try {
+    const tracker = issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker);
+    if (!tracker.autoSync) return;
+    if (!validDirectoryId(id)) throw new Error('请核实需求 ID');
+    const queue = '.matt/private/issue-queue';
+    const scope = digest(JSON.stringify(tracker));
+    write(root, `${queue}/${randomUUID()}.json`, encode({ id, scope }), null, 0o600);
+    return withLock('requirements', () => {
+      const attempted = new Set();
+      let result;
+      for (let pass = 0; pass < 2; pass++) {
+        const files = readdirSync(safePath(root, queue, { directory: true })).filter(name => /^[a-f0-9-]{36}\.json$/.test(name));
+        const batches = new Map();
+        for (const name of files) {
+          const path = `${queue}/${name}`;
+          const item = json(root, path);
+          if (item.scope !== scope || !validDirectoryId(item.id) || attempted.has(item.id)) continue;
+          if (!batches.has(item.id)) batches.set(item.id, []);
+          batches.get(item.id).push(path);
+        }
+        if (!batches.size) break;
+        for (const [requirement, paths] of batches) {
+          try {
+            const receipt = publishProgress(requirement, tracker);
+            for (const path of paths) unlinkSync(safePath(root, path));
+            if (requirement === id) result = receipt;
+          } catch (error) {
+            attempted.add(requirement);
+            if (requirement === id) result = { action: 'pending', reason: error.message, retry: `checkpoint ${id} --apply` };
+          }
+        }
+      }
+      return result;
+    });
+  } catch (error) {
+    return { action: 'pending', reason: error.message, retry: `checkpoint ${id} --apply` };
+  }
 }
 
 function main() {
@@ -724,7 +827,8 @@ function main() {
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
   const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer'];
   if (!commands[command].includes('host')) multiple.push('agent');
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'active', 'pending', 'dry-run', 'real', 'cases', 'report', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'real', 'cases', 'report', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
+  if (['progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'].includes(command)) flags.push(['issue-summary', { type: 'string' }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
   if (['intake', 'context', 'dispatch', 'begin', 'start'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
@@ -732,7 +836,10 @@ function main() {
   const { positionals, values: { brief, lean, guide, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
+  if (values['issue-summary'] !== undefined) values['issue-summary'] = issueText(values['issue-summary']);
   const result = execute(command, positionals, values, lean);
+  if (!values['dry-run'] && issueEvents.includes(command)) result.issueSync = autoSync(result.key.split('/')[1]);
+  if (command === 'checkpoint' && values.apply) result.issueSync = autoSync(positionals[0]);
   if (command === 'prepare' || command === 'room' || command.startsWith('e2e-') || values['dry-run']) return JSON.stringify(result);
   if (guide) guideTask(command === 'intake' ? result.task : result, values);
   if (values.view) return JSON.stringify(taskView(result, values.view));
@@ -925,7 +1032,7 @@ function execute(command, positionals, values, lean) {
   return result;
 }
 
-try { console.log(main()); }
+if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) try { console.log(main()); }
 catch (error) {
   const command = process.argv[2];
   const help = Object.hasOwn(commands, command) ? ` ${command}` : '';

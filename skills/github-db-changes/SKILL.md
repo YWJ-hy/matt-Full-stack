@@ -15,7 +15,7 @@ description: 用 GitHub 任务 Issue 协调共享开发库的建表、字段变�
 node "<skill>/scripts/check.mjs" config "<业务仓路径>"
 ```
 
-`config`、`github`、`snapshot` 每次都先查后端 Git 根目录的直接父目录下的 `.matt/private/db-changes.json`，仅当该文件不存在时才读后端仓的 `.github/db-changes.json`。两处都缺失或生效配置为 `{"enabled":false}` 时，跳过 GitHub 登记。读取或校验报错时停止并核对报错路径。使用连接器时也遵循同一结果。
+`config`、`github`、`snapshot` 每次都先查后端 Git 根目录的直接父目录下的 `.matt/private/db-changes.json`，缺失时读后端仓的 `.github/db-changes.json`。两处都缺失才查直接父目录 `.matt/workflow.json` 的 `dbChanges`。此项启用且省略 `repositoryUrl` 时复用已启用的 `issueTracker.repository`。未配置或生效配置为 `{"enabled":false}` 时跳过 GitHub 登记。读取或校验报错时停止并核对报错路径。使用连接器时也遵循同一结果。同仓仍只查 `db-change`，不要给普通需求加该标签。
 
 在生效文件中填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}`。`database` 是可选的团队库别名，默认 `development`。共用一个库的成员使用相同仓库和别名。一个登记仓管理多个库时为不同的库显式分配不同别名。启用中碰到旧 `issueUrl`，先完成下方迁移步骤。
 
