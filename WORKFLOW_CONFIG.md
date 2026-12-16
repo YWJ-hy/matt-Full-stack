@@ -82,7 +82,7 @@ node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已
 
 | 查找结果 | 如何处理 |
 |---|---|
-| `configured` | `source` 给出采用的配置文件，`agentDocs`、`specs`、`fallbackTemplates` 给出实际目录。 |
+| `configured` | `source` 给出采用的配置文件，`agentDocs`、`specs`、`fallbackTemplates` 给出实际目录，`defaultAdr` 给出默认架构决策目录。 |
 | `ambiguous` | 多份配置指向不同目录。从工具包运行 `node bin/matt.mjs docs --workspace "<父目录>" --owner backend --apply` 选定已有的后端配置。`--owner` 也接受 `parent`、`frontend`。 |
 | `unconfigured` | 输出父目录默认路径及候选线索。首次选择文档仓时用同一条 `docs --owner` 命令，先省略 `--apply` 预览，再加上它保存。自定义目录用 `--agent-docs <目录> --specs <目录>`。 |
 
@@ -144,7 +144,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 实际位置 | 内容与维护人 |
 |---|---|
 | `<agentDocs>/issue-tracker.md` | 团队约定工单系统、项目归属、本地或远程位置及回写方式。本地 Markdown 工单可约定放在父目录 `.scratch/`。 |
-| `<agentDocs>/domain.md`、`<agentDocs>/triage-labels.md` | 前者指向术语表及架构决策记录（ADR）；后者供使用 triage 的项目定义标签。术语表和 ADR 的实际位置以 `domain.md` 为准。无自定义约定时，ADR 放在所属仓或业务上下文的 `docs/adr/`。 |
+| `<agentDocs>/domain.md`、`<agentDocs>/triage-labels.md` | 前者指向术语表及架构决策记录（ADR），后者供使用 triage 的项目定义标签。`domain.md` 未明确指定 ADR 目录时，使用 `defaultAdr`，即规格目录旁的 `docs/adr/`。例如规格在共同父目录的 `spec/`，前后端的 ADR 都放在共同父目录的 `docs/adr/`。 |
 | 父目录 `CLAUDE.md` 或 `AGENTS.md` 的 `## Agent skills` | 旧布局的工单与领域约定入口。优先读 `CLAUDE.md`，没有再读 `AGENTS.md`。父层公共工作流说明位于 `AGENTS.md` 的 `matt-full-stack` 标记段。 |
 | `<specs>/_templates/` | 团队自定义的规格模板。按文件优先使用；缺少哪份，就从 `docs.mjs` 输出的 `fallbackTemplates` 补哪份。后备位置通常是父目录 `.matt/spec-templates/`，传统布局使用父目录 `spec/_templates/`。 |
 

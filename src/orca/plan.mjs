@@ -129,7 +129,7 @@ function desiredFiles(root, config, role, repos, documents) {
 export function workspaceSettings(root, role, { resolveSessions = true } = {}) {
   const layout = documentLocations(root, json(root, '.matt/workspace.json'));
   if (layout.status === 'ambiguous') throw new Error('存在多份文档路径配置，请用 matt docs 核对候选，按已确认的位置选择 --owner');
-  const documents = { agentDocs: layout.agentDocs, specs: layout.specs, fallbackTemplates: layout.fallbackTemplates, source: layout.source };
+  const documents = { agentDocs: layout.agentDocs, specs: layout.specs, defaultAdr: layout.defaultAdr, fallbackTemplates: layout.fallbackTemplates, source: layout.source };
   const workflow = parseWorkflow(read(root, '.matt/workflow.json') ?? '');
   const runtime = join(root, '.matt/runtime/sessions.mjs');
   if (!existsSync(runtime)) throw new Error('请先用 matt init 初始化消费工作区');

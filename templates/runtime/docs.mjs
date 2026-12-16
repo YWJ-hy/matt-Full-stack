@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { digest, encode, json, read, safePath, write } from './workspace-files.mjs';
@@ -58,9 +58,11 @@ function locations(roots, owner, config, source) {
   if (config?.version !== 1 || !config.agentDocs || !config.specs) throw new Error(`请核对文档配置 version、agentDocs 和 specs：${source}`);
   const current = join(roots.parent, '.matt', 'spec-templates');
   const legacy = join(roots.parent, 'spec', '_templates');
+  const specs = directory(roots[owner], config.specs, roots);
   return {
     owner, source, agentDocs: directory(roots[owner], config.agentDocs, roots),
-    specs: directory(roots[owner], config.specs, roots), fallbackTemplates: !existsSync(current) && existsSync(legacy) ? legacy : current,
+    specs, defaultAdr: join(dirname(specs), 'docs', 'adr'),
+    fallbackTemplates: !existsSync(current) && existsSync(legacy) ? legacy : current,
   };
 }
 

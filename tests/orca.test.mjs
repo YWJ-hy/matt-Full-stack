@@ -2034,6 +2034,25 @@ test('五个 bot 和 doctor 使用同一后端文档目录，规则缺失指出�
   assert.ok(!existsSync(ready.documents.specs));
 });
 
+test('规格在共同父目录时，从后端接单也在父目录 docs/adr 写入 ADR', () => {
+  const f = fixture();
+  put(f.root, '.matt-docs.json', { version: 1, agentDocs: 'docs/agents', specs: 'spec' });
+  const homes = installAll(f);
+  const project = JSON.parse(get(homes.architect, 'skills/matt-orca/project.json'));
+  const runtime = join(f.root, '.matt/runtime');
+  const intake = JSON.parse(run(f.backend, process.execPath, [join(runtime, 'tasks.mjs'), 'intake', '--role', 'backend', '--lean']));
+  const { specs, defaultAdr } = intake.environment.documents;
+  assert.equal(specs, join(f.root, 'spec'));
+  assert.equal(defaultAdr, join(f.root, 'docs/adr'));
+  assert.equal(project.documents.defaultAdr, defaultAdr);
+  assert.ok(!existsSync(defaultAdr));
+  const target = join(defaultAdr, '0001-storage.md');
+  put(f.root, 'draft.md', '# 存储决策\n');
+  run(homes.architect, process.execPath, [join(runtime, 'adr.mjs'), 'record', target, join(f.root, 'draft.md')]);
+  assert.equal(get(f.root, 'docs/adr/0001-storage.md'), '# 存储决策\n');
+  assert.ok(!existsSync(join(f.backend, 'docs/adr')));
+});
+
 test('架构师直接核实授权后落盘 ADR，并从规格链接读回', () => {
   const f = fixture();
   put(f.backend, '.matt-docs.json', { version: 1, agentDocs: 'handbook/agents', specs: 'requirements' });
@@ -2046,6 +2065,7 @@ test('架构师直接核实授权后落盘 ADR，并从规格链接读回', () =
   assert.match(get(homes.architect, 'skills/matt-orca/role.md'), /确认后/);
   const project = JSON.parse(get(homes.architect, 'skills/matt-orca/project.json'));
   const shared = join(project.documents.specs, 'audit', 'shared.md');
+  assert.equal(project.documents.defaultAdr, join(f.backend, 'docs/adr'));
   const target = join(f.backend, 'architecture/decisions/0001-event-log.md');
   const cli = join(project.workspaceRoot, '.matt/runtime/adr.mjs');
   const pathFromSpec = relative(dirname(shared), target).split(sep).join('/');

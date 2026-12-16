@@ -110,6 +110,7 @@ test('文档配置有歧义时列出实际目录，本机选择可复用，旧�
   const local = JSON.parse(cli(work, ['docs']));
   assert.equal(local.agentDocs, join(api, 'handbook'));
   assert.equal(local.specs, join(ui, 'product', 'specs'));
+  assert.equal(local.defaultAdr, join(ui, 'product', 'docs', 'adr'));
   const config = { version: 1, agentDocs: 'docs/agents', specs: 'spec' };
   for (const repoRoot of [api, ui]) put(repoRoot, '.matt-docs.json', config);
   const conflict = JSON.parse(cli(work, ['docs'], 2));

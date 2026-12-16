@@ -22,7 +22,7 @@ node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request "<�
 
 ## 评审前委派
 
-架构师自己调查、预审、建包。新完整单先 `tasks check <需求ID> --draft --lean`，再按下例委派 Quality 设计同版用例，收齐用例后 `tasks check <需求ID> --lean`，即使 E2E 关闭仍评审用例。普通单只按需补缺。ADR 文件绝对路径单独获得用户授权后由架构师写入、从规格链接读回。
+架构师自己调查、预审、建包。新完整单先 `tasks check <需求ID> --draft --lean`，再按下例委派 Quality 设计同版用例，收齐用例后 `tasks check <需求ID> --lean`，即使 E2E 关闭仍评审用例。普通单只按需补缺。除非 `domain.md` 明确指定其他目录，ADR 跟随规格使用 `documents.defaultAdr`。ADR 文件绝对路径单独获得用户授权后由架构师写入、从规格链接读回。
 
 ```text
 node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --request "<需求ID>/cases-v1" --requirement "<需求ID>" --subject "业务用例" --body-file "<正文文件>" --json

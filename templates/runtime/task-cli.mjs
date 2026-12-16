@@ -145,8 +145,8 @@ export function leanOutput(command, result) {
   if (command !== 'intake') return leanTask(result);
   const { environment, task } = result;
   if (environment) {
-    const { status, specs, agentDocs, fallbackTemplates } = environment.documents;
-    environment.documents = { status, specs, agentDocs, fallbackTemplates };
+    const { status, specs, agentDocs, defaultAdr, fallbackTemplates } = environment.documents;
+    environment.documents = { status, specs, agentDocs, defaultAdr, fallbackTemplates };
     environment.session = leanSession(environment.session);
     environment.reviewers = environment.reviewers?.map(leanSession);
   }
