@@ -1317,7 +1317,7 @@ test('完整单先登记前端，契约发布后只唤醒前端，E2E 关闭由�
   const { root } = team;
   const dir = join(root, 'spec', 'orders');
   const template = (name, rows) => get(source, `templates/spec/${name}.md`).replace(/^(\|[-|]+\|)\r?$/m, `$1\n${rows}`);
-  put(dir, 'shared.md', template('shared', '| S1 | 本人 | 查询 | 订单 |') + '\nUX: none 沿用现状\n');
+  put(dir, 'shared.md', template('shared', '| S1 | 本人 | 查询 | 订单 |').replace('Database: pending', 'Database: none 只读查询') + '\nUX: none 沿用现状\n');
   put(dir, 'task.md', template('task', '| backend | S1 | backend.md |\n| frontend | S1 | frontend.md |'));
   put(dir, 'acceptance.md', template('acceptance', '| C1 | S1 | 本人 | 查询 | 订单 |'));
   put(dir, 'frontend.md', '订单列表');

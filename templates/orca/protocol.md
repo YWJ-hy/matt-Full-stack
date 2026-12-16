@@ -74,7 +74,7 @@ Backend 在本机 `impact` 和 GitHub `summary` 中写明目标定义与业务�
 
 新建表时，Backend 先按业务用途查看 `list_dev_changes`、迁移或模型定义及同库开放与已关闭的表级 Issue。核对一行代表什么、业务键和数据生命周期，复用团队已有的业务实体名称。即使拟用的 SQL 表名不同，本机 `plan_dev_change`、GitHub 登记和 Backend 的 `confirm_dev_sql` 也传同一 `entity`，并在影响说明里写清每行含义。碰到别名或旧登记时，双方核实是否应共用一张表，记录定稿表名和责任任务。
 
-1. 需求分析时，架构师在任务包写清数据要求和历史数据预期。开发或已授权修复确需改库时，由 Backend 确定本单的任务包目录，按交付模板建立或复用 `delivery.md`。Backend 在它同级的 `delivery-sql/` 中编写 SQL。独立 worker 将草案交回 Backend，由 Backend 写入这一个共享位置。每次追加改动另建 SQL，保留已执行版本。
+1. 涉及改库时由 Backend 在评审前提供设计建议，架构师将需求根 `data-model.md` 的清单随开工评审展示给用户。开发、直收修复或解决登记冲突时发现设计变化，先暂停受影响任务，更新清单并复审差异。获批后由 Backend 确定本单的任务包目录，按交付模板建立或复用 `delivery.md`。Backend 在它同级的 `delivery-sql/` 中编写 SQL。独立 worker 将草案交回 Backend，由 Backend 写入这一个共享位置。每次追加改动另建 SQL，保留已执行版本。
 2. Backend 在写脚本前调用 `plan_dev_change(requirement, objects, impact)` 登记本机范围，任务 ID 取相对 specs 的需求或子包路径。建表、删表和跨字段回填登记整张表，改名登记新旧对象，依赖外键时登记两端。具体字段用 `public.orders.status`，范围不确定用 `public.*` 或 `*`。本机有重叠时用 `list_dev_changes` 找责任任务。启用团队登记时，再用 skill 预查、登记同一范围并重新分页读取同库任务。人工确认前的材料包含本任务 Issue 编号和链接。若有排在前面的重叠登记，列出对方任务和链接，待其结束后核实交付结果，决定复用或准备剩余变更。
 3. Backend 在发起确认前按本单编号复查同库前后排队的任务，并核对本单范围、目标与当前脚本，轮到本任务且仍需写库时，在主会话调用 `confirm_dev_sql(requirement, file, impact, objects)`。审批表展示目标开发库、脚本原文、摘要、申报范围和影响。拒绝或取消后，本机登记可供原任务续做。放弃或复用时，凭登记 ID 和依据调用 `finish_dev_change`。同一改库任务的后续脚本重新登记本机范围，按需修订原开放 Issue 并重新复查和审批。
 4. Backend 保存人工确认返回的批准编号，执行前按原单编号再次复查同库任务，核对申报范围和目标与获批 SQL 一致，确认仍轮到本任务后调用 `apply_dev_sql(approvalId)`。工具核对本机登记、脚本和连接后，只向开发库发送获批 SQL 原文。由原登记账号在本任务全部改动结果核实后写入 `applied`、`reused` 或 `withdrawn` 并关闭本单。请求中断时用原编号读取本机回执。结果未知时保留本机和 GitHub 登记，由责任人核实后凭据调用 `finish_dev_change` 并更新团队记录。

@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { relative } from 'node:path';
-import { canonicalKey, packageIds, rows, specLocation, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { canonicalKey, packageCode, packageIds, rows, specLocation, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { requireSplit } from './task-split.mjs';
 import { findTask } from './task-store.mjs';
 import { digest, read } from './workspace-files.mjs';
@@ -13,6 +13,33 @@ function document(folder, name) {
   return text;
 }
 
+function databaseChanges(dir, shared) {
+  const marks = shared.match(/^Database:.*$/gm) ?? [];
+  if (!marks.length) return new Map();
+  if (marks.length === 1 && /^Database: none[ \t]+\S/.test(marks[0])) return new Map();
+  if (marks.length !== 1 || marks[0].trim() !== 'Database: change') {
+    throw new Error('shared.md 请明确 Database: change 或 Database: none <不改库的理由>');
+  }
+  const model = document(dir, 'data-model.md');
+  const changes = rows(model, '变更 ID', 'data-model.md', ['变更 ID', '任务包', '操作', '表名', '用途与原因', '历史数据与上线影响']);
+  const details = rows(model, '明细 ID', 'data-model.md', ['明细 ID', '变更 ID', '字段或对象', '操作', '变更前', '变更后', '说明']);
+  const byChange = Map.groupBy(details.values(), row => row[1]);
+  for (const id of byChange.keys()) {
+    if (!changes.has(id)) throw new Error(`data-model.md 明细引用了未知变更 ID：${id}`);
+  }
+  const packages = packageIds(dir).map(packageCode);
+  if (!packages.length) packages.push('root');
+  const byPackage = new Map();
+  for (const row of changes.values()) {
+    const [id, code] = row;
+    if (!packages.includes(code)) throw new Error(`data-model.md ${id} 请核对责任任务包：${code}`);
+    if (!byChange.has(id)) throw new Error(`data-model.md ${id} 缺少字段或对象明细`);
+    if (!byPackage.has(code)) byPackage.set(code, []);
+    byPackage.get(code).push({ row, details: byChange.get(id) });
+  }
+  return byPackage;
+}
+
 function requirement(root, id, required) {
   if (!validDirectoryId(id)) throw new Error('需要单段需求 ID');
   const { dir } = specLocation(root, id);
@@ -23,7 +50,7 @@ function requirement(root, id, required) {
   if (marks.length !== 1 || marks[0].trim() !== 'Coverage: v1') throw new Error('新完整单需要在 shared.md 单独写一行 Coverage: v1');
   const section = shared.split(/^## 用户场景[ \t]*\r?$/m);
   if (section.length !== 2) throw new Error('shared.md 需要唯一的「用户场景」小节');
-  return { dir, split, scenes: rows(section[1].split(/^## /m, 1)[0], '场景 ID', 'shared.md') };
+  return { dir, split, database: databaseChanges(dir, shared), scenes: rows(section[1].split(/^## /m, 1)[0], '场景 ID', 'shared.md') };
 }
 
 function externalInputs(dir, card, roles) {
@@ -68,11 +95,14 @@ function acceptanceCases(folder, assigned) {
   return cases;
 }
 
-function assignment(root, key, { dir, scenes, split }, { draft, issues } = {}) {
+function assignment(root, key, { dir, scenes, split, database }, { draft, issues } = {}) {
   const { folder } = taskDocuments(root, key);
   const card = document(folder, 'task.md');
   const roles = rows(card, '接单端', 'task.md');
-  const proposed = split?.get(canonicalKey(key).split('/')[2] ?? 'root');
+  const code = canonicalKey(key).split('/')[2] ?? 'root';
+  const proposed = split?.get(code);
+  const changes = database.get(code);
+  if (changes && !roles.has('backend')) throw new Error('data-model.md 的改库任务包需要 Backend 接单');
   if (split && (!proposed || proposed[3] !== (roles.size === 2 ? '前后端' : roles.has('frontend') ? '前端' : '后端'))) {
     throw new Error('任务编号或接单端与已确认的拆分预案不一致');
   }
@@ -95,17 +125,19 @@ function assignment(root, key, { dir, scenes, split }, { draft, issues } = {}) {
     throw new Error('无跨端契约时使用 Contract: none <具体原因>，有契约时删除该行');
   }
   const contract = roles.size === 2 && !exceptions.length;
-  if (draft) return { keys, mapping: mapping.map(({ scene, roles }) => ({ scene, roles })), contract, inputs };
+  const plan = { keys, mapping, contract, inputs };
+  if (changes) plan.databaseChanges = changes.map(({ row }) => row[0]);
+  if (draft) return { ...plan, mapping: mapping.map(({ scene, roles }) => ({ scene, roles })) };
   let cases;
   try { cases = acceptanceCases(folder, assigned); }
   catch (error) {
     if (!issues) throw error;
     issues.push(`${key.slice(key.indexOf('/') + 1)}：${error.message}`);
-    return { keys, mapping, contract, inputs };
+    return plan;
   }
   const scope = digest(JSON.stringify([mapping.map(item => scenes.get(item.scene)), [...roles], [...cases], exceptions,
-    inputs.map(({ role, phase, name, minimum, provider }) => [role, phase, name, minimum, provider]), ...(proposed ? [proposed] : [])]));
-  return { keys, mapping, contract, inputs, scope };
+    inputs.map(({ role, phase, name, minimum, provider }) => [role, phase, name, minimum, provider]), ...(proposed ? [proposed] : []), ...(changes ?? [])]));
+  return { ...plan, scope };
 }
 
 export function taskPlan(root, key, required = false) {
@@ -203,7 +235,7 @@ export function readiness(root, tasks, task) {
   const [role] = task.key.split('/');
   try {
     const plan = taskPlan(root, task.key, true);
-    if (task.coverage !== plan.scope) throw new Error('本包场景、用例或依赖范围已变化，请核实授权后 hold 并修订批准');
+    if (task.coverage !== plan.scope) throw new Error('本包场景、用例、改库清单或依赖范围已变化，请核实授权后 hold 并修订批准');
     const result = { mapping: plan.mapping.filter(item => item.roles.includes(role)), dependencies: plan.inputs.filter(input => input.role === role) };
     if (plan.contract) {
       const backend = role === 'backend' ? task : findTask(tasks, plan.keys.find(key => key.startsWith('backend/')));

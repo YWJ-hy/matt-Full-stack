@@ -2,6 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { documentLocations } from '../docs.mjs';
+import { taskPlan } from '../task-coverage.mjs';
+import { packageId } from '../task-spec.mjs';
+import { findTask, loadLedger } from '../task-store.mjs';
 import { encode, json, read, safePath, write } from '../workspace-files.mjs';
 import { databaseConfig, developmentTarget } from './config.mjs';
 import { checkExecutionStopped, listChanges, registerChange, transitionChange } from './local-changes.mjs';
@@ -13,6 +16,19 @@ function component(name) {
   return typeof name === 'string' && !!name.trim() && !name.startsWith('.') &&
     !/[<>:"/\\|?*\x00-\x1f]/.test(name) && !/[ .]$/.test(name) &&
     !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
+}
+
+function approvedScope(root, specs, [id, folder]) {
+  const shared = read(specs, `${id}/shared.md`);
+  if (!/^Database:/m.test(shared ?? '')) return undefined;
+  const key = folder ? `backend/${id}/${packageId(folder)}` : `backend/${id}`;
+  const plan = taskPlan(root, key, true);
+  if (!plan.databaseChanges) throw new Error('本包未申报改库，请先补充 data-model.md 并评审');
+  const task = findTask(loadLedger(root).tasks, key);
+  if (task?.coverage !== plan.scope || ['held', 'canceled'].includes(task.status)) {
+    throw new Error('请先核对本包 data-model.md 改库清单并取得当前版本的开工批准');
+  }
+  return plan.scope;
 }
 
 function snapshot(root, requirement, file) {
@@ -30,6 +46,7 @@ function snapshot(root, requirement, file) {
   const sql = read(docs.specs, name);
   if (!sql?.trim() || sql.includes('\0')) throw new Error('需要非空的 UTF-8 SQL 文件');
   const scope = { requirement, file, relativePath, path: join(docs.specs, name), sha256: sha256(sql), target: developmentTarget(connectionString) };
+  scope.approvedScope = approvedScope(root, docs.specs, parts);
   return { sql, scope, connectionString };
 }
 
@@ -75,6 +92,7 @@ export async function applyDevelopmentSql(root, approvalId, execute) {
   if (read(root, claim) !== null) return pending;
   if (grant.version !== 3 || !grant.registration) throw new Error('旧批准需要按当前登记重新确认');
   const { scope, sql, connectionString } = snapshot(root, grant.requirement, grant.file);
+  if (grant.approvedScope !== scope.approvedScope) throw new Error('改库设计或开工范围已变化，需要重新确认 SQL');
   if (grant.path !== scope.path || grant.sha256 !== scope.sha256 || grant.binding !== sha256(connectionString)) {
     throw new Error('脚本内容、位置或开发库连接已变化，需要重新确认');
   }

@@ -28,7 +28,7 @@ function prepare(root, toolkit) {
   put(root, 'spec/resume/task.md', card + '继续已批准的文案修改');
   const scenes = Array.from({ length: 12 }, (_, index) => `S${index + 1}`);
   const template = (name, rows) => get(root, `spec/_templates/${name}.md`).replace(/^(\|[-|]+\|)\r?$/m, `$1\n${rows.join('\n')}`);
-  put(root, 'spec/full/shared.md', template('shared', scenes.map(id => `| ${id} | 主管 | 分配 | 已分配 |`)) + '\n' + card);
+  put(root, 'spec/full/shared.md', template('shared', scenes.map(id => `| ${id} | 主管 | 分配 | 已分配 |`)).replace('Database: pending', 'Database: none 复用现有结构') + '\n' + card);
   put(root, 'spec/full/task.md', template('task', ['backend', 'frontend'].map(role => `| ${role} | ${scenes.join(' ')} | ${role}.md |`)));
   put(root, 'spec/full/acceptance.md', template('acceptance', scenes.map(id => `| C${id} | ${id} | 主管 | 分配 | 可见 |`)));
   put(root, 'spec/full/backend.md', '限定可分配成员');

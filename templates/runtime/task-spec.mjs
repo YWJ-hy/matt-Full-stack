@@ -40,10 +40,14 @@ export function rows(text, header, file, expected) {
   return result;
 }
 
+export function packageCode(name) {
+  return `T${packageId(name).slice(1).padStart(2, '0')}`;
+}
+
 export function canonicalKey(key) {
   const [role, requirement, code, ...rest] = key.split('/');
   if (rest.length || !/^(?:task|t)\d+$/i.test(code)) return key;
-  return `${role}/${requirement}/T${packageId(code).slice(1).padStart(2, '0')}`;
+  return `${role}/${requirement}/${packageCode(code)}`;
 }
 
 export function validDirectoryId(id) {

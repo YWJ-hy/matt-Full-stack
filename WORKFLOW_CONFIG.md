@@ -154,7 +154,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 |---|---|
 | 需求根的 `shared.md`、`tasks.md` | `shared.md` 记录共用规则、场景和批准范围；多任务或分阶段时，`tasks.md` 列包入口、依赖和获批批次。 |
 | 需求根的 `architecture.md`（按需） | 模块职责、协作、外部能力的版本和证据。`task.md` 按端和阶段引用；不是运行日志。 |
-| 需求根的 `data-model.md`、`design/`（按需） | 架构师在 `shared.md` 登记数据影响和采用的版本。提供的 ER 图可从 `design/` 直接引用，需要补建实体关系时写 `data-model.md`，供 Backend 实现及 Quality 设计用例。 |
+| 需求根的 `data-model.md`、`design/` | 改库或迁移必须在 `data-model.md` 列表展示变更和明细，多个包共用一份。架构师在 `shared.md` 登记数据影响及版本，随开工评审确认。无改库时仅按需补实体关系，已有 ER 图可从 `design/` 引用。 |
 | 包内 `task.md`、`frontend.md`、`backend.md` | 轻量卡记录原行为、目标和验收预期。普通单用 `standard.md` 模板写一张 `task.md`，含分端职责、业务用例、UX 判定和交付记录。完整单从 `task.md` 链接到每个接单端的实施说明。 |
 | 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护变化的接口契约。完整单由 Quality 在评审前维护 `acceptance.md`，交付时在 `delivery.md` 记录版本、结果和证据位置。普通单可按需另用 `delivery.md`。 |
 | `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |

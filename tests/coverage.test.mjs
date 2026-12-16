@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { source } from '../src/release.mjs';
+import { applyDevelopmentSql, confirmDevelopmentSql } from '../templates/runtime/database-mcp/development.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
 
 const approval = ['--tier', 'full', '--return-to', 'chat', '--basis', 'approved batch'];
@@ -21,7 +22,7 @@ function fixture() {
   run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off']);
   const path = join(api, 'requirements', '排班');
   const entry = join(root, '.matt/runtime/tasks.mjs');
-  const template = (name, content) => get(root, `.matt/spec-templates/${name}.md`).replace(/^(\|[-|]+\|)\r?$/m, `$1\n${content}`);
+  const template = (name, content) => get(root, `.matt/spec-templates/${name}.md`).replace('Database: pending', 'Database: none 复用现有结构').replace(/^(\|[-|]+\|)\r?$/m, `$1\n${content}`);
   const call = (...args) => JSON.parse(run(ui, process.execPath, [entry, ...args]));
   const denied = (...args) => run(ui, process.execPath, [entry, ...args], 1);
   const shared = template('shared', '| S1 | 成员 | 领取 | 进入我的排班 |') + '\nUX: none 沿用现状\n';
@@ -39,6 +40,66 @@ function fixture() {
   };
   return { root, path, template, shared, cases, card, pack, call, denied, start };
 }
+
+function databaseModel(root, code = 'root') {
+  const overview = '| D1 | ' + code + ' | 修改 | roster | 保存领取时间 | 历史记录允许为空 |';
+  const detail = '| F1 | D1 | claimed_at | 新增 | — | timestamp NULL | 领取时间 |';
+  return get(root, '.matt/spec-templates/data-model.md')
+    .replace(/^\|(?:---\|){6}\r?$/m, `$&\n${overview}`)
+    .replace(/^\|(?:---\|){7}\r?$/m, `$&\n${detail}`);
+}
+
+test('改库设计先随开工评审，单字段修订后重新批准并单独确认 SQL', async () => {
+  const { root, path, pack, shared, call, denied } = fixture();
+  const key = 'backend/排班';
+  pack(path);
+  put(root, '.matt/private/database.json', { version: 1, developmentWriteConnectionString: 'postgres://fixture:secret@localhost/dev' });
+  put(path, 'delivery.md', '# 交付');
+  put(path, 'delivery-sql/01.sql', 'ALTER TABLE roster ADD COLUMN claimed_at timestamp;');
+  const request = () => confirmDevelopmentSql(root, { requirement: '排班', file: '01.sql', impact: '保存领取时间', objects: ['public.roster.claimed_at'] }, () => true);
+  assert.deepEqual(call('check', '排班').issues, []);
+  await assert.rejects(request(), /未申报改库/);
+  const mark = value => put(path, 'shared.md', shared.replace('Database: none 复用现有结构', `Database: ${value}`));
+  mark('pending');
+  assert.match(denied('check', '排班', '--draft'), /Database: change/);
+  mark('change');
+  assert.match(denied('check', '排班', '--draft'), /data-model.md/);
+  assert.match(denied('approve', key, ...approval), /data-model.md/);
+  const model = databaseModel(root);
+  put(path, 'data-model.md', model.replace(/^\| F1 .*$/m, ''));
+  assert.match(denied('check', '排班'), /明细 ID/);
+  put(path, 'data-model.md', model.replace('F1 | D1', 'F1 | D2'));
+  assert.match(denied('check', '排班'), /未知变更 ID/);
+  put(path, 'data-model.md', model);
+  assert.deepEqual(call('check', '排班', '--draft', '--lean').packages[0].databaseChanges, ['D1']);
+  await assert.rejects(request(), /开工批准/);
+  call('approve', key, ...approval);
+  const first = await request();
+  put(path, 'data-model.md', model.replace('timestamp NULL', 'timestamp(6) NULL'));
+  assert.match(denied('claim', key, ...dispatcher, '--at', '1'), /改库清单/);
+  await assert.rejects(request(), /开工批准/);
+  call('hold', key, '--at', '1', '--evidence', '调整时间精度');
+  call('approve', key, ...approval, '--at', '2');
+  await assert.rejects(applyDevelopmentSql(root, first.approvalId, assert.fail), /重新确认 SQL/);
+  const next = await request();
+  let executed = false;
+  await applyDevelopmentSql(root, next.approvalId, () => { executed = true; });
+  assert.equal(executed, true);
+});
+
+test('同一份改库清单按任务包绑定，修订不影响其他包的批准', () => {
+  const { root, path, pack, shared, call, denied } = fixture();
+  for (const name of ['task1-领取', 'task2-查询']) pack(join(path, name));
+  put(path, 'shared.md', shared.replace('Split: v1', '').replace('Database: none 复用现有结构', 'Database: change'));
+  put(path, 'data-model.md', databaseModel(root, 'T03'));
+  assert.match(denied('check', '排班'), /责任任务包/);
+  const model = databaseModel(root, 'T01');
+  put(path, 'data-model.md', model);
+  for (const code of ['T01', 'T02']) call('approve', `backend/排班/${code}`, ...approval);
+  put(path, 'data-model.md', model.replace('历史记录允许为空', '历史记录需回填'));
+  assert.equal(call('context', 'backend/排班/T01').next.action, 'resolve-scope');
+  assert.equal(call('context', 'backend/排班/T02').next.action, 'claim');
+});
 
 function splitSession({ root, call }) {
   const chat = randomUUID();

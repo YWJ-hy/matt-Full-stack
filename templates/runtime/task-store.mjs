@@ -27,8 +27,8 @@ function historyFile(requirement) {
   return `.matt/private/task-history/${name}.json`;
 }
 
-export function loadLedger() {
-  const db = json(root, ledger, { version: 2, tasks: [] });
+export function loadLedger(workspace = root) {
+  const db = json(workspace, ledger, { version: 2, tasks: [] });
   if (![1, 2].includes(db?.version) || !Array.isArray(db.tasks)) throw new Error('无法识别派单记录，请核对 ' + ledger);
   return db;
 }
