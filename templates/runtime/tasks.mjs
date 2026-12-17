@@ -53,7 +53,7 @@ const commands = {
   progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract', 'revision', 'blocker', 'resolved'], deliver: ['at', 'actor', 'evidence'],
   'e2e-prepare': ['candidate', 'deployment', 'target-branch'], 'e2e-record': ['id', 'result', 'observed', 'real', 'evidence'], 'e2e-summary': ['cases'],
   verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch', 'agent', 'run'], merged: ['at', 'actor', 'evidence'],
-  cancel: ['at', 'evidence'], hold: ['at', 'evidence', 'reason'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
+  cancel: ['at', 'evidence'], hold: ['at', 'evidence', 'reason', 'withdraw-contract'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
   'design-hold': ['at', 'revision', 'question', 'option', 'recommendation', 'impact'],
   'design-answer': ['at', 'id', 'revision', 'via'],
   use: ['at', 'actor'], release: ['at', 'actor'],
@@ -598,8 +598,8 @@ function transition(tasks, command, key, options, receipt) {
     if (integration.length) options = { ...options, integration: [...new Set([...integration, ...(options.integration ?? [])])] };
     task = approve(tasks, task, key, options);
     if (plan) {
+      if (task.coverage !== plan.scope) delete task.contract;
       task.coverage = plan.scope;
-      delete task.contract;
       options = { ...options, coverage: plan.scope };
     }
     if (ux) task.ux = ux;
@@ -618,6 +618,10 @@ function transition(tasks, command, key, options, receipt) {
     delete task.designDecision;
   } else if (command === 'hold') {
     required(options.evidence, '暂停或返修依据');
+    if (options['withdraw-contract'] !== undefined) {
+      if (!key.startsWith('backend/') || options['withdraw-contract'] !== task.contract) throw new Error('仅可撤回后端已登记的契约摘要，请核对本单 contract');
+      delete task.contract;
+    }
     task.status = 'held';
   } else if (command === 'transfer') {
     if (task.status !== 'held' || !task.owner) throw new Error('交接执行者前需暂停已有执行任务');

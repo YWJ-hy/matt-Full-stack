@@ -30,6 +30,7 @@ export function prepareTask(root, state, worker, packet, options) {
   const plan = taskSessions(state, { ...options, view: target }, worker);
   if (target === 'review') {
     if (status !== 'working') throw new Error('实现开工后才准备本单派审');
+    if (role === 'frontend' && state.readiness?.contract?.current === false) throw new Error('前端派审前请用 progress --contract 核对当前契约修订');
     const input = required(options.input, '--input 待审 SHA 或补丁路径和摘要');
     if (input === state.review?.revision) throw new Error('该版本已登记阻塞，请核对返修后的候选再派审');
     return { ...common, read, input, reviewers: plan.reviewers,

@@ -54,7 +54,7 @@
 
 **多任务先看预案。** 新完整需求默认 1 项，按可独立验收的业务结果计数，不按前后端或测试拆分。拟拆 2 项起，架构师在原会话列出每项工作简介、涉及端和依赖。建议最多 5 项，超过须说明理由，达到 10 项再给分期建议。可以直接要求「把 T02 合到 T01，T04 下期再做」。架构师更新后重新展示，按提示确认本版才建包。确认拆分不等于批准开工。单项、轻量单、普通单及旧需求续做不加这轮确认。见[拆分预审](templates/matt-full-stack/references/tasks.md#拆分预审)。
 
-完整功能单由架构师直接接收和分析。需求包已有接口、表或交互设计时，按[已有设计的接收规则](templates/matt-full-stack/references/tasks.md#接收已有设计)沿用定稿，集中确认缺项和业务冲突。架构师核对现行代码与旧规则，在 `spec/<需求>/` 按确认范围准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。架构师集中确认业务预期和任务范围。跨端任务由后端通过 `api.md` 交接契约和修订，前后端使用同版定义并行开发。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
+完整功能单由架构师直接接收和分析。需求包已有接口、表或交互设计时，按[已有设计的接收规则](templates/matt-full-stack/references/tasks.md#接收已有设计)沿用定稿，集中确认缺项和业务冲突。架构师核对现行代码与旧规则，在 `spec/<需求>/` 按确认范围准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。架构师集中确认业务预期和任务范围。跨端任务由后端通过 `api.md` 交接契约和修订。契约有效时，后端暂停或返修不阻塞前端独立开发、复审和交付；真实联调和组合验收仍等双端交付。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
 
 开工时可以只批准其中几项。也可以直接在前端或后端 bot 提问、排查、授权局部修复，进展回到发起的会话。两个入口共用派单记录。用 `node .matt/runtime/tasks.mjs list` 查找已有任务，或用 `node .matt/runtime/tasks.mjs context frontend/filters` 查看单个任务的文档、依赖、审查计划和下一步。Orca 追加 `--host orca`。
 

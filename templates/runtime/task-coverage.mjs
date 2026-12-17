@@ -241,7 +241,7 @@ export function readiness(root, tasks, task) {
       const backend = role === 'backend' ? task : findTask(tasks, plan.keys.find(key => key.startsWith('backend/')));
       try {
         const contract = contractVersion(root, task.key);
-        const published = backend?.coverage === task.coverage && ['working', 'delivered'].includes(backend.status) && backend.contract === contract.digest;
+        const published = backend?.coverage === task.coverage && backend.status !== 'canceled' && backend.contract === contract.digest;
         result.contract = { ...contract, published, current: published && task.contract === contract.digest };
       } catch (error) { result.contract = { issue: error.message, published: false, current: false }; }
     }
