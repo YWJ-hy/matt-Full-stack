@@ -22,7 +22,7 @@ function databaseChanges(dir, shared) {
   }
   const model = document(dir, 'data-model.md');
   const changes = rows(model, '变更 ID', 'data-model.md', ['变更 ID', '任务包', '操作', '表名', '用途与原因', '历史数据与上线影响']);
-  const details = rows(model, '明细 ID', 'data-model.md', ['明细 ID', '变更 ID', '字段或对象', '操作', '变更前', '变更后', '说明']);
+  const details = rows(model, '明细 ID', 'data-model.md', ['明细 ID', '变更 ID', '字段或对象', '操作', '变更前', '变更后', '说明'], { groupedBy: '变更 ID' });
   const byChange = Map.groupBy(details.values(), row => row[1]);
   for (const id of byChange.keys()) {
     if (!changes.has(id)) throw new Error(`data-model.md 明细引用了未知变更 ID：${id}`);
@@ -237,6 +237,7 @@ export function readiness(root, tasks, task) {
     const plan = taskPlan(root, task.key, true);
     if (task.coverage !== plan.scope) throw new Error('本包场景、用例、改库清单或依赖范围已变化，请核实授权后 hold 并修订批准');
     const result = { mapping: plan.mapping.filter(item => item.roles.includes(role)), dependencies: plan.inputs.filter(input => input.role === role) };
+    if (role === 'backend' && plan.databaseChanges) result.databaseChanges = plan.databaseChanges;
     if (plan.contract) {
       const backend = role === 'backend' ? task : findTask(tasks, plan.keys.find(key => key.startsWith('backend/')));
       try {

@@ -13,30 +13,35 @@ export function packageIds(dir) {
     .map(entry => packageId(entry.name)).filter(id => /^T\d+$/i.test(id));
 }
 
-export function rows(text, header, file, expected) {
+export function rows(text, header, file, expected, { groupedBy } = {}) {
   const lines = text.split(/\r?\n/).map(line => line.trim());
   const cells = line => line.replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/^`([^`]+)`$/, '$1'));
   const starts = lines.flatMap((line, index) => line.startsWith('|') && cells(line)[0] === header ? [index] : []);
-  const start = starts[0];
-  if (starts.length !== 1 || !lines[start + 1]?.startsWith('|')) throw new Error(`${file} 需要唯一的「${header}」表`);
-  const columns = cells(lines[start]);
-  const width = columns.length;
+  if (!starts.length || (!groupedBy && starts.length !== 1)) throw new Error(`${file} 需要${groupedBy ? '至少一张' : '唯一的'}「${header}」表`);
   const minimum = { '场景 ID': 4, '接单端': 3, '用例 ID': 5, '能力 ID': 4 };
-  if ((expected && columns.join('|') !== expected.join('|')) || width < minimum[header] ||
-      (['接单端', '用例 ID'].includes(header) && columns[1] !== '场景 ID')) {
-    throw new Error(`${file} 请沿用模板的「${header}」表列顺序`);
-  }
-  const divider = cells(lines[start + 1]);
-  if (divider.length !== width || divider.some(value => !/^:?-+:?$/.test(value))) throw new Error(`${file}「${header}」表分隔行无效`);
   const result = new Map();
-  for (let index = start + 2; lines[index]?.startsWith('|'); index++) {
-    const row = cells(lines[index]);
-    if (row.length !== width || row.some(value => !value) || !/^[\p{L}\p{N}_.-]+$/u.test(row[0]) || result.has(row[0])) {
-      throw new Error(`${file}:${index + 1} 请核对列数、空值和重复或无效的${header}：${row[0]}`);
+  for (const start of starts) {
+    const columns = cells(lines[start]);
+    const width = columns.length;
+    if ((expected && columns.join('|') !== expected.join('|')) || width < minimum[header] ||
+        (['接单端', '用例 ID'].includes(header) && columns[1] !== '场景 ID')) {
+      throw new Error(`${file}:${start + 1} 请沿用模板的「${header}」表列顺序`);
     }
-    result.set(row[0], row);
+    const divider = lines[start + 1]?.startsWith('|') ? cells(lines[start + 1]) : [];
+    if (divider.length !== width || divider.some(value => !/^:?-+:?$/.test(value))) throw new Error(`${file}:${start + 2}「${header}」表分隔行无效`);
+    const group = columns.indexOf(groupedBy);
+    let first;
+    for (let index = start + 2; lines[index]?.startsWith('|'); index++) {
+      const row = cells(lines[index]);
+      if (row.length !== width || row.some(value => !value) || !/^[\p{L}\p{N}_.-]+$/u.test(row[0]) || result.has(row[0])) {
+        throw new Error(`${file}:${index + 1} 请核对列数、空值和重复或无效的${header}：${row[0]}`);
+      }
+      first ??= row;
+      if (starts.length > 1 && row[group] !== first[group]) throw new Error(`${file}:${index + 1} 分组后的「${header}」表不能混用不同${groupedBy}`);
+      result.set(row[0], row);
+    }
+    if (!first) throw new Error(`${file}:${start + 1}「${header}」表没有内容`);
   }
-  if (!result.size) throw new Error(`${file}「${header}」表没有内容`);
   return result;
 }
 

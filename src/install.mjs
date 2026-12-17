@@ -17,6 +17,7 @@ import { configFile, readConfigAt, standaloneConfig } from '../skills/github-db-
 const statePath = '.matt/manifest.json';
 // Earlier manifests recorded seed paths only. Upgrade known stock copies, preserving project edits.
 const originalSpecSeeds = {
+  'templates/spec/data-model.md': ['8b8e0683661d3bb4b5b7f4cda2bbcbc35c95589a3bbf150a196bd66bb0893bee'],
   'templates/spec/standard.md': ['d021f92e752a6e444000822a45ba97da0e4adc4b66b07d1d1ba2fae73d0b499b', '9271e64b3f0b4f7fb2f3fa9125967d5ac7a677ec1ecd44960ebe07e9abc57762'],
   'templates/spec/architecture.md': ['4aadf4767f017c2327c6dab41eeb6961250c729a3629c4e183f466c4d5fa69b1'],
   'templates/spec/api.md': ['c4f9872bf9a825d3e5cc7202d7224c9fdf321ee37463cb15ef0e0e946d691ae6', '22d2b0c413bdeb1bf43c889a33dc0d1e65f8445dab7a49e007b5c25f4b022281'],
@@ -33,6 +34,7 @@ const originalSpecSeeds = {
     'f0dd81ea711530c2355859ab4c2fc2d12442eb02cf2ac739355b7e3d27586f21',
     '8691fb3d5077cc2f1be536994767ebab539435436395d01eb8196473ee7f46c3', '6a6f9ba7e659cfe69410f3bdf25740dc5edb48098b9c6695853291931190cc47', '046a04bd2a7a8b8a74ea49c8c0c0d3ce8fc977e3e4d3087690c1d6a490d4bbcb'],
   'templates/spec/shared.md': [
+    'fb0c760cd887bd55b8705c564ca11874dc3293d3674cef8c64e0847235f5363b',
     'd1f18af60a493872414282b4719a5ae69fbf13767ecee88d84b62320663036b6',
     '26bfb967aacec24129f6a01084e4b60c90848ad70d6073a1bd0a086bc91aa721',
     '781ade4d84194c485bcc86e9575dd045a12541b2d7df0589e978978d2c98c763',

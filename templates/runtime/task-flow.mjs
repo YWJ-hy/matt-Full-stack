@@ -61,7 +61,9 @@ function reviewPlan(task, { host, agent, model, effort, models, dual }) {
   const { reviewers, instruction } = sessionPlan(args);
   const retry = review ? `本轮 ${review.round + 1}/${review.limit}，上轮阻塞 ${review.blockers.join('、')}。核对随单 review 的版本、报告及返修差异，逐项给出关闭证据或保留原因。` : '';
   const stage = task.stagePlan ? '按 stagePlan.scope 与 pickup 审本阶段变更及回归。仅获批的 deferred 可延期，不因其未接入返修；核对隔离、权限、契约及替身边界，安全缺陷、虚假通过或本阶段遗漏仍阻塞。' : '';
-  return { reviewers, reviewInstruction: instruction + stage + retry };
+  const changes = task.readiness?.databaseChanges;
+  const database = changes ? `Spec 按 data-model.md 的 ${changes.join('、')} 核对审查范围内的业务示例、各表写入和读回结果与字段约束、实现及脚本是否一致。` : '';
+  return { reviewers, reviewInstruction: instruction + stage + database + retry };
 }
 
 export function implementationSession(role, options, task, worker) {

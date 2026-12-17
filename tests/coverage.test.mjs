@@ -87,6 +87,43 @@ test('改库设计先随开工评审，单字段修订后重新批准并单独�
   assert.equal(executed, true);
 });
 
+test('旧版合并清单可按表和对象分组，保留同版批准且检查所有组', () => {
+  const { root, path, pack, shared, call, denied } = fixture();
+  const key = 'backend/排班';
+  pack(path);
+  put(path, 'shared.md', shared.replace('Database: none 复用现有结构', 'Database: change') + '\n[数据设计 v1 草案](data-model.md)\n');
+  const model = databaseModel(root).replace(/^# .+$/m, '# 数据模型 v1（待评审）')
+    .replace(/^(\| D1 .+)$/m, '$1\n| D2 | root | 新建 | roster_log | 每次领取一条流水 | 不回填 |');
+  const header = model.match(/^\| 明细 ID .+\r?\n\|[-|]+/m)[0];
+  const index = '| K1 | D1 | 领取索引 | 新增 | — | INDEX (claimed_at) | 按时间筛选 |';
+  const log = '| F2 | D2 | roster_id | 新增 | — | int8 非空 | 排班编号 |';
+  const save = suffix => put(path, 'data-model.md', model.replace(/^(\| F1 .+)$/m, `$1\n${suffix}`));
+  save(`${index}\n${log}`);
+  call('approve', key, ...approval);
+  const grouped = `\n#### 索引与约束\n\n${header}\n${index}\n\n### D2 · 领取流水\n\n${header}\n${log}`;
+  save(grouped);
+  assert.deepEqual(call('check', '排班', '--draft').packages[0].databaseChanges, ['D1', 'D2']);
+  const context = call('context', key);
+  assert.equal(context.next.action, 'claim');
+  assert.match(context.reviewInstruction, /data-model\.md.*D1、D2.*读回/);
+  assert.deepEqual(call('audit', '排班').warnings.filter(item => item.code === 'stale-draft').map(item => item.file).sort(), ['data-model.md', 'shared.md']);
+  for (const [invalid, error] of [
+    [grouped.replace('F2 |', 'F1 |'), /重复或无效的明细 ID/],
+    [grouped.replace('F2 | D2', 'F2 | D3'), /未知变更 ID/],
+    [grouped.replace('F2 | D2', 'F2 | D1'), /D2 缺少字段/],
+    [grouped.replace(log, ''), /表没有内容/],
+    [grouped.replace('字段或对象', '对象'), /表列顺序/],
+    [grouped.replace('---', '错误'), /表分隔行无效/],
+    [`${grouped}\n${index.replace('K1', 'K2')}`, /混用不同变更 ID/],
+    [`${grouped}\n\n| 变更 ID | 任务包 |`, /唯一的「变更 ID」表/],
+  ]) {
+    save(invalid);
+    assert.match(denied('check', '排班'), error);
+  }
+  save(grouped.replace('int8 非空', 'int8 可空'));
+  assert.equal(call('context', key).next.action, 'resolve-scope');
+});
+
 test('同一份改库清单按任务包绑定，修订不影响其他包的批准', () => {
   const { root, path, pack, shared, call, denied } = fixture();
   for (const name of ['task1-领取', 'task2-查询']) pack(join(path, name));

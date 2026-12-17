@@ -483,13 +483,13 @@ test('分端规格模板可在仅开发模式使用；升级保留旧规格以�
   manifest.seeded = manifest.seeded.filter(path => !path.startsWith('spec/_templates/')).concat('spec/full-stack.md');
   put(work, '.matt/manifest.json', manifest);
   for (const name of names) unlinkSync(join(work, 'spec/_templates', name));
-  const owned = ['spec/full-stack.md', 'spec/old-ticket.md', 'spec/_templates/frontend.md', 'spec/ticket/shared.md', 'spec/ticket/frontend.md', 'spec/ticket/design/er-v2.md'];
+  const owned = ['spec/full-stack.md', 'spec/old-ticket.md', 'spec/_templates/frontend.md', 'spec/_templates/data-model.md', 'spec/ticket/shared.md', 'spec/ticket/frontend.md', 'spec/ticket/design/er-v2.md'];
   for (const path of owned) put(work, path, `project: ${path}`);
   cli(work, ['update']);
   assert.ok(!existsSync(join(work, 'spec/_templates/shared.md')));
   cli(work, ['update', '--apply']);
   for (const path of owned) assert.equal(get(work, path), `project: ${path}`);
-  for (const name of names.filter(name => name !== 'frontend.md')) assert.equal(get(work, `spec/_templates/${name}`), get(source, `templates/spec/${name}`));
+  for (const name of names.filter(name => !owned.includes(`spec/_templates/${name}`))) assert.equal(get(work, `spec/_templates/${name}`), get(source, `templates/spec/${name}`));
   assert.ok(!existsSync(join(work, 'spec/ticket/backend.md')));
   assert.ok(!existsSync(join(work, 'spec/ticket/data-model.md')));
   assert.match(cli(work, ['update']), /changes=0/);
@@ -502,6 +502,10 @@ test('需求模板要求本地 spec 自包含，并记录垂直任务和真实�
   const acceptance = get(source, 'templates/spec/acceptance.md');
   const workflow = get(source, 'templates/matt-full-stack/references/tasks.md');
   const architect = get(source, 'templates/orca/roles/architect.md');
+  const model = get(source, 'templates/spec/data-model.md');
+  assert.match(model, /设计概述[\s\S]*数据表及职责[\s\S]*实体关系[\s\S]*核心业务场景与数据变化[\s\S]*方案取舍[\s\S]*数据库变更概览[\s\S]*数据表结构设计/);
+  assert.match(model, /单字段或索引可只写/);
+  assert.match(model, /明细 ID 全需求唯一/);
 
   assert.match(shared, /用户场景/);
   assert.match(shared, /关键业务决定/);

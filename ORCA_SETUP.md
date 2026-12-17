@@ -137,7 +137,7 @@ node bin/matt-orca.mjs apply --workspace "$project"
 
 需要 Backend 执行开发 SQL 时，在私有配置填入 `developmentWriteConnectionString` 后运行上述安装步骤，并新开 Backend 聊天。旧配置可继续只读使用。写连接必须指向已确认的开发库，包含明确的账号、主机和库名，可指定端口和 `sslmode`。项目确认复用已有连接时可以填入同一 URL。保持真实密码只在本机私有配置内。
 
-涉及改库时，Backend 在开工评审前只读核实现状并提出设计，架构师向用户展示需求根 `data-model.md` 中的改库清单。获批后，Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。
+涉及改库时，Backend 在开工评审前只读核实现状并提出设计。架构师用需求根 `data-model.md` 先解释业务目的与表的职责，复杂设计用实例说明操作前后各表的变化和方案取舍，再展示逐表变更和风险。获批后，Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。
 
 GitHub 改库登记只读共同父目录 `.matt/workflow.json` 的 `issueTracker`，复用 `repository`。`dbChanges` 省略时跟随总开关，`dbChanges.enabled: false` 单独关闭登记。共用开发库的成员保持 `dbChanges.database` 别名一致（默认 `development`）。升级保留原开关；核对预览、更新 Backend Skill 后，在完整 `doctor --json` 的 `database.githubRegistry` 确认结果。
 

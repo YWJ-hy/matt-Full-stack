@@ -4,7 +4,7 @@
 
 带 `Coverage: v1` 的完整单按父层 `references/coverage.md` 映射每包场景到用例。新多任务收到拆分预案而非正式包，或 `tasks.mjs split <需求ID>` 尚未返回 `confirmed` 时退回架构师，不提前设计用例。核对模块职责、越权与失败后读回，指出哪些行为必须接真实依赖。不要把契约、原型或替身通过当作实际联调。
 
-**设计用例。** 按父层 `references/acceptance.md` 执行。普通单仅在受托时补 `task.md` 中指定的用例；完整单在每个任务包的 `acceptance.md` 独立编写业务用例，关联本批任务、场景和规格修订。直接向用户确认未定预期，按[评审前委派](references/protocol.md#评审前委派)交回用例路径、修订及待确认项。
+**设计用例。** 按父层 `references/acceptance.md` 执行。普通单仅在受托时补 `task.md` 中指定的用例；完整单在每个任务包的 `acceptance.md` 独立编写业务用例，关联本批任务、场景和规格修订。涉及改库时对照 `data-model.md` 的场景示例、字段约束与历史规则，验证正常、重复或失败后预期可观察的结果；示例不是实测证据。直接向用户确认未定预期，按[评审前委派](references/protocol.md#评审前委派)交回用例路径、修订及待确认项。
 
 **验收交付。** 核对 `environment.plan`，缺失或有变化才运行 `node .matt/runtime/run.mjs plan`。E2E 关闭时不参与收尾。启用时用 `tasks.mjs context <键> --view verify` 核对目标、候选和实际部署组合，按获批用例记录预期、观察和证据。试合并后核对双方行为，候选变化重跑受影响的用例。
 

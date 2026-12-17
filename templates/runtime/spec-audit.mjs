@@ -41,7 +41,9 @@ export function auditSpec(root, id, tasks) {
       if (raw.startsWith('<!-- /matt:progress -->')) managed = false;
       if (fence || managed) continue;
       const content = raw.replace(/`[^`]*`/g, '').trim();
-      if (active && (/^# .*草案/.test(content) || /尚?未获(?:得)?开工批准|尚未授权开工|当前未获批/.test(content))) {
+      const draftDesign = (name === 'data-model.md' && /^# .*待评审/.test(content)) ||
+        (name === 'shared.md' && /\[[^\]]*(?:待评审|草案)[^\]]*\]\((?:\.\/)?data-model\.md(?:#[^)]*)?\)/.test(content));
+      if (active && (draftDesign || /^# .*草案/.test(content) || /尚?未获(?:得)?开工批准|尚未授权开工|当前未获批/.test(content))) {
         warn(file, 'stale-draft', '已有任务获批，核对草案或未批准表述是否过期', line);
       }
       if (name === 'delivery.md' && /^#{1,6}\s+.*(?:候选\s*[0-9a-f]{7,}|复审|返修复测|第.+轮.*审查|启动回执|构建日志)/i.test(content)) {
