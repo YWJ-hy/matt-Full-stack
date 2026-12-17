@@ -32,4 +32,4 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 - **前后端执行方式**：先看 `environment.session.implementationMode` 和本单 `next`。`worker` 必须 `begin` 委派实现、自测与返修，主会话不写代码，启动失败不得切回主会话。`direct` 仅主会话 `start`。`auto` 默认 `start`，复杂或并行任务可在开工前选 `begin`。返修沿用原执行者、原树；有 `resumeWorker` 只续接原 worker。
 - **仅委派和独立派审**：用 `prepare --for worker|review --host orca` 核对启动资格，补查配置用 `context <键> --host orca --view worker` 或 `--view review`。临时覆盖实现 worker 用 `sessions.mjs <角色> --host orca` 加 `--agent`、`--model`、`--effort`；任务命令上这三项覆盖派审。新建只传 `workerArgs`，不重复加 `workerModelArgs`。
 - 实现、返修和每位 reviewer 的启动或续接正文都要写入 CodeGraph 指令。优先原样传 `prepare` 或 `sessions.mjs` 的 `instruction`。复用接单或 `context` 时取 `session.instruction`，派审取与 `reviewers` 同级的 `reviewInstruction`。每人只传一次，不只传路径，不加进 `workerArgs`。
-- 实现、返修、试合并及只审查均由本端按 `references/review.md` 派独立只读审查。遵循 `references/ux.md` 适用限制。同版同接收人只报变化、证据、风险及下一步；换人或换版补齐依据，审批和实际回执不可省。
+- 实现、返修、试合并及只审查均由本端按 `references/review.md` 派独立只读审查。首审全量，局部返修增量复审，只返修阻塞项，三轮仍阻塞暂停请用户决策。遵循 `references/ux.md` 适用限制。同版同接收人只报变化、证据、风险及下一步；换人或换版补齐依据，审批和实际回执不可省。

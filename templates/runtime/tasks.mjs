@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { digest, encode, json, read, safePath, write } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
-import { advance, deliveryReport, implementationSession, nextStep, taskSessions } from './task-flow.mjs';
+import { advance, deliveryReport, extendReview, implementationSession, nextStep, recordReview, taskSessions } from './task-flow.mjs';
 import { configuredMode } from './sessions.mjs';
 import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { splitReview } from './task-split.mjs';
@@ -30,7 +30,7 @@ import { checkTaskRole, notifyBot, orcaCaller, requireRole } from './orca-access
 import { botRoute, chatTitle } from './orca-chat.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent'];
+const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent', 'review-extension'];
 const reviewFlags = ['dual', 'host', 'agent', 'model', 'effort', 'models'];
 const progressStages = ['implementation', 'test', 'review'];
 const taskStatuses = ['approved', 'claimed', 'sent', 'accepted', 'working', 'held', 'delivered', 'canceled'];
@@ -47,10 +47,10 @@ const commands = {
   check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
   prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
-  complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
+  complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'resolved', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence', 'chat'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
-  progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract'], deliver: ['at', 'actor', 'evidence'],
+  progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract', 'revision', 'blocker', 'resolved'], deliver: ['at', 'actor', 'evidence'],
   'e2e-prepare': ['candidate', 'deployment', 'target-branch'], 'e2e-record': ['id', 'result', 'observed', 'real', 'evidence'], 'e2e-summary': ['cases'],
   verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch', 'agent', 'run'], merged: ['at', 'actor', 'evidence'],
   cancel: ['at', 'evidence'], hold: ['at', 'evidence', 'reason'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
@@ -474,6 +474,7 @@ function approve(tasks, task, key, options) {
     tasks.push(task);
   }
   if (!task.returns.includes(origin)) task.returns.push(origin);
+  extendReview(task, options['review-extension']);
   Object.assign(task, { basis, needs, integration, status: 'approved' });
   if (tier) task.tier = tier;
   delete task.inputs;
@@ -630,6 +631,7 @@ function transition(tasks, command, key, options, receipt) {
     dispatch(tasks, task, command, options);
   }
   const event = { command, ...options, time: new Date().toISOString() };
+  recordReview(task, event);
   if (command === 'claim' && !task.history.some(prior => prior.command === 'claim')) {
     event.roleConstraints = roleConstraints(root, task.key.split('/')[0]);
   }
@@ -793,7 +795,7 @@ function withLock(name, operation) {
 function briefTask(task) {
   const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
     integrationIssue, acceptance, merge, next } = task;
-  return { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
+  return { key, version, status, tier, claimId, dispatcher, owner, tree, review: task.review, developmentBlockedBy, integrationBlockedBy,
     scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, implementationMode: task.implementationMode, handoffRevision: task.handoffRevision, notifications: task.notifications, issueSync: task.issueSync };
 }
 
@@ -855,7 +857,7 @@ function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === '--help') return `tasks.mjs <命令> --help\n${Object.keys(commands).join(' ')}`;
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer'];
+  const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer', 'blocker', 'resolved'];
   if (!commands[command].includes('host')) multiple.push('agent');
   const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'real', 'cases', 'report', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (['progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'].includes(command)) flags.push(['issue-summary', { type: 'string' }]);
@@ -1072,7 +1074,7 @@ function execute(command, positionals, values, lean) {
       return result;
     });
     const result = inspect(db.tasks, changed);
-    if (['dispatch', 'claim', 'begin', 'start', 'complete'].includes(command)) {
+    if (['dispatch', 'claim', 'begin', 'start', 'complete'].includes(command) || command === 'progress' && values.blocker) {
       result.next = nextStep(result, { integrationIssue: integrationIssue(root, changed) });
       if (implementationMode) {
         result.implementationMode = implementationMode;

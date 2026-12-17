@@ -18,7 +18,7 @@ const help = {
   finalize: ['只读汇总交付、验收和未决项'], claim: ['认领已批准任务 → claimId、handoffRevision、next；责任端按 --guide 继续开工', 'at actor'],
   sent: ['登记已核实送达', 'at actor claim-id evidence'], receipt: ['登记送达不明，先核对再续接', 'at actor claim-id evidence'],
   accept: ['接单，不登记启动', 'at actor claim-id'], start: ['主会话直接开工；隔离时写代码前用 progress --tree 登记工作树', 'at actor claim-id'],
-  progress: ['登记阶段进展、实际树或契约', 'at actor evidence'], deliver: ['仅旧未分档任务交付', 'at actor evidence'],
+  progress: ['登记阶段、树或契约；审查仍阻塞时合并两轴一次传 --stage review --revision 和全部 --blocker，三轮仍阻塞自动暂停', 'at actor evidence'], deliver: ['仅旧未分档任务交付', 'at actor evidence'],
   notify: ['责任端复核下游通知；对已自行认领但未接单的下游提醒原会话续接，每次认领仅一次'],
   'e2e-prepare': ['Orca Quality 提取同包用例 → mode、run、workerArgs、read；不启动', 'candidate deployment'],
   'e2e-record': ['记录本批观察 → next；retry-read 只准重新观察一次，不重放写操作', 'id result observed'],
@@ -36,6 +36,8 @@ const descriptions = {
   'issue-summary': '工单可见的进展、阻塞及下一步，不含私有证据', 'notes-file': '相对 .matt/private 的完整结构化进度文件',
   compact: '核实摘要并备份旧交付记录后仅保留工单入口',
   basis: '批准范围、修订和来源', 'return-to': '原用户会话 ID', needs: '开工依赖键', integration: '组合依赖键',
+  'review-extension': '仅轮次耗尽后，用户明确同意再审一轮的证据',
+  blocker: '本轮未解决的阻塞 ID，如 R01；不含建议', resolved: '已核实关闭的上轮阻塞 ID，报告附证据',
   at: '当前 version', tier: 'fast|standard|full', actor: '实际操作会话 ID', 'claim-id': '本次 claimId',
   chat: 'Orca 私聊 --full 回执中的 message.to_handle',
   brief: '摘要，不含完整交接材料', lean: '精简 JSON；relativeFiles 相对 specs，sceneCases 按场景列用例',
@@ -67,6 +69,7 @@ export function commandHelp(command, flags) {
   if (command === 'e2e-record') Object.assign(labels, { id: '用例 ID', result: 'passed|failed|unverified|retry-read', evidence: '相对 .matt/reports/<run>/ 的文件路径，用 / 分隔；passed 必填' });
   if (flags.some(([name]) => name === 'host')) labels.agent = '工具名（派审覆盖）';
   if (command === 'complete') labels.revision = '交付 SHA 或补丁摘要';
+  if (command === 'progress') labels.revision = '本轮阻塞候选 SHA 或补丁摘要';
   if (command.startsWith('design-')) labels.revision = '方案修订';
   if (command === 'prepare') labels.tests = '本单测试边界';
   if (command === 'list') labels.role = 'frontend|backend';
@@ -100,6 +103,7 @@ export function guideTask(task, options) {
     case 'complete': {
       const { host, agent, model, effort, models, dual } = options;
       suggest('complete', { actor: owner, host, agent: host ? agent : undefined, model, effort, models, dual }, ['revision', 'tests', 'standards', 'spec', 'reviewer', 'evidence']);
+      if (task.review) next.requires.push('resolved');
       return;
     }
     case 'verify':
@@ -158,7 +162,7 @@ export function leanOutput(command, result) {
 
 export function taskView(task, view) {
   const { key, version, status, tier, next, readiness, developmentBlockedBy, integrationBlockedBy, integrationIssue } = task;
-  const common = { key, version, status, tier, next, readiness: leanMapping(readiness), developmentBlockedBy, integrationBlockedBy, integrationIssue };
+  const common = { key, version, status, tier, next, review: task.review, readiness: leanMapping(readiness), developmentBlockedBy, integrationBlockedBy, integrationIssue };
   if (view === 'verify') {
     const { candidate, targets, acceptance, dispatcher, deliveryEvidence, e2e, integration } = task;
     return { ...common, candidate, targets, acceptance, dispatcher, deliveryEvidence, e2e, integration };

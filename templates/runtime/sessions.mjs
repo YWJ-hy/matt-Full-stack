@@ -19,9 +19,9 @@ export function codegraphInstruction(role) {
   const implementation = repoRoles.includes(role);
   if (!implementation && role !== 'architect' && role !== 'review' && !reviewRoles.includes(role)) return;
   const lookup = 'CodeGraph 优先。逐仓在实际工作树根目录核对本树回执，缺回执且有 .codegraph/、CODEGRAPH_DIR 指定目录或 codegraph.json 才查 codegraph status --json .。索引匹配本树和目标版本时先用 codegraph query <符号>、codegraph callers <符号>、codegraph impact <符号> 定位，再读源码核实。未启用、不可用、版本不符或结果不足时用 rg 和源码。';
-  if (implementation) return `${lookup}仅本树索引可用时，修改后按需 codegraph sync .，再用 codegraph affected <改动文件...> 找回归测试。照常跑测试。`;
+  if (implementation) return `${lookup}仅本树索引可用时，修改后按需 codegraph sync .，再用 codegraph affected <改动文件...> 找回归测试。自测通过且已获本地提交授权时，在独立任务分支仅提交本单改动，否则固定补丁。返修只处理阻塞项，保留上轮版本，不推送或合回。`;
   const scope = role === 'architect' ? '只查本项目绑定的前后端、项目文档和用户提供的材料。提及旧系统不授权跨项目查找。未经用户明确授权，不探测外部目录、不列举 Orca 项目。' : '';
-  const evidence = role === 'architect' ? '按仓交回调查 SHA、路径、符号与未核实项，区分文档转述和源码实证。' : '独立核实本轴完整差异或补丁，基线索引不能代表候选。';
+  const evidence = role === 'architect' ? '按仓交回调查 SHA、路径、符号与未核实项，区分文档转述和源码实证。' : '首审独立核实本轴完整差异或补丁，一次报齐，基线索引不能代表候选。局部返修默认增量复审，按原编号验证阻塞项、两版差异及影响范围内的回归；缺原报告、范围不明或风险变化按审查指南升级全审。区分阻塞与建议、返修回归与首审遗漏。';
   return `${scope}只读，限用现成索引，禁止初始化或同步索引。${lookup}${evidence}`;
 }
 

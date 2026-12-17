@@ -10,6 +10,8 @@
 
 日常派单和同版交接见[认领、派发和回执](claims.md)。
 
+**审查暂停。** `context` 有 `review` 时核对上轮版本、报告、阻塞 ID 和轮次。按[问题和轮次](review.md#问题和轮次)登记未通过的审查，不能用普通 `hold` 代替。达到上限后先停止原执行者，等用户明确同意再审，按下文第 5 步重新批准时另附 `--review-extension <同意再审一轮的证据>`。原授权不能代替本次决定。
+
 **可选统计。** 在已有 `progress` 回执上附 `--stage test`、`--stage review` 或 `--stage implementation` 表示进入该阶段。返修暂停用 `hold --reason rework`，普通阻塞用 `--reason blocked`。`dispatch`、`approve`、`progress`、`verify` 可重复附 `--agent <实际ID>` 补记调查、设计和验收等参与者。`finalize` 的 `stageMs` 仅累加两次阶段切换之间的墙钟毫秒，含等待，未结束区间不计；`metrics.recordedAgents` 按 worker、reviewer 和补记 ID 去重，`reworks` 只计明确标注的返修。未登记的数据不推算，零不代表没有成本。
 
 ## 分步操作与恢复

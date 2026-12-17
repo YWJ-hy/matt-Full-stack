@@ -18,7 +18,7 @@ export function prepareTask(root, state, worker, packet, options) {
   const info = checkoutInfo(role, required(options.checkout, '--checkout 实际根目录'), required(options.base, '--base 起始 SHA'));
   const runtime = join(root, '.matt/runtime/tasks.mjs');
   const read = [runtime, 'handoff', key, '--revision', revision, '--lean'];
-  const common = { key, claimId, revision, tier: state.tier, basis, scope, tests, returns, dispatcher, owner, tree, checkout: info.checkout, base: info.base };
+  const common = { key, claimId, revision, tier: state.tier, basis, scope, tests, returns, dispatcher, owner, tree, checkout: info.checkout, base: info.base, review: state.review };
   const rule = '只调用工作流命令；参数查子命令 --help，不读脚本源码。核实同版授权和相关文件；截断须继续检查，缺证据标未验证。';
   if (target === 'dispatch') {
     if (status !== 'claimed') throw new Error('仅为本次认领准备派单；已派任务先核对原消息');
@@ -30,7 +30,9 @@ export function prepareTask(root, state, worker, packet, options) {
   const plan = taskSessions(state, { ...options, view: target }, worker);
   if (target === 'review') {
     if (status !== 'working') throw new Error('实现开工后才准备本单派审');
-    return { ...common, read, input: required(options.input, '--input 待审 SHA 或补丁路径和摘要'), reviewers: plan.reviewers,
+    const input = required(options.input, '--input 待审 SHA 或补丁路径和摘要');
+    if (input === state.review?.revision) throw new Error('该版本已登记阻塞，请核对返修后的候选再派审');
+    return { ...common, read, input, reviewers: plan.reviewers,
       instruction: `用 node 执行 read。${plan.reviewInstruction}核对规范和规格，报告版本、证据、遗留项。${rule}` };
   }
   const { instruction, ...session } = plan.session;

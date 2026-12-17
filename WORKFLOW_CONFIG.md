@@ -165,6 +165,8 @@ node .matt/runtime/tasks.mjs history orders --stage review
 - Orca 前后端按[执行模式](#前后端执行模式)和本单 `next` 开工。`environment.session.mode: direct` 用 `start`，不返回实现 worker 启动参数；`mode: worker` 用 `begin`。返修已有 `resumeWorker` 时只续接原 worker。主会话和 worker 都按角色的 `worktree` 设置隔离，均须独立派审。
 - `context <键> --view worker|review|verify` 只查本步启动、派审或验收组合，Orca 派发加 `--host orca`。不代替接单或首次交接。`intake`、`context`、`dispatch`、`claim`、`start`、`begin` 可加 `--guide` 取 `next.args` 与 `next.requires`，用真实值补齐参数，版本冲突先重查，不自动执行或重试。
 - `prepare <键> --for dispatch|worker|review` 按父层 `references/claims.md` 准备同版材料，不派发。`begin --receipt` 校验已有 Orca 启动回执再登记；`complete --dry-run` 复用交付检查但不更新版本。检查不代表验收、批准或测试。
+- 分档实现单按 `references/review.md` 合并同一候选的两轴报告。仍阻塞时用 `progress --stage review --revision <SHA或补丁摘要>`，重复 `--blocker <ID>` 列全阻塞，逐项 `--resolved <ID>` 关闭上轮问题。通过时直接 `complete` 并逐项 `--resolved`。`context <键> --view review` 可查上轮 `review` 的版本、证据、问题和轮次。三轮仍阻塞自动 `held`，用户明确同意后重新批准时加 `--review-extension <证据>` 仅续一轮。
+- 升级无需改配置。只登记 `--stage review` 不计轮，运行器不从旧的阶段或返修记录推算轮次。在途任务先人工核对已有报告和累计轮次，已到上限就暂停，不因升级重新获得三轮。
 - `node .matt/runtime/review.mjs <prepare|check|worktree|merge> --help` 分别给出补丁制备、同版复核、隔离树与合并预检入参。仅处理明确指定的文件，路径用仓内相对路径和 `/`，补丁留在 `.matt/private/reviews/`。合并检查依赖 Git 的 `merge-tree --write-tree`，不支持时使用隔离试合并。不合回、不清理用户工作树。
 
 在共同父目录用 `node .matt/runtime/tasks.mjs` 执行以下子命令。旧索引可继续使用，原命令默认输出不变。

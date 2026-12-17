@@ -6,7 +6,50 @@ function evidence(value, field) {
   return value;
 }
 
+function exhausted(review) {
+  return review && review.round >= review.limit;
+}
+
+export function extendReview(task, approval) {
+  if (exhausted(task.review)) {
+    evidence(approval, '--review-extension 用户明确同意再审一轮的证据');
+    task.review.limit++;
+  } else if (approval !== undefined) throw new Error('仅在审查轮次耗尽后可追加一轮');
+}
+
+export function recordReview(task, event) {
+  const passing = event.command === 'deliver' && event.reviewers;
+  if (!passing) {
+    if (event.command !== 'progress' || !(event.blocker || event.resolved || event.revision !== undefined)) return;
+    if (!task.tier || task.status !== 'working' || event.stage !== 'review' || !event.blocker || event.tree !== undefined || event.contract !== undefined) {
+      throw new Error('分档任务开工后用 progress --stage review --revision <版本> --blocker <ID> 单独登记阻塞轮次');
+    }
+  }
+  const previous = task.review;
+  const revision = evidence(event.revision, '--revision 本轮候选 SHA 或补丁摘要');
+  if (revision === previous?.revision) throw new Error('该候选已登记阻塞，请合并两轴报告，返修后核对新版本');
+  const blockers = event.blocker ?? [];
+  const resolved = event.resolved ?? [];
+  const ids = [...blockers, ...resolved];
+  if (ids.some(id => !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id)) || new Set(ids).size !== ids.length) {
+    throw new Error('问题 ID 应为 R01 等不重复编号，不可同时阻塞和关闭');
+  }
+  const open = previous?.blockers ?? [];
+  for (const id of resolved) if (!open.includes(id)) throw new Error(`上轮没有阻塞项 ${id}`);
+  for (const id of open) if (!ids.includes(id)) throw new Error(`遗漏上轮阻塞项 ${id}，请保留或核实后用 --resolved 关闭`);
+  event.reviewRound = (previous?.round ?? 0) + 1;
+  event.reviewLimit = previous?.limit ?? 3;
+  if (passing) {
+    delete task.review;
+    return;
+  }
+  task.review = { round: event.reviewRound, limit: event.reviewLimit, revision, blockers, evidence: event.evidence };
+  if (exhausted(task.review)) task.status = 'held';
+}
+
 function reviewPlan(task, { host, agent, model, effort, models, dual }) {
+  const review = task.review;
+  if (exhausted(review)) return { reviewers: [], reviewInstruction: '审查轮次已耗尽，暂停并请用户决策。' };
   const args = ['review', '--tier', task.tier ?? 'full'];
   if (dual) args.push('--dual');
   if (host !== undefined) args.push('--host', host, '--repo', task.key.split('/')[0]);
@@ -15,7 +58,8 @@ function reviewPlan(task, { host, agent, model, effort, models, dual }) {
   if (effort !== undefined) args.push('--effort', effort);
   if (models !== undefined) args.push('--models', models);
   const { reviewers, instruction } = sessionPlan(args);
-  return { reviewers, reviewInstruction: instruction };
+  const retry = review ? `本轮 ${review.round + 1}/${review.limit}，上轮阻塞 ${review.blockers.join('、')}。核对随单 review 的版本、报告及返修差异，逐项给出关闭证据或保留原因。` : '';
+  return { reviewers, reviewInstruction: instruction + retry };
 }
 
 export function implementationSession(role, options, task, worker) {
@@ -47,7 +91,9 @@ export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e }
   if (task.cleanup?.state === 'pending') return next('confirm-cleanup', '由原清理会话核对现场后登记 removed 或 retain');
   if (task.cleanup?.state === 'removed' || task.status === 'canceled') return next('stop', '停止执行，核对遗留事项和回报会话');
   if (task.designDecision) return next('design-answer', '等待原用户会话确认当前方案修订');
-  if (task.status === 'held') return next('resolve-hold', '核实暂停原因，按授权重新批准后续接原树');
+  if (task.status === 'held') return next('resolve-hold', exhausted(task.review)
+    ? '审查轮次已耗尽，停止返修和派审。用户明确同意后重新批准时用 --review-extension 登记再审一轮的证据'
+    : '核实暂停原因，按授权重新批准后续接原树');
   const state = task.readiness;
   if (scopeIssue || state?.issue) return next('resolve-scope', scopeIssue ?? state.issue);
   const missing = pendingInput(state, 'development');
@@ -66,7 +112,8 @@ export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e }
       return next(task.key.startsWith('backend/') ? 'publish-contract' : 'confirm-contract',
         state.contract.issue ?? '核对 api.md 后以 progress --contract 登记当前摘要和证据');
     }
-    return task.tier ? next('complete', '实现、测试和独立两轴审查通过后登记同版证据') : next('deliver', '按原交接约定核实本端交付');
+    if (task.review) return next('complete', '仅返修阻塞项，复测后增量复审。仍阻塞用 progress --stage review --revision … --blocker …；通过才 complete，逐项 --resolved');
+    return task.tier ? next('complete', '自测后有授权的独立任务分支先本地提交，否则固定补丁。首审两轴通过后交付，仍阻塞用 progress --stage review --revision … --blocker …') : next('deliver', '按原交接约定核实本端交付');
   }
   if (state?.contract?.current === false) return next('resolve-scope', '交付契约已失效，请先核实换版影响并按原键返修');
   if (task.integrationBlockedBy.length) return next('wait-integration', '等待组合依赖，不能单端登记验收通过');
@@ -106,6 +153,7 @@ export function advance(command, options, task, step) {
   }
   if (command === 'complete') {
     if (!task) throw new Error('缺少此任务的批准或明确修复授权记录');
+    if (exhausted(task.review)) throw new Error('审查轮次已耗尽，须暂停并请用户决策');
     for (const name of ['revision', 'tests', 'standards', 'spec']) evidence(options[name], `--${name}`);
     const { reviewer = [], models, model, agent, effort, host, ...delivery } = options;
     const minimum = reviewPlan(task, options).reviewers.length;
@@ -140,7 +188,8 @@ function durations(events) {
     const time = Date.parse(event.time);
     if (stage && time >= since) elapsed[stage] = (elapsed[stage] ?? 0) + time - since;
     if (event.command === 'design-hold' && stage !== 'held') resume = stage;
-    stage = event.command === 'design-answer' ? resume : event.stage ?? stages[event.command];
+    if (event.blocker) stage = event.reviewRound === event.reviewLimit ? 'held' : 'implementation';
+    else stage = event.command === 'design-answer' ? resume : event.stage ?? stages[event.command];
     since = time;
   }
   return elapsed;
@@ -151,7 +200,7 @@ export function deliveryReport(tasks, requirement, events, summarize) {
   const agents = new Set();
   let reworks = 0;
   for (const event of events) {
-    if (event.command === 'hold' && event.reason === 'rework') reworks++;
+    if ((event.command === 'hold' && event.reason === 'rework') || (event.blocker && event.reviewRound < event.reviewLimit) || event['review-extension']) reworks++;
     if (event.worker) agents.add(event.worker);
     for (const reviewer of event.reviewers ?? []) agents.add(reviewer.id);
     for (const id of [...(event.reviewer ?? []), ...(event.agent ?? [])]) agents.add(id);
@@ -160,9 +209,9 @@ export function deliveryReport(tasks, requirement, events, summarize) {
     const history = records.get(task.key);
     const current = summarize(task);
     const event = task.status === 'delivered' && history.find(item => item.version === task.deliveryVersion && item.command === 'deliver');
-    const delivery = event?.revision ? { revision: event.revision, tests: event.tests, standards: event.standards,
+    const delivery = event?.revision ? { revision: event.revision, reviewRound: event.reviewRound, tests: event.tests, standards: event.standards,
       spec: event.spec, reviewers: event.reviewers ?? event.reviewer, unchecked: event.unchecked ?? null } : null;
-    return { ...current, version: task.version, tier: task.tier ?? null, delivery, stageMs: durations(history),
+    return { ...current, version: task.version, tier: task.tier ?? null, review: task.review, delivery, stageMs: durations(history),
       cleanup: task.cleanup?.state ?? 'unrecorded', users: task.users ?? [] };
   });
   return { requirement, tasks: rows, metrics: { recordedAgents: agents.size, reworks } };

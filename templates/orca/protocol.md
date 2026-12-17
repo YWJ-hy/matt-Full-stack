@@ -43,9 +43,9 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --
 只有对应 Frontend / Backend 核实同版 `claimId`、`--revision` 后开工。直收及等待依赖的已批准单由本端在专属会话 `claim --guide`，不向自己发信。核对返回的 `handoffRevision`、`implementationMode`，本轮按 `next` 继续，不得停在认领或接单。收到续接提醒时先查 `intake <键> --guide`，沿用原认领；已有启动回执先核实，禁止重复开工。旧单缺修订时核对原交接约定。无法继续须报告阻塞原因。
 
 - **执行选择**：按接单回执 `environment.session.implementationMode` 和 `next` 办理，所有档位一致。`worker` 必须 `begin` 委派；`direct` 只许 `start`；`auto` 默认 `start`，确需独立上下文或并行时可在开工前选 `begin`。已选执行者优先于新配置。每键只允许一个写入者。
-- **委派实现**：主会话负责调查、技术方案、范围和验收标准，`begin` 接单后按下文准备 worker。编写代码、测试、自测与返修都交给 worker，主会话不代写。`accepted` 先核对启动回执，失败或不明时报告阻塞，禁止改为主会话开发。`resumeWorker` 只续接原执行者。连续两轮返修仍未解决，主会话先分析失败证据、调整方案，再交回原 worker；超出批准范围先暂停确认。交付核对关键变更、测试证据和审查结论，不重复整轮审查。
+- **委派实现**：主会话负责调查、技术方案、范围和验收标准，`begin` 接单后按下文准备 worker。编写代码、测试、自测与返修都交给 worker，主会话不代写。`accepted` 先核对启动回执，失败或不明时报告阻塞，禁止改为主会话开发。`resumeWorker` 只续接原执行者。超出批准范围先暂停确认。交付核对关键变更、测试证据和审查结论，不重复整轮审查。
 - **直接实现**：主会话 `start` 后按 `session.instruction` 实现、自测。隔离时先按父层 `references/worktrees.md` 建树或续用原树，用 `progress --tree` 登记实际回执后再写入。不准备实现 worker。
-- **两种路径都要独立审查**：本端固定版本后 `prepare --for review`，按独立报告及测试证据 `complete`。返修复用原执行者和原树，复审仍独立。用户确认和跨端问题由本端 Bot 直接沟通。
+- **两种路径都要独立审查**：自测后，有授权的独立任务分支先本地提交，否则固定补丁，再 `prepare --for review`。按父层 `references/review.md` 首审全量、局部返修增量复审。两轴合为一轮，有阻塞用 `progress --stage review --revision … --blocker …` 登记，只将阻塞项交原执行者在原树返修，复审仍独立。三轮仍阻塞立即暂停，分析证据、请用户决策，禁止自动续派。两轴通过后按报告及测试证据 `complete`，逐项 `--resolved`。用户确认和跨端问题由本端 Bot 直接沟通。
 
 `progress --contract`、`complete` 后看 `notifications`。运行器对已批准且解阻的另一端、启用 E2E 的普通或完整单就绪组合定向发送一次通知。`blocked` 表示登记已完成但通知受阻，核实实际消息后用 `tasks notify <上游键>` 复查，不重交付；送达不明不自动重发。复查时，下游自行认领后仍为 `claimed` 且依赖仍有效，给原认领会话一次续接提醒。不要轮询。已有接单者的契约修改、缺陷或其他依赖直接联系受影响者。E2E 关闭时各端登记 `not-run`；启用时轻量单由本端验证，普通和完整单由 Quality 核实后 `verify`，缺陷直接交责任端。合回、清理另取授权，由本端办理。
 
