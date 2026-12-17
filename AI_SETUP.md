@@ -39,7 +39,7 @@ node $matt init
 
 末次预览的 `changes=0` 表示工具文件同步完成。核对 `.matt/workspace.json` 的前后端仓库，并用 `node .matt/runtime/sessions.mjs` 检查派单角色设置。
 
-需求进度默认在本地记录，不要求 GitHub。仅当用户确认允许向指定私有仓库自动同步业务摘要、标签和进度评论时，在 `init` 或 `update` 的预览和应用中都加 `--github-issues OWNER/REPO`，停用用 `--github-issues off`。配置不创建仓库，安装时不联网同步。旧匿名配置需重新确认或停用，不能代选。见[需求进度与可选 GitHub Issues](WORKFLOW_CONFIG.md#需求进度与可选-github-issues)。
+需求进度默认在本地记录，不要求 GitHub。确认允许向指定私有仓库同步业务摘要、标签、进度评论和改库登记后，在 `init` 或 `update` 的预览和应用中都加 `--github-issues OWNER/REPO`，用 `--github-issues off` 同时停用。仅授权需求跟踪时，在 `.matt/workflow.json` 明确设 `issueTracker.dbChanges.enabled: false`。旧项目升级保留原开关，旧匿名配置或分仓冲突须用户确认，不能代选。安装不创建仓库、不联网同步。见[同仓配置](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。
 
 显式启用 Impeccable 会复用前端子仓已有的 skill，缺少时用 `impeccable@4.11.1` 在该子仓安装，跳过新 hook 安装。已有项目单独启用设计能力时，先运行 `node $matt update --impeccable on`，核对后再加 `--apply`，沿用已选 E2E 设置。选择来源为 `unknown` 的旧项目在下一次设计任务前用 `update --impeccable on|off --apply` 确认。项目锁定 skill 摘要、现有 hook 状态和用户答复流程见前端设计指南。
 

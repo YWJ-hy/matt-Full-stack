@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 export const configFile = '.github/db-changes.json';
-const privateConfigFile = '.matt/private/db-changes.json';
+const workflowFile = '.matt/workflow.json';
 
 export function databaseAlias(value) {
   if (typeof value !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(value)) {
@@ -16,43 +16,74 @@ export function repositoryRoot(cwd = process.cwd()) {
   return execFileSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true }).trimEnd();
 }
 
+export function issueSettings(value) {
+  if (value === undefined) return { enabled: false };
+  const fields = ['enabled', 'provider', 'repository', 'autoClose', 'checkDependenciesOnDelivery', 'autoSync', 'progressComments', 'dbChanges'];
+  if (typeof value?.enabled !== 'boolean' || Object.keys(value).some(key => !fields.includes(key))) {
+    throw new Error('issueTracker 需要布尔 enabled，仅接受工单配置字段，不能保存凭据');
+  }
+  const { enabled, provider = 'github', repository, autoClose = false, checkDependenciesOnDelivery = true } = value;
+  const { autoSync = true, progressComments = true, dbChanges = {} } = value;
+  if (provider !== 'github' || autoClose !== false || ![autoSync, progressComments, checkDependenciesOnDelivery].every(flag => typeof flag === 'boolean')) {
+    throw new Error('请核对 issueTracker 的 github、布尔开关及 autoClose: false');
+  }
+  if (enabled || repository !== undefined) {
+    if (typeof repository !== 'string' || !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/(?!\.{1,2}$)[a-z\d_.-]{1,100}$/i.test(repository) || /\.git$/i.test(repository)) {
+      throw new Error('issueTracker 请明确指定 github 和独立工单仓 owner/repo，不接受地址、凭据或 .git 后缀');
+    }
+  }
+  if (!dbChanges || typeof dbChanges !== 'object' || Array.isArray(dbChanges) ||
+      Object.keys(dbChanges).some(key => !['enabled', 'database'].includes(key)) ||
+      dbChanges.enabled !== undefined && typeof dbChanges.enabled !== 'boolean') {
+    throw new Error('issueTracker.dbChanges 只接受布尔 enabled 和 database，仓库复用 issueTracker.repository');
+  }
+  const database = databaseAlias(dbChanges.database === undefined ? 'development' : dbChanges.database);
+  return enabled ? { enabled, provider, repository: repository.toLowerCase(), checkDependenciesOnDelivery, autoClose, autoSync, progressComments,
+    dbChanges: { enabled: dbChanges.enabled ?? true, database } } : { enabled: false };
+}
+
 export function readRegistryConfig(root) {
   const backend = resolve(root);
-  return readConfigAt(dirname(backend), privateConfigFile) ?? readConfigAt(backend, configFile) ??
-    readConfigAt(dirname(backend), '.matt/workflow.json') ?? disabled(join(backend, configFile));
+  const workspace = dirname(backend);
+  const path = join(workspace, workflowFile);
+  const workflow = readConfigAt(workspace, workflowFile);
+  const manifest = readConfigAt(workspace, '.matt/manifest.json');
+  if (manifest !== undefined && (workflow === undefined || !/^\d+\.\d+\.\d+$/.test(manifest?.version) || manifest.version.localeCompare('2.4.0', 'en', { numeric: true }) < 0)) {
+    throw new Error(`请先恢复或升级 ${path}，不能回退到独立登记配置`);
+  }
+  if (workflow === undefined) return standaloneConfig(readConfigAt(backend, configFile), join(backend, configFile));
+  if (!workflow || typeof workflow !== 'object' || Array.isArray(workflow) || workflow.dbChanges !== undefined) {
+    throw new Error(`请核对 ${path}，旧 dbChanges 须先升级到 issueTracker.dbChanges`);
+  }
+  let tracker;
+  try { tracker = issueSettings(workflow.issueTracker); }
+  catch (error) { throw new Error(`${path}：${error.message}`); }
+  if (!tracker.dbChanges?.enabled) return disabled(path);
+  return { path, enabled: true, repositoryUrl: `https://github.com/${tracker.repository}`, database: tracker.dbChanges.database };
 }
 
 function disabled(path) {
   return { path, enabled: false, repositoryUrl: null, database: null };
 }
 
-function readConfigAt(root, relativePath) {
+export function readConfigAt(root, relativePath) {
   const path = join(root, relativePath);
   let directory = root;
   for (const part of relativePath.split('/').slice(0, -1)) {
     directory = join(directory, part);
     const dir = lstatSync(directory, { throwIfNoEntry: false });
-    if (!dir) return null;
+    if (!dir) return undefined;
     if (!dir.isDirectory()) throw new Error(`请核对 ${path} 所在目录 ${directory}，需要实际目录`);
   }
   const file = lstatSync(path, { throwIfNoEntry: false });
-  if (!file) return null;
+  if (!file) return undefined;
   if (!file.isFile()) throw new Error(`${path} 需要普通 JSON 文件`);
-  let config;
-  try { config = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')); }
+  try { return JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')); }
   catch { throw new Error(`无法读取 ${path}，请核对 JSON 配置`); }
-  if (relativePath === '.matt/workflow.json') {
-    const tracker = config?.issueTracker;
-    config = config?.dbChanges;
-    if (config === undefined) return null;
-    if (config?.enabled === true && config.repositoryUrl === undefined) {
-      if (tracker?.enabled !== true || tracker.provider !== undefined && tracker.provider !== 'github' || typeof tracker.repository !== 'string' ||
-          !/^[a-z\d](?:[a-z\d-]{0,37}[a-z\d])?\/[a-z\d_.-]{1,100}$/i.test(tracker.repository)) {
-        throw new Error(`${path} 的 dbChanges 需要启用的 issueTracker.repository 或独立 repositoryUrl`);
-      }
-      config = { ...config, repositoryUrl: `https://github.com/${tracker.repository}` };
-    }
-  }
+}
+
+export function standaloneConfig(config, path) {
+  if (config === undefined) return disabled(path);
   if (typeof config?.enabled !== 'boolean') throw new Error(`${path} 需要布尔字段 enabled`);
   if (!config.enabled) return disabled(path);
   if (Object.hasOwn(config, 'issueUrl')) {

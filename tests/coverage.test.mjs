@@ -582,6 +582,53 @@ test('旧完整单无需补拆分预审，仍检查所有场景、角色与用�
   assert.match(denied('claim', key, ...dispatcher, '--at', '1'), /Coverage/);
 });
 
+test('规格体检只读报告临时文件、旧草案、过程记录、重复段落和失效引用，不阻塞正常交接', () => {
+  const { root, path, pack, call, start } = fixture();
+  pack(path);
+  put(path, 'design/api.yaml', 'schema');
+  put(path, 'delivery-sql/01.sql', 'select 1;');
+  put(path, 'api.md', 'API-Revision: v1\nAPI-File: design/api.yaml');
+  put(path, 'delivery.md', '[SQL](delivery-sql/01.sql)\n');
+  const paragraph = '同一业务事实只记录在原实施说明，其他文档按场景编号引用。'.repeat(3);
+  put(path, 'backend.md', `# 后端草案\n${paragraph}\n`);
+  assert.deepEqual(call('audit', '排班').warnings, []);
+  start('backend/排班');
+  put(path, 'ux/index.html', 'prototype');
+  const ledger = get(root, '.matt/private/tasks.json');
+  put(path, 'quality-inquiry.md', '临时正文');
+  put(path, 'delivery-sql/notes.md', '不应在此');
+  const content = `## 0692e71 复审输入\n${paragraph}\n[缺失](missing.md)\n\`[示例](ignored.md)\`\n`;
+  put(path, 'delivery.md', content);
+  const { warnings } = call('audit', '排班');
+  assert.deepEqual(warnings.map(item => item.code).sort(), ['duplicate-text', 'invalid-reference', 'process-log', 'stale-draft', 'unexpected-entry', 'unexpected-entry']);
+  assert.equal(warnings.find(item => item.code === 'invalid-reference').line, 3);
+  assert.deepEqual(call('check', '排班', '--lean').warnings, warnings);
+  assert.deepEqual(call('checkpoint', '排班', '--brief').warnings, warnings);
+  assert.equal(get(path, 'delivery.md'), content);
+  assert.equal(get(path, 'quality-inquiry.md'), '临时正文');
+  assert.equal(get(root, '.matt/private/tasks.json'), ledger);
+  put(path, 'task1-领取/task.md', '[规则](../shared.md)');
+  put(path, 'task1-领取/delivery-sql/02.sql', 'select 2;');
+  put(path, 'task1-领取/quality-corrections.md', '修订指令');
+  const extra = call('audit', '排班').warnings.filter(item => item.file.startsWith('task1-'));
+  assert.deepEqual(extra.map(item => item.file), ['task1-领取/quality-corrections.md']);
+});
+
+test('审查和返修过程仅进私有历史，检查点不因过程变化追加交付里程碑', () => {
+  const { path, pack, call, start } = fixture();
+  const key = 'backend/排班';
+  pack(path);
+  start(key);
+  const save = () => call('checkpoint', '排班', '--apply');
+  save();
+  call('progress', key, '--actor', key, '--at', '3', '--stage', 'review', '--revision', 'patch-a', '--blocker', 'R01', '--evidence', 'private-review');
+  save();
+  call('hold', key, '--at', '4', '--reason', 'rework', '--evidence', 'private-stop');
+  save();
+  assert.doesNotMatch(get(path, 'delivery.md'), /private-review|private-stop|patch-a|R01|^- \d{4}-/m);
+  assert.match(JSON.stringify(call('history', '排班')), /private-review/);
+});
+
 test('同会话覆盖复核仍列出每个未就绪依赖，正文、引用或结构变化返回完整结果', () => {
   const { path, shared, card, pack, call, denied } = fixture();
   pack(path, card + '\nDependency: backend development roster contract\n');
@@ -791,6 +838,90 @@ test('无跨端契约时保留组合检查，分端依赖只阻止对应端开�
   const task = call('complete', frontend, '--actor', frontend, '--at', '3', ...reviews);
   assert.deepEqual(task.integrationBlockedBy, [backend]);
   assert.equal(task.next.action, 'wait-integration');
+});
+
+test('阶段存档后按同事提供的能力查找待办，核实后分批接入，真实联调前禁止验收', () => {
+  const { root, path, card, pack, call, denied } = fixture();
+  const key = 'backend/排班';
+  pack(path, card + '\nDependency: backend integration roster\nDependency: backend integration audit\n');
+  const update = (roster, audit) => put(path, 'architecture.md', `| 能力 ID | 提供方 | 状态 | 版本与证据 |\n|---|---|---|---|\n| roster | 名册组 | ${roster} | 接口 v2 |\n| audit | 轨迹组 | ${audit} | 审计 v1 |`);
+  update('reported', 'missing');
+  const first = `Pending: D01 | 名册 | 领取人替身 | 名册 v2 可用 | 对接名单 | ${key} | roster | connect | C1`;
+  const second = `Pending: D02 | - | 记录轨迹 | 审计可写 | 开发审计 | ${key} | audit | develop | C1`;
+  const notes = (...lines) => put(path, 'delivery.md', lines.join('\n') + '\n' + (get(path, 'delivery.md').match(/<!-- matt:progress [\s\S]*?<!-- \/matt:progress -->/)?.[0] ?? ''));
+  put(path, 'delivery.md', `${first}\n${second}\n`);
+  const dispatch = ['dispatch', key, ...approval, ...dispatcher, '--scope', '领取流程，入口关闭', '--defer', 'D01'];
+  assert.match(denied(...dispatch, '--defer', 'other'), /延期事项/);
+  const claim = call(...dispatch, '--defer', 'D02');
+  const start = (actor, claim) => call('start', key, '--at', String(claim.version), '--actor', actor, '--claim-id', claim.claimId);
+  start('dev', claim);
+  const review = call('context', key, '--view', 'review');
+  assert.equal(review.stagePlan.deferred.length, 2);
+  assert.match(review.reviewInstruction, /获批.*延期/);
+  const complete = (actor, at) => call('complete', key, '--actor', actor, '--at', at, ...reviews.map(value => value === 'patch' ? `patch-${at}` : value));
+  const park = (actor, at) => call('park', key, '--actor', actor, '--at', at, '--source', 'api feature branch', '--limits', '入口关闭、未写库', '--evidence', 'stopped');
+  assert.equal(complete('dev', '3').next.action, 'park');
+  assert.match(denied('dispatch', 'backend/downstream', ...approval, ...dispatcher, '--needs', key), /开发依赖/);
+  park('dev', '4');
+  const takeover = (actor, at, item) => ['takeover', key, '--actor', actor, '--at', at, '--return-to', 'new-chat', '--basis', 'user approved', '--evidence', 'confirmed contract and checkout', '--item', item];
+  assert.match(denied(...takeover('new', '5', 'D01')), /checkpoint/);
+  const checkpoint = () => call('checkpoint', '排班', '--apply', '--if-revision', call('checkpoint', '排班').previewRevision);
+  assert.equal(checkpoint().progress.phase, '阶段交付，待外部依赖接入');
+  const ledger = get(root, '.matt/private/tasks.json');
+  notes(second);
+  assert.match(denied(...takeover('new', '5', 'D01')), /延期事项 D01/);
+  assert.match(call('discover', '--query', '名册')[0].pending[0].issue, /记录缺失/);
+  notes(first, second);
+  const found = call('discover', '--query', '名册组');
+  assert.equal(found[0].pending[0].key, 'D01');
+  assert.equal(found[0].inputs[0].status, 'reported');
+  assert.equal(call('resume', '排班', '--brief').tasks[0].parked.revision, 'patch-3');
+  assert.match(denied(...takeover('new', '5', 'D01')), /可对接版本/);
+  assert.equal(get(root, '.matt/private/tasks.json'), ledger);
+  update('ready', 'missing');
+  const resumed = call(...takeover('new', '5', 'D01'));
+  assert.deepEqual(resumed.stagePlan.deferred.map(item => item.key), ['D02']);
+  assert.equal(resumed.stagePlan.number, 2);
+  start('new', call('claim', key, '--at', '6', '--actor', 'new'));
+  assert.equal(call('finalize', '排班').progress.phase, '外部依赖接入中');
+  assert.match(denied('complete', key, '--actor', 'new', '--at', '8', ...reviews.map(value => value === 'patch' ? 'patch-3' : value)), /新候选/);
+  notes(second);
+  complete('new', '8');
+  park('new', '9');
+  checkpoint();
+  update('verified', 'verified');
+  call(...takeover('last', '10', 'D02'));
+  start('last', call('claim', key, '--at', '11', '--actor', 'last'));
+  complete('last', '13');
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  const verify = ['verify', key, '--actor', 'last', '--at', '14', '--result', 'passed', '--candidate', call('context', key).candidate, '--evidence', 'real'];
+  assert.match(denied(...verify), /Pending/);
+  notes('Integration: C1 | mock | 替身');
+  assert.match(denied(...verify), /真实联调/);
+  notes();
+  assert.match(denied(...verify), /缺少 C1/);
+  notes('Integration: C1 | real | 真实版本通过');
+  call(...verify);
+  const report = call('finalize', '排班');
+  assert.equal(report.metrics.reworks, 0);
+  assert.equal(report.progress.phase, '已验收');
+  notes();
+  assert.equal(call('finalize', '排班').progress.phase, '待真实联调');
+});
+
+test('等待期间契约换版后只允许新会话接手核对，不按旧批准开工', () => {
+  const { path, call, denied, backend } = publishedPair();
+  put(path, 'delivery.md', 'Pending: P01 | - | 真实联调 | 目录已部署 | 读回 C1\n');
+  call('complete', backend, '--actor', backend, '--at', '4', ...reviews);
+  call('park', backend, '--actor', backend, '--at', '5', '--source', 'api branch', '--limits', 'off', '--evidence', 'stopped');
+  call('checkpoint', '排班', '--apply');
+  put(path, 'api.md', 'API-Revision: v2\nPOST /claimSeat');
+  const take = ['takeover', backend, '--actor', 'new', '--at', '6', '--return-to', 'new', '--basis', 'approved', '--evidence', 'v2'];
+  assert.match(denied(...take, '--item', 'P01'), /范围或契约/);
+  const held = call(...take);
+  assert.equal(held.status, 'held');
+  assert.equal(held.owner, 'new');
+  assert.match(denied('claim', backend, '--actor', 'new', '--at', '7'), /暂停/);
 });
 
 test('阶段交付保留原文，索引反查上游，只续接剩余任务，不把替身或未执行计为验收通过', () => {

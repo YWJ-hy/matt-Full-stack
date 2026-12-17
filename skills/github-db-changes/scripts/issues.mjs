@@ -102,6 +102,11 @@ export function checkIssues(claims, command, args) {
 export function githubIssues(config, operation, args, callGh) {
   const endpoint = `repos${new URL(config.repositoryUrl).pathname}`;
   const api = (...options) => JSON.parse(callGh(['api', '--hostname', 'github.com', ...options]));
+  if (config.path.endsWith('workflow.json')) {
+    const project = api(endpoint);
+    if (project?.full_name?.toLowerCase() !== endpoint.slice(6) || project.private !== true || project.visibility !== 'private' ||
+        !project.has_issues || project.archived || project.disabled) throw new Error('请核对目标名称，仅允许启用 Issues 的可用私有仓库');
+  }
   const write = (method, path, data) => JSON.parse(callGh(['api', '--hostname', 'github.com', '--method', method, path, '--input', '-'], JSON.stringify(data)));
   const pages = path => api('--paginate', '--slurp', path);
   const list = () => taskIssues(pages(`${endpoint}/issues?labels=${label}&state=all&sort=created&direction=asc&per_page=100`), config);

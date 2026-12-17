@@ -40,6 +40,6 @@
 - **orca**：按当前环境的 `orca-cli` skill 选择 CLI，加载 `skills get orca-cli --reference references/browser.md`。在本次任务的 Orca 工作区用 `tab create --url <测试入口> --json` 打开专用页，固定返回的 `browserPageId`。用 `snapshot --interactive` 找控件，用 `click`、`fill` 执行操作；按用例用 `wait`、普通 `snapshot` 或 `reload` 后重新读取文本核对预期。页面操作都带 `--page <browserPageId>`。保留必要的脱敏观察值或截图，清理测试数据并关闭本次创建的页。仅使用已授权的测试会话。
 - **midscene**：按父目录 `.matt/AI_SETUP.md` 的 Midscene 步骤准备环境。从父目录运行 `node .matt/runtime/run.mjs test e2e/cases/<文件>.yaml`；读取本次生成的 receipt 和原生报告，逐个核对具名 case 和断言。
 
-旧交接模板中的 YAML 栏可填写 Orca 用例文件及用例 ID。在任务卡或 `delivery.md`（单独验收沿用其交付位置）登记 spec/用例修订、执行工具、实际版本对。逐个列出“用例 ID | 预期 | 实际观察 | 通过 / 失败 / 未验证 | 私有证据位置”；原始证据放父目录 `.matt/reports/<本次运行>/`，仅共享脱敏摘要。记录数据清理结果。已在真实环境观察到违反预期的标为失败；工具、服务或账号不可用、仅验证了 mock、或缺少读回证据时，相关用例标为未验证并说明原因。使用其他工具辅助排查时单列观察，保留原工具的结果。
+旧交接模板中的 YAML 栏可填写 Orca 用例文件及用例 ID。在任务卡或 `delivery.md`（单独验收沿用其交付位置）仅更新 spec/用例修订、执行工具、实际版本对、脱敏结果摘要和未通过项。逐例明细“用例 ID | 预期 | 实际观察 | 通过 / 失败 / 未验证 | 私有证据位置”、数据清理结果和原始证据放父目录 `.matt/reports/<本次运行>/`。已在真实环境观察到违反预期的标为失败；工具、服务或账号不可用、仅验证了 mock、或缺少读回证据时，相关用例标为未验证并说明原因。使用其他工具辅助排查时单列观察，保留原工具的结果。
 
 有获批交互方案时，Quality 按对应修订核对跨任务、跨页和跨角色的用例，包含改动涉及的触发和取消分支；原型走查不等于真实组合已通过。

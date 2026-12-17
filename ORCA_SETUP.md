@@ -40,7 +40,7 @@ node bin/matt.mjs docs --workspace "$project"
 
 先核对前后端映射。角色不唯一时，根据用户确认的两个直接子仓补齐父目录 `.matt/workspace.json`，再运行 `docs`。此命令只读检查父目录和两个已映射仓的根目录。
 
-**可选需求工单仓。** 默认本地交付、提醒和续做。确认允许外发业务摘要、标签和进度评论后，父层 `bin/matt.mjs init` 或 `update` 用 `--github-issues OWNER/REPO` 开启自动同步，用 `--github-issues off` 停用。旧匿名配置升级须明确选择。改库登记按[同仓配置](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)单独开启。工单仓无需映射为实现仓，安装和 `doctor` 不写远端。
+**可选需求工单仓。** 默认本地交付、提醒和续做。确认允许外发业务摘要、标签、进度评论和改库登记后，父层 `bin/matt.mjs init` 或 `update` 用 `--github-issues OWNER/REPO` 开启，用 `--github-issues off` 同时停用。仅同步需求见[同仓配置](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。旧匿名配置升级须明确选择。工单仓无需映射为实现仓，安装和 `doctor` 不写远端。
 
 | 文档发现结果 | AI 的下一步 |
 |---|---|
@@ -139,7 +139,7 @@ node bin/matt-orca.mjs apply --workspace "$project"
 
 涉及改库时，Backend 在开工评审前只读核实现状并提出设计，架构师向用户展示需求根 `data-model.md` 中的改库清单。获批后，Backend 在准备 SQL 前调用 `plan_dev_change`，把需求或任务包 ID、涉及的对象和影响登记在共同父目录。同机多会话会看到彼此的登记。
 
-个人启用 GitHub 改库登记时，在共同父目录的 `.matt/private/db-changes.json` 填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}`，替换为实际仓库地址。共用开发库的成员使用同一仓库与 `database` 别名（默认 `development`）。仅当私有文件缺失时才读取后端仓根目录的 `.github/db-changes.json`。两处都缺失时才读取父目录 `.matt/workflow.json` 的 `dbChanges`，未配置时关闭。私有文件写 `{"enabled":false}` 可单独关闭，配置错误会报错并停止。
+GitHub 改库登记只读共同父目录 `.matt/workflow.json` 的 `issueTracker`，复用 `repository`。`dbChanges` 省略时跟随总开关，`dbChanges.enabled: false` 单独关闭登记。共用开发库的成员保持 `dbChanges.database` 别名一致（默认 `development`）。升级保留原开关；核对预览、更新 Backend Skill 后，在完整 `doctor --json` 的 `database.githubRegistry` 确认结果。
 
 已有项目按第 5 节升级后可继续沿用旧配置。需要迁移时，将原文件内容复制到私有路径，运行 `plan --json` 或完整 `doctor --json`，核对 `database.githubRegistry` 的生效路径、开关、仓库和别名。安装器不会移动或删除旧文件。Backend 的 bot home 随安装取得 `github-db-changes`，其他成员可以单独安装该 skill。
 
@@ -199,7 +199,7 @@ node bin/matt-orca.mjs plan --workspace "$project" --json
 
 前后端收到实现单后按 `environment.session.implementationMode` 和本单 `next` 执行。`worker` 必须 `begin` → `prepare --for worker` → 登记启动回执，启动失败不改为 Bot 实现；`direct` 仅主会话 `start` 并自测；`auto` 默认 `start`，复杂或并行任务可在开工前选择 `begin`。`worktree: true` 仍需先核实和登记本端独立树。每键一个写入者，返修沿用原会话和原树。无论哪种方式，均由本端派独立只读 Reviewer，不能自审。
 
-跨端先登记获批的等待项。契约发布或交付后，运行器对解阻的另一端、已开启 E2E 且就绪的普通或完整单组合定向通知，回执见 `notifications`。轻量单由本端验收。问题由发现方直接问用户或用 `node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request orders/status-v1 --subject "字段含义" --body-file "<问题文件>" --json` 联系责任端。详见[点对点协作](templates/orca/protocol.md#点对点协作)。
+跨端先登记获批的等待项。契约发布或交付后，运行器对解阻的另一端、已开启 E2E 且就绪的普通或完整单组合定向通知，回执见 `notifications`。轻量单由本端验收。问题由发现方直接问用户或用 `node "<installer>" ask --workspace "<workspaceRoot>" --to backend --request orders/status-v1 --subject "字段含义" --body-file "<workspaceRoot>/.matt/private/messages/orders-status-v1.txt" --json` 联系责任端。消息正文先写入私有临时文件，不放在共享规格中。详见[点对点协作](templates/orca/protocol.md#点对点协作)。
 
 Architect 只把实现单发给对应 Bot：`dispatch` → `prepare --for dispatch` → 原样使用 `recipientArgs` 发送 `handoff` → 核实后 `sent`。私聊路由已含 `--chat`、`--subject` 和 `--full`，`sent` 传 `--chat <message.to_handle>`；群内沿用原话题。只有对应 Frontend 或 Backend 能接单、建树、准备实现或审查、登记开工和交付。直收只限本端。确认未识别、责任 Bot 不可用或送达不明时保留依据、报告阻塞，不能改由架构师开工。
 

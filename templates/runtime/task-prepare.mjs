@@ -18,7 +18,7 @@ export function prepareTask(root, state, worker, packet, options) {
   const info = checkoutInfo(role, required(options.checkout, '--checkout 实际根目录'), required(options.base, '--base 起始 SHA'));
   const runtime = join(root, '.matt/runtime/tasks.mjs');
   const read = [runtime, 'handoff', key, '--revision', revision, '--lean'];
-  const common = { key, claimId, revision, tier: state.tier, basis, scope, tests, returns, dispatcher, owner, tree, checkout: info.checkout, base: info.base, review: state.review };
+  const common = { key, claimId, revision, tier: state.tier, basis, scope, tests, returns, dispatcher, owner, tree, checkout: info.checkout, base: info.base, review: state.review, stagePlan: state.stagePlan };
   const rule = '只调用工作流命令；参数查子命令 --help，不读脚本源码。核实同版授权和相关文件；截断须继续检查，缺证据标未验证。';
   if (target === 'dispatch') {
     if (status !== 'claimed') throw new Error('仅为本次认领准备派单；已派任务先核对原消息');

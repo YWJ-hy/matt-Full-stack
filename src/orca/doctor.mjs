@@ -59,7 +59,7 @@ function quickCheck({ root, client, cwd = process.cwd(), homes = botRoot(), inta
       Object.entries(repos).some(([name, repo]) => !repo.selector || repo.selector !== project.repos[name].selector || !samePath(repo.checkout, project.repos[name].checkout))) {
     throw new Error('当前 bot 的项目、文档或仓库映射已变化，请运行完整 doctor');
   }
-  for (const path of ['.matt/runtime/tasks.mjs', '.matt/runtime/task-flow.mjs', '.matt/runtime/task-spec.mjs', '.matt/runtime/task-coverage.mjs', '.matt/runtime/task-progress.mjs', ...Object.keys(issueAssets), '.matt/runtime/docs.mjs', '.agents/skills/matt-full-stack/SKILL.md', '.agents/skills/matt-full-stack/references/coverage.md', '.agents/skills/matt-full-stack/references/issues.md']) {
+  for (const path of ['.matt/runtime/tasks.mjs', '.matt/runtime/task-flow.mjs', '.matt/runtime/task-stages.mjs', '.matt/runtime/spec-audit.mjs', '.matt/runtime/task-spec.mjs', '.matt/runtime/task-coverage.mjs', '.matt/runtime/task-progress.mjs', ...Object.keys(issueAssets), '.matt/runtime/docs.mjs', '.agents/skills/matt-full-stack/SKILL.md', '.agents/skills/matt-full-stack/references/coverage.md', '.agents/skills/matt-full-stack/references/issues.md']) {
     if (!read(root, path)?.trim()) throw new Error(`缺少 ${path}，请运行完整 doctor`);
   }
   const checked = { status: 'ready', scope: role, projectId: config.projectId, repos, guard,

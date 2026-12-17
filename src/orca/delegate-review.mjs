@@ -1,10 +1,10 @@
 import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { digest, encode, json, safePath, write } from './files.mjs';
 import { botRoot, botSession, checkBotHome, roles } from './plan.mjs';
 import { requireReviewChoice } from '../../templates/runtime/ux-review.mjs';
 import { requireSplit } from '../../templates/runtime/task-split.mjs';
-import { validDirectoryId } from '../../templates/runtime/task-spec.mjs';
+import { specLocation, validDirectoryId } from '../../templates/runtime/task-spec.mjs';
 import { requireRoom } from '../../templates/runtime/orca-room.mjs';
 import { botRoute, chatTitle } from '../../templates/runtime/orca-chat.mjs';
 
@@ -19,13 +19,20 @@ export function delegateReview({ root, client, role, request, requirement, subje
     throw new Error('需要 --request <稳定请求标识>、--subject <主题>、--body-file <正文路径> 和有效的聊天目标');
   }
   root = realpathSync(root);
-  const file = resolve(cwd, bodyFile);
+  const id = design ? requirement : request.split('/')[0];
+  const file = realpathSync(resolve(cwd, bodyFile));
+  if (validDirectoryId(id)) {
+    const { specs } = specLocation(root, id);
+    const path = relative(specs, file);
+    if (!isAbsolute(path) && path.split(sep)[0] !== '..' && path !== `${id}${sep}task.md`) {
+      throw new Error('不得使用规格目录存放通信正文，请改用父目录 .matt/private/messages/ 下的临时文件');
+    }
+  }
   const body = readFileSync(file, 'utf8');
   if (!body.trim()) throw new Error('请填写委派正文');
   const { config, bindings, local, role: sender } = botSession({ root, client, homes, cwd });
   if (!peer && sender !== 'architect' && !(design && sender === 'frontend' && process.env.ORCA_AGENT_SESSION_ID && choice.origin === `orca_session_id:${process.env.ORCA_AGENT_SESSION_ID}`)) throw new Error('仅架构师或直收设计的前端可以派发评审前委派');
   if (sender === role) throw new Error('无需向自己发信');
-  const id = design ? requirement : request.split('/')[0];
   if (peer && (!validDirectoryId(id) || !request.startsWith(`${id}/`) || !request.slice(id.length + 1).trim() || requirement !== undefined)) throw new Error('直接沟通使用 --request <需求ID>/<问题标识>');
   const room = requireRoom(root, id, undefined, sender);
   if (room && (chat !== undefined || (requirement !== undefined && requirement !== room.requirement))) throw new Error('群内委派请沿用本需求话题，省略 --chat');

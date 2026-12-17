@@ -3,6 +3,10 @@ import { relative } from 'node:path';
 const help = {
   intake: ['合并接单 → environment、task；无键须传 --role，有交接须传 --revision'],
   pending: ['查询待续需求'], checkpoint: ['预览进度 → previewRevision；确认存档用 --apply --if-revision'],
+  discover: ['只读查找外部依赖及历史待办，不更新就绪状态或自动派单'],
+  audit: ['只读检查规格目录、重复内容、过期草案、过程日志和文件引用；warnings 仅提示，不删除或修改文件'],
+  park: ['登记阶段停写与恢复材料，不删除会话；关闭前还须 checkpoint 并核实读回', 'at actor source limits evidence'],
+  takeover: ['新会话接手已存档的交付，计划内开发指定 --item，再按原键 claim；仅验证不传', 'at actor basis return-to evidence'],
   room: ['核对本机 Orca 项目群当前话题 → actor、returnTo、reporter。首次绑定加 --apply，回报预览用 --report'],
   resume: ['按需求 ID 或已绑定的 #编号续查'], issue: ['预览工单同步，获授权后才 --apply'],
   list: ['查重或按键、状态、责任端筛选'], history: ['读取需求事件；--since-version 配合 --task'],
@@ -33,6 +37,8 @@ const help = {
 };
 
 const descriptions = {
+  query: '能力 ID、上游、提供方或遗留事项关键词', defer: '获批延期的扩展 Pending 编号，同时传 --scope',
+  source: '可恢复的仓库、分支及提交或完整补丁位置', limits: '功能开放限制、SQL 状态和未验证范围', item: '已具备对接条件的本阶段 Pending 编号',
   'issue-summary': '工单可见的进展、阻塞及下一步，不含私有证据', 'notes-file': '相对 .matt/private 的完整结构化进度文件',
   compact: '核实摘要并备份旧交付记录后仅保留工单入口',
   basis: '批准范围、修订和来源', 'return-to': '原用户会话 ID', needs: '开工依赖键', integration: '组合依赖键',
@@ -63,8 +69,8 @@ const descriptions = {
 export function commandHelp(command, flags) {
   const [purpose, required = ''] = help[command];
   const subject = ['e2e-record', 'e2e-summary'].includes(command) ? ' <run>' :
-    ['pending', 'migrate'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
-    ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'finalize', 'room'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
+    ['pending', 'migrate', 'discover'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
+    ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'audit', 'finalize', 'room'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
   const labels = { ...descriptions };
   if (command === 'room') Object.assign(labels, { report: '生成进度摘要，不发送', 'if-revision': '配合 --report，只传同话题已汇报的 revision', apply: '绑定当前话题，已有绑定只读' });
   if (command === 'e2e-record') Object.assign(labels, { id: '用例 ID', result: 'passed|failed|unverified|retry-read', evidence: '相对 .matt/reports/<run>/ 的文件路径，用 / 分隔；passed 必填' });
@@ -163,7 +169,7 @@ export function leanOutput(command, result) {
 
 export function taskView(task, view) {
   const { key, version, status, tier, next, readiness, developmentBlockedBy, integrationBlockedBy, integrationIssue } = task;
-  const common = { key, version, status, tier, next, review: task.review, readiness: leanMapping(readiness), developmentBlockedBy, integrationBlockedBy, integrationIssue };
+  const common = { key, version, status, tier, next, review: task.review, stagePlan: task.stagePlan, parked: task.parked, readiness: leanMapping(readiness), developmentBlockedBy, integrationBlockedBy, integrationIssue };
   if (view === 'verify') {
     const { candidate, targets, acceptance, dispatcher, deliveryEvidence, e2e, integration } = task;
     return { ...common, candidate, targets, acceptance, dispatcher, deliveryEvidence, e2e, integration };

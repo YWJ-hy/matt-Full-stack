@@ -64,10 +64,10 @@ function externalInputs(dir, card, roles) {
       throw new Error(`请核对 task.md 依赖的接单端、阶段、能力 ID 和最低要求：${line}`);
     }
     const [, provider, status, evidence] = capabilities.get(name);
-    if (!evidence || !['verified', 'implemented', 'contract', 'requirements', 'missing', 'conflict'].includes(status)) {
+    if (!evidence || !['verified', 'ready', 'reported', 'implemented', 'contract', 'requirements', 'missing', 'conflict'].includes(status)) {
       throw new Error(`architecture.md 请核对 ${name} 的状态与证据`);
     }
-    const ready = status === 'verified' || (minimum === 'contract' && status === 'contract');
+    const ready = status === 'verified' || (minimum === 'contract' && ['contract', 'ready'].includes(status));
     return { role, phase, name, minimum, provider, status, evidence, ready };
   });
   for (const input of inputs.filter(item => item.minimum === 'contract')) {

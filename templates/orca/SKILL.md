@@ -11,6 +11,8 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 **任务跟踪。** 启用 GitHub 时按[GitHub 任务跟踪](references/protocol.md#github-任务跟踪)填写可外发的需求标题和 `--issue-summary`，核对 `issueSync`。审批凭据、测试日志、原始数据只留本地。
 
+**文件边界。** 全角色遵循父层 `references/tasks.md` 的规格目录规则。通信文件用 `<workspaceRoot>/.matt/private/messages/`，详细报告用 `.matt/reports/`。交付只更新当前结果，禁止在规格目录新增过程或恢复文件。交接时核对 `audit` 或预览中的 `warnings`。
+
 **直接调用**：Matt 脚本是命令工具，不读脚本源码猜参数或返回值。缺参只查 `node .matt/runtime/tasks.mjs <子命令> --help` 或对应工具帮助；失败先按错误恢复。仅工具维护或常规诊断无解时针对性读实现。传给 worker、reviewer 和调查者，不限制业务代码检索、测试、审查；截断继续核实，缺证据标未验证。
 
 ## 接单
@@ -27,6 +29,7 @@ description: 在 Orca bot 团队中处理 Matt 项目的需求、分端开发、
 
 ## 按阶段交接
 
+- **外部等待**：按[阶段交接](references/protocol.md#外部依赖与新会话)和父层 `references/issues.md` 执行。用户告知同事完成或要求盘点先 `discover` 查候选。阶段交付后 `park`、`checkpoint` 并核实停写与存档，安全释放专属聊天。已交接的用新会话 `takeover`，不按旧 worker 返修。
 - 调查、设计和用例只读[评审前委派](references/protocol.md#评审前委派)相应段。派实现或启动读[派单协议](references/protocol.md#实现派单与回执)和父层 `references/claims.md` 本步；直收按 `references/dispatch.md`。排查无修复授权交证据即停，跨模块架构冲突、范围变化或需重拆时才找架构师。
 - **依赖就绪**：责任端在本需求专属聊天或绑定群话题核实批准和依赖，`claim --guide` 后本轮继续按 `next` 开工。已认领则核对原 `claimId` 续接。认领和接单都不是开工回执，不得就此结束；受阻或送达不明时报告原因，不重复启动。
 - **前后端执行方式**：先看 `environment.session.implementationMode` 和本单 `next`。`worker` 必须 `begin` 委派实现、自测与返修，主会话不写代码，启动失败不得切回主会话。`direct` 仅主会话 `start`。`auto` 默认 `start`，复杂或并行任务可在开工前选 `begin`。返修沿用原执行者、原树；有 `resumeWorker` 只续接原 worker。

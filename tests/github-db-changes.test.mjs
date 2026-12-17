@@ -12,6 +12,7 @@ const script = fileURLToPath(new URL('../skills/github-db-changes/scripts/check.
 const repositoryUrl = 'https://github.com/acme/shared';
 const configPath = '.github/db-changes.json';
 const privatePath = '.matt/private/db-changes.json';
+const workflowPath = '.matt/workflow.json';
 
 function registryFixture() {
   const project = repo(temp('task-issues-'), 'api', false);
@@ -21,6 +22,7 @@ function registryFixture() {
   const gh = (args, input) => {
     assert.deepEqual(args.slice(0, 3), ['api', '--hostname', 'github.com']);
     const [option, method, path] = args.slice(3);
+    if (option === endpoint) return JSON.stringify({ full_name: 'acme/shared', private: true, visibility: 'private', has_issues: true, ...fixture.projectInfo });
     fixture.calls.push({ args, input });
     if (option === 'user') return JSON.stringify({ id: fixture.user });
     if (option.startsWith(endpoint + '/issues/')) return JSON.stringify(fixture.issues.find(issue => option === `${endpoint}/issues/${issue.number}`));
@@ -62,22 +64,31 @@ function registryFixture() {
   });
 }
 
-test('workflow 同仓登记需显式启用，可独立分仓且不覆盖已有开关', () => {
+test('同仓登记跟随 issueTracker，子开关只能单独关闭，旧文件不能覆盖', () => {
   const project = repo(temp('shared-registry-'), 'api', false);
   const workspace = dirname(project);
   const tracker = { enabled: true, provider: 'github', repository: 'acme/shared' };
   const resolveConfig = () => runRegistry('config', [project]);
-  put(workspace, '.matt/workflow.json', { issueTracker: tracker });
+  put(workspace, privatePath, '{');
+  put(project, configPath, { enabled: true, repositoryUrl: 'https://github.com/other/tasks' });
+  put(workspace, workflowPath, {});
   assert.equal(resolveConfig().enabled, false);
-  put(workspace, '.matt/workflow.json', { issueTracker: tracker, dbChanges: { enabled: true, database: 'vip' } });
+  put(workspace, workflowPath, { issueTracker: tracker });
+  assert.deepEqual(resolveConfig(), { enabled: true, repositoryUrl, database: 'development', path: join(workspace, workflowPath) });
+  put(workspace, workflowPath, { issueTracker: { ...tracker, dbChanges: { database: 'vip' } } });
   assert.equal(resolveConfig().repositoryUrl, repositoryUrl);
   assert.equal(resolveConfig().database, 'vip');
-  put(workspace, '.matt/workflow.json', { dbChanges: { enabled: true, repositoryUrl } });
-  assert.equal(resolveConfig().repositoryUrl, repositoryUrl);
-  put(workspace, '.matt/workflow.json', { dbChanges: { enabled: true } });
-  assert.throws(resolveConfig, /issueTracker/);
-  put(project, configPath, { enabled: false });
-  assert.equal(resolveConfig().enabled, false);
+  for (const enabled of [true, false]) {
+    put(workspace, workflowPath, { issueTracker: { ...tracker, enabled, dbChanges: { enabled: !enabled } } });
+    assert.equal(resolveConfig().enabled, false);
+  }
+  put(workspace, workflowPath, { issueTracker: tracker, dbChanges: { enabled: true, repositoryUrl } });
+  assert.throws(resolveConfig, /issueTracker.dbChanges/);
+  put(workspace, workflowPath, { issueTracker: tracker });
+  put(workspace, '.matt/manifest.json', { version: '2.3.0' });
+  assert.throws(resolveConfig, /升级/);
+  unlinkSync(join(workspace, workflowPath));
+  assert.throws(resolveConfig, /不能回退/);
 });
 
 test('off/missing and invalid or legacy enabled config never touch GitHub', () => {
@@ -97,7 +108,7 @@ test('off/missing and invalid or legacy enabled config never touch GitHub', () =
   assert.equal(f.calls.length, 0);
 });
 
-test('config, github and snapshot prefer the direct parent override and reread it for each operation', () => {
+test('config、github 和 snapshot 每次重读 Matt 开关，独立 Skill 仅兼容仓内配置', () => {
   const fixture = registryFixture();
   const workspace = dirname(fixture.project);
   const nested = join(fixture.project, 'src');
@@ -105,37 +116,42 @@ test('config, github and snapshot prefer the direct parent override and reread i
   const config = () => runRegistry('config', [nested]);
   const legacy = { enabled: true, repositoryUrl: 'https://github.com/acme/team' };
   put(fixture.project, configPath, legacy);
-  put(workspace, privatePath, { enabled: true, repositoryUrl, database: 'personal' });
-  assert.deepEqual(config(), { path: join(workspace, privatePath), enabled: true, repositoryUrl, database: 'personal' });
+  put(workspace, privatePath, { enabled: false });
+  const issueTracker = { enabled: true, repository: 'Acme/Shared', dbChanges: { database: 'personal' } };
+  put(workspace, workflowPath, { issueTracker });
+  assert.deepEqual(config(), { path: join(workspace, workflowPath), enabled: true, repositoryUrl, database: 'personal' });
+  fixture.projectInfo = { private: false };
+  assert.throws(() => fixture.run('scan', 'public.orders'), /私有仓库/);
+  fixture.projectInfo = {};
   assert.equal(fixture.run('scan', 'public.orders').database, 'personal');
   assert.ok(fixture.calls.length > 0);
   const snapshot = run([[]], 'snapshot', nested, 'scan', 'public.orders');
   assert.equal(snapshot.status, 0, snapshot.stderr);
   assert.equal(JSON.parse(snapshot.stdout).repositoryUrl, repositoryUrl);
-  put(workspace, privatePath, { enabled: false });
-  const disabled = { path: join(workspace, privatePath), enabled: false, repositoryUrl: null, database: null };
+  put(workspace, workflowPath, { issueTracker: { ...issueTracker, dbChanges: { enabled: false } } });
+  const disabled = { path: join(workspace, workflowPath), enabled: false, repositoryUrl: null, database: null };
   assert.deepEqual(config(), disabled);
   const count = fixture.calls.length;
   assert.deepEqual(fixture.run('register', 'unused.json'), { status: 'disabled', ...disabled });
   assert.equal(fixture.calls.length, count);
   assert.equal(JSON.parse(run([], 'snapshot', nested, 'scan', 'public.orders').stdout).status, 'disabled');
-  unlinkSync(join(workspace, privatePath));
+  unlinkSync(join(workspace, workflowPath));
   assert.deepEqual(config(), { path: join(fixture.project, configPath), ...legacy, database: 'development' });
   unlinkSync(join(fixture.project, configPath));
   assert.deepEqual(config(), { ...disabled, path: join(fixture.project, configPath) });
 });
 
-test('invalid private files stop before any GitHub call, and a valid override ignores an invalid legacy file', () => {
+test('错误的 Matt 配置不联网，不回退；有效配置忽略损坏的历史文件', () => {
   const fixture = registryFixture();
   const workspace = dirname(fixture.project);
-  const path = join(workspace, privatePath);
-  for (const value of ['{', { enabled: 'false' }, { enabled: true }, { enabled: true, repositoryUrl, database: ' ' },
-    { enabled: true, issueUrl: repositoryUrl + '/issues/17' }]) {
-    put(workspace, privatePath, value);
+  const path = join(workspace, workflowPath);
+  const tracker = { enabled: true, repository: 'acme/shared' };
+  for (const value of ['{', ...[null, [], false, { enabled: 'false' }, { database: ' ' }, { repositoryUrl }].map(dbChanges => ({ issueTracker: { ...tracker, dbChanges } }))]) {
+    put(workspace, workflowPath, value);
     assert.throws(() => fixture.run('scan', 'public.orders'), error => error.message.includes(path));
   }
   put(fixture.project, configPath, '{');
-  put(workspace, privatePath, { enabled: true, repositoryUrl });
+  put(workspace, workflowPath, { issueTracker: tracker });
   assert.equal(runRegistry('config', [fixture.project]).database, 'development');
   unlinkSync(path);
   mkdirSync(path);

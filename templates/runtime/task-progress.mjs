@@ -111,12 +111,21 @@ function parseNotes(notes, id, name) {
       integration.push({ key, result, evidence });
     }
     if (!line.startsWith('Pending:')) continue;
-    const [key, upstream, remaining, condition, next, extra] = line.slice(8).split('|').map(value => value.trim());
+    const [key, upstream, remaining, condition, next, task, capability, kind, test, extra] = line.slice(8).split('|').map(value => value.trim());
     if (!localId.test(key) || pending.some(item => item.key === key) || !validDirectoryId(upstream) || upstream === id ||
         !remaining || !condition || !next || extra !== undefined) {
       throw new Error(`${name} 请核对 Pending: 唯一编号 | 上游需求 ID 或 - | 遗留事项 | 恢复条件 | 下一步`);
     }
-    pending.push({ key, upstream: upstream === '-' ? null : upstream, remaining, condition, next });
+    const item = { key, upstream: upstream === '-' ? null : upstream, remaining, condition, next };
+    if (task !== undefined) {
+      const [role, requirement, code, rest] = task.split('/');
+      if (!['backend', 'frontend'].includes(role) || requirement !== id || rest !== undefined || code !== undefined && !/^T\d+$/.test(code) ||
+          !capability || !localId.test(capability) || !['develop', 'connect', 'integrate', 'accept'].includes(kind) || !test || !localId.test(test)) {
+        throw new Error(`${name} 的 Pending: 扩展列需要 本端任务键 | 能力 ID | develop、connect、integrate 或 accept | 联调用例 ID`);
+      }
+      Object.assign(item, { task: canonicalKey(task), capability, kind, test });
+    }
+    pending.push(item);
   }
   return { pending, integration, provides: unique(provides) };
 }
@@ -174,7 +183,7 @@ export function progressReport(report, document, records) {
   const planned = (coverage?.packages ?? []).flatMap(plan => plan.inputs.filter(input =>
     plan.keys.some(key => key.startsWith(`${input.role}/`) && !rows.has(key))));
   const dependencies = [...planned, ...active.flatMap(task => task.readiness?.dependencies ?? [])].filter(item => !item.ready);
-  const capabilities = unique(dependencies.map(item => item.name));
+  const capabilities = unique([...dependencies.map(item => item.name), ...pending.map(item => item.capability).filter(Boolean)]);
   const waitingFor = unique([...pending.map(item => item.upstream).filter(Boolean), ...active
     .flatMap(task => [...task.developmentBlockedBy, ...task.integrationBlockedBy]).map(key => key.split('/')[1]).filter(id => id !== requirement)]);
   const total = tasks.length + missing.length;
@@ -187,11 +196,17 @@ export function progressReport(report, document, records) {
     if (coverage?.issues.length || active.some(task => task.readiness?.issue || task.readiness?.contract?.current === false && task.implementation === 'delivered')) return '待核对规格';
     if (integration.some(item => item.result === 'failed')) return '联调失败';
     if (active.some(task => task.acceptance === 'failed')) return '验收失败';
+    if (active.some(task => task.implementation === 'working' && task.stagePlan?.pickup)) return '外部依赖接入中';
+    if (delivered && active.some(task => task.implementation === 'delivered' && task.stagePlan?.deferred.some(item => ['develop', 'connect'].includes(item.kind)))) return '阶段交付，待外部依赖接入';
+    if (delivered && pending.some(item => ['develop', 'connect'].includes(item.kind))) return '阶段交付，待外部依赖接入';
+    if (delivered === total && delivered && pending.length && pending.every(item => item.kind === 'integrate')) return '待真实联调';
+    if (delivered === total && delivered && pending.length && pending.every(item => item.kind === 'accept')) return '待验收';
     if (blocked) return delivered ? '部分交付，等待依赖或遗留处理' : '待解阻';
     if (!tasks.length) return '待派单';
     if (active.length && active.every(task => ['approved', 'claimed', 'sent', 'accepted'].includes(task.implementation))) return '待开工';
     if (delivered !== total) return delivered ? '部分交付' : '开发中';
-    if (integration.some(item => item.result !== 'real')) return '待真实联调';
+    if (active.some(task => task.parked)) return '阶段交付，待接手';
+    if (integration.some(item => item.result !== 'real') || active.some(task => task.stagePlan?.cases.some(test => !integration.some(item => item.key === test && item.result === 'real')))) return '待真实联调';
     if (active.some(task => task.integrationIssue || task.delivery?.unchecked && task.acceptance !== 'passed')) return '待核实';
     if (active.some(task => task.acceptance === 'stale')) return '待复验';
     if (passed === total) return '已验收';
@@ -218,7 +233,7 @@ export function briefReport(report) {
     const { key, version, implementation, acceptance, merge, users, cleanup, delivery, readiness,
       developmentBlockedBy, integrationBlockedBy, integrationIssue } = task;
     const dependencies = readiness?.dependencies.filter(input => !input.ready);
-    return { key, version, implementation, acceptance, merge, revision: delivery?.revision,
+    return { key, version, implementation, acceptance, merge, revision: delivery?.revision, stagePlan: task.stagePlan, parked: task.parked,
       unchecked: delivery?.unchecked ?? undefined, scopeIssue: readiness?.issue, integrationIssue,
       contract: readiness?.contract?.current === false ? readiness.contract : undefined,
       dependencies: dependencies?.length ? dependencies : undefined,
@@ -226,7 +241,7 @@ export function briefReport(report) {
       integrationBlockedBy: integrationBlockedBy.length ? integrationBlockedBy : undefined,
       cleanup: cleanup !== 'unrecorded' ? cleanup : undefined, users: users.length ? users : undefined };
   });
-  return { brief: true, requirement, document, progress, tasks, steps, issueSync: report.issueSync,
+  return { brief: true, requirement, document, progress, tasks, steps, issueSync: report.issueSync, warnings: report.warnings,
     coverageIssues: coverage?.issues.length ? coverage.issues : undefined,
     applied, changed, current, previewRevision, readBack: applied || undefined, content: applied ? undefined : content };
 }
@@ -278,8 +293,13 @@ export function checkpoint(root, report, document, records, apply, summary = fal
   const content = markdown(report);
   const previous = block.replaceAll('\r\n', '\n').split('\n');
   const history = previous.filter(line => /^- \d{4}-\d\d-\d\dT/.test(line));
-  const previousContent = previous.slice(1, previous.indexOf('#### 阶段历史') - 1).join('\n');
-  if (content !== previousContent) history.push(`- ${new Date().toISOString()} ${progress.phase}，交付 ${progress.delivered}/${progress.total}，验收 ${progress.passed}/${progress.total}`);
+  const totals = `交付 ${progress.delivered}/${progress.total}，验收 ${progress.passed}/${progress.total}`;
+  const milestone = `${progress.phase}，${totals}`;
+  const last = history.at(-1);
+  const outcome = ['已取消', '已验收', '已交付，E2E 未执行', '联调失败', '验收失败', '阶段交付，待外部依赖接入'].includes(progress.phase);
+  if ((outcome || progress.delivered && !last?.endsWith(totals)) && !last?.endsWith(milestone)) {
+    history.push(`- ${new Date().toISOString()} ${milestone}`);
+  }
   const newline = text?.includes('\r\n') ? '\r\n' : '\n';
   const nextBlock = [`<!-- matt:progress ${token} -->`, content, '', '#### 阶段历史', ...history, end].join('\n').replaceAll('\n', newline);
   const lastHeading = text?.match(/^##? .+$/gm)?.at(-1)?.trim();

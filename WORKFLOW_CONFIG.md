@@ -5,7 +5,7 @@
 | 我想查或修改什么 | 从哪里开始 |
 |---|---|
 | 待办、阶段交付、原需求续做、独立 GitHub 工单仓 | [需求进度与可选 GitHub Issues](#需求进度与可选-github-issues) · `.matt/workflow.json` 的 `issueTracker` |
-| 开关 GitHub 改库登记、设置登记仓库 | [Orca 团队与数据库](#orca-团队与数据库) · `.matt/private/db-changes.json` 优先，缺失时用后端仓 `.github/db-changes.json` |
+| GitHub 改库登记、开发库别名 | [同仓改库登记](#自动同步业务摘要和同仓改库登记) · `.matt/workflow.json` 的 `issueTracker.dbChanges` |
 | 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
 | 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
 | 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
@@ -36,7 +36,7 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 
 `.matt/private/requirements.json` 存本地索引、随机标识和可选工单绑定。与 `tasks.json`、`task-history/` 一起私下备份恢复，不能提交。新聊天可用同一本机记录，不要把私有历史贴入共享规格。换机先恢复并核对账本，缺记录时以原文档查证，不重新创建或凭工单恢复写入权。`requirements.lock` 是阶段写入锁，确认进程已退出才处理残留锁。
 
-**可选跟踪只使用 GitHub.com 私有仓库。** 需求和改库登记可以共用一个仓库，业务代码仍可留在原平台。确认有权自动发送业务摘要、标签和进度评论后，在工具包根目录运行以下命令。通用宿主省略 `--host orca`，首次安装可把参数加到原 `init` 命令。
+**可选跟踪只使用 GitHub.com 私有仓库。** 需求与改库登记共用工单仓，业务代码仍可留在原平台。新启用时默认包含改库登记。确认有权发送业务摘要、标签、进度评论和改库范围后，在工具包根目录运行以下命令。仅授权需求同步时，先在 `issueTracker` 中明确设置 `"dbChanges": { "enabled": false }`。通用宿主省略 `--host orca`，首次安装可把参数加到原 `init` 命令。
 
 ```powershell
 node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-issues OWNER/REPO
@@ -75,7 +75,7 @@ node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已
 
 ### 自动同步业务摘要和同仓改库登记
 
-确认仓库成员可以查看业务摘要和数据库登记、账号具备标签和评论权限后，合并以下字段到共同父目录 `.matt/workflow.json`，保留原有 `e2e` 等配置。新配置 `autoSync` 和 `progressComments` 默认开启，可分别关闭。仅开启 `issueTracker` 不会启用数据库登记；启用 `dbChanges` 后仍由 Backend 登记独立改库单，同仓匹配后同步关联。
+确认仓库成员可以查看业务摘要和数据库登记、账号具备标签和评论权限后，合并以下字段到共同父目录 `.matt/workflow.json`，保留原有 `e2e` 等配置。`autoSync` 和 `progressComments` 控制需求同步和评论。`dbChanges` 可省略，默认跟随 `issueTracker.enabled`，只接受 `enabled` 和 `database`。关闭总开关同时停用两者；将 `dbChanges.enabled` 设为 `false` 则只同步需求，不同步本机改库进度。两种关闭方式均保留本机登记、人工审批和执行回执。
 
 ```json
 {
@@ -85,9 +85,9 @@ node .matt/runtime/tasks.mjs resume "#42"                      # 只读本地已
     "repository": "owner/peis-tasks",
     "autoSync": true,
     "progressComments": true,
-    "autoClose": false
-  },
-  "dbChanges": { "enabled": true, "database": "development" }
+    "autoClose": false,
+    "dbChanges": { "enabled": true, "database": "development" }
+  }
 }
 ```
 
@@ -104,7 +104,8 @@ Issue-Feature: S2 | 编辑会员
 - 任务获批、开工、进展、暂停、交付、验收、取消、应用检查点和开发库审批等事件自动触发同步。正文变化时按 `progressComments` 追加摘要。用 `is:issue is:open label:status:approval` 查待审批项，`label:db-change` 查改库登记。`issueSync.action` 为 `pending` 时核对原因，下一次事件会重试，也可执行 `checkpoint orders --apply`。预览、查询和安装不触发自动写入。
 - 新单绑定成功后，根 `delivery.md` 只放链接。私有结构化进度、绑定和待同步任务随 `.matt/private/` 备份。`checkpoint orders --notes-file orders.txt` 使用 `.matt/private/orders.txt` 的完整 `Pending:`、`Integration:`、`Provides:` 列表，核对后追加 `--apply --if-revision <previewRevision>`。切勿把工单上的勾选当作验收证据。
 - 旧单保留原文。按已有材料补齐可外发摘要和需要保留的业务历史，先核对已有工单，运行 `issue orders --compact` 预览，再用 `issue orders --compact --repo OWNER/REPO --apply --if-revision <previewRevision>`。同步成功才在 `.matt/private/delivery-archive/` 备份旧文并精简入口，历史私有原文不上传。轻量卡保留任务正文。
-- 改库配置按父目录 `.matt/private/db-changes.json`、后端 `.github/db-changes.json`、父目录 `.matt/workflow.json` 的 `dbChanges` 顺序取首个已配置项。显式关闭也生效。独立部署可设 `dbChanges.repositoryUrl` 为完整 GitHub 仓库主页。关闭任务跟踪前先独立配置或关闭依赖它的登记。切换登记仓前，团队一起核对在途任务、迁移已交付表的历史并保持库别名一致。工具不跨仓搬单。
+- Backend 用相对规格根的需求或任务包路径登记独立 `db-change` Issue。进度同步匹配同仓、同库、同任务和对象范围后，在需求主单列出改库单并向本人登记的改库单回链。不要给需求主单添加 `db-change` 标签。
+- 升级到 2.4.0 时，安装器仅迁移一次旧配置，按原优先级保留有效开关和库别名。旧项目只启用了需求跟踪时，明确写入 `dbChanges.enabled: false`，需要时再开启。原登记仓不匹配或未启用工单仓时先核对在途登记和已交付表历史，不自动换仓、搬单或删除文件。预览后再应用，同步升级 Backend 的 Skill。
 
 ## 共享文档与角色约束
 
@@ -194,8 +195,12 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 需求根的 `architecture.md`（按需） | 模块职责、协作、外部能力的版本和证据。`task.md` 按端和阶段引用；不是运行日志。 |
 | 需求根的 `data-model.md`、`design/` | 改库或迁移必须在 `data-model.md` 列表展示变更和明细，多个包共用一份。架构师在 `shared.md` 登记数据影响及版本，随开工评审确认。无改库时仅按需补实体关系，已有 ER 图可从 `design/` 引用。 |
 | 包内 `task.md`、`frontend.md`、`backend.md` | 轻量卡记录原行为、目标和验收预期。普通单用 `standard.md` 模板写一张 `task.md`，含分端职责、业务用例、UX 判定和交付记录。完整单从 `task.md` 链接到每个接单端的实施说明。 |
-| 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护变化的接口契约。完整单由 Quality 在评审前维护 `acceptance.md`，交付时在 `delivery.md` 记录版本、结果和证据位置。普通单可按需另用 `delivery.md`。 |
+| 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护接口契约。完整单由 Quality 在评审前维护验收预期，交付时只更新当前版本、测试与审查结论、未解风险和恢复条件。普通单可按需另用 `delivery.md`。 |
 | `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |
+
+**只读规格检查。** 用 `node .matt/runtime/tasks.mjs audit <需求ID>` 检查任意档位。正式 `check` 和 `checkpoint` 预览也会在发现问题时返回 `warnings`，不阻塞已有派单或删除文件；`check --draft` 不检查尚未完成的文档。检查覆盖内置模板名、正式分包、需求根 `ux/` 与 `design/` 附件目录、本包 `delivery-sql/*.sql`。只检查正式文档的本地文件引用、重复记录与相同长段落、已登记任务的疑似过期草案、交付单过程标题；附件内容、语义冲突和审批证据须人工核实。项目定制文件逐项确认，不自动清理。
+
+**升级和历史。** `update` 仅更新可识别的原版模板，不重写历史需求或定制模板。交付单自动区更新当前汇总，只为交付数量变化、阶段交付和验收等重要结果记里程碑，保留已有历史。逐轮返修、审批与证据引用查 `tasks.mjs history <需求ID>`，详细报告存 `.matt/reports/`，消息临时文件存 `.matt/private/messages/`。不要在交付单粘贴私有路径、原始报告或再建 `stage-handoff.md`。
 
 新完整功能单在 `shared.md` 用 `Coverage: v1` 和 `Split: v1` 两行启用结构检查和拆分预审。多任务先写 `tasks.md` 的 `## 拆分预案`，用 `node .matt/runtime/tasks.mjs split <需求ID>` 查看状态和简介，按父层 `.agents/skills/matt-full-stack/references/tasks.md` 确认后再建包。回执在 `.matt/private/task-splits/`，不代替业务批准。无需新增项目配置。
 
@@ -324,9 +329,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。未托管的默认值、个人记忆与连接由 Orca 管理。 |
 | Architect home 的 `.codex/hooks.json` 或 `.claude/settings.local.json` | 对应工具的 `PreToolUse` 调用 `skills/matt-orca/matt-guard.mjs`，阻止架构师直接启动 worker。只配置 Architect，升级后核对宿主信任，见[派单权限与命令拦截](ORCA_SETUP.md#派单权限与命令拦截)。 |
 
-**GitHub 改库登记。** 个人配置放在共同父目录的 `.matt/private/db-changes.json`，填写 `{"enabled":true,"repositoryUrl":"https://github.com/OWNER/REPO"}` 并替换为登记仓库地址。每个改库任务一条 `db-change` Issue。共用该库的成员使用同一仓库和 `database` 别名（默认 `development`）。旧 `issueUrl` 配置先清点旧登记再迁移。
-
-只有私有文件不存在时，才读取后端仓根目录的 `.github/db-changes.json`。两处都缺失时关闭。私有文件写 `{"enabled":false}` 可覆盖团队开关。配置错误会报错并停止。每次操作重新读取，`plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示生效路径和设置。迁移时复制原配置到私有路径，核对返回结果后再决定是否保留原文件。
+**GitHub 改库登记。** 只用[同仓配置](#自动同步业务摘要和同仓改库登记)，共用开发库的成员保持 `database` 别名一致（默认 `development`）。每次操作重新读取；`plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示生效路径和设置。报错时先修正，不回退到旧配置。
 
 **可选 PostgreSQL。** 首次 Orca `apply` 在父目录创建 `.matt/private/database.json`，`version` 为 `1`，以下三项初始都是空字符串。连接 URL 仅在本机填写。
 

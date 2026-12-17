@@ -9,13 +9,14 @@ import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask
 import { advance, deliveryReport, extendReview, implementationSession, nextStep, recordReview, taskSessions } from './task-flow.mjs';
 import { configuredMode } from './sessions.mjs';
 import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { auditSpec } from './spec-audit.mjs';
 import { splitReview } from './task-split.mjs';
 import { checkCoverage, checkStep, coverageReceipt, pendingInput, readiness, specificationSnapshot, taskPlan } from './task-coverage.mjs';
 import { briefReport, checkpoint, deliveryDocument, linkDelivery, pendingRequirements, progressReport, requirements, saveRequirements } from './task-progress.mjs';
+import { acceptanceGate, checkStage, discover, needsImplementation, parkStage, planStage, takeStage } from './task-stages.mjs';
 import { syncIssue } from './github-issues.mjs';
 import { issueDetails, issueText } from './issue-summary.mjs';
 import { listChanges } from './database-mcp/local-changes.mjs';
-import { readRegistryConfig } from './registry/config.mjs';
 import { taskIssues } from './registry/issues.mjs';
 import { issueSettings, parseWorkflow, savedProvider, workflowPath, workflowPlan } from './workflow.mjs';
 import { dispatchScope } from './ux-review.mjs';
@@ -30,21 +31,22 @@ import { checkTaskRole, notifyBot, orcaCaller, requireRole } from './orca-access
 import { botRoute, chatTitle } from './orca-chat.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent', 'review-extension'];
+const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent', 'review-extension', 'scope', 'defer'];
 const reviewFlags = ['dual', 'host', 'agent', 'model', 'effort', 'models'];
 const progressStages = ['implementation', 'test', 'review'];
 const taskStatuses = ['approved', 'claimed', 'sent', 'accepted', 'working', 'held', 'delivered', 'canceled'];
 const reportCommands = new Set(['finalize', 'checkpoint', 'resume']);
 const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 'dispatch', 'begin', 'complete', 'approve', 'claim', 'sent', 'receipt',
-  'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain']);
+  'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain', 'park', 'takeover']);
 const commands = {
   intake: ['role', 'session', 'if-revision', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
   pending: [], checkpoint: ['apply', 'if-revision', 'notes-file'], resume: [], issue: ['repo', 'apply', 'close', 'compact', 'if-revision'],
+  discover: ['query'], park: ['at', 'actor', 'source', 'limits', 'evidence'], takeover: ['at', 'actor', 'basis', 'return-to', 'item', 'evidence'],
   notify: [],
   room: ['apply', 'report', 'if-revision'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
-  check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
+  audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
   prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'resolved', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
@@ -94,7 +96,7 @@ function blockers(tasks, refs, inputs) {
   const verified = new Map();
   function delivered(key, versions) {
     const task = findTask(tasks, key);
-    if (task?.status !== 'delivered' || (versions && versions[key] !== task.deliveryVersion)) return false;
+    if (task?.status !== 'delivered' || needsImplementation(task) || (versions && versions[key] !== task.deliveryVersion)) return false;
     if (!verified.has(task)) {
       verified.set(task, false);
       const state = readiness(root, tasks, task);
@@ -182,7 +184,7 @@ function summary(tasks, task, targetsFor) {
     if ((issue && acceptance === 'passed') || task.verification.candidate !== (legacyNonPass && targets ? hash(inputs) : candidate)) acceptance = 'stale';
   }
   return {
-    key: task.key, ...(task.tier && { tier: task.tier }), implementation: task.status, reviewRequester: task.owner ?? null, candidate, targets,
+    key: task.key, ...(task.tier && { tier: task.tier }), stagePlan: task.stagePlan, parked: task.parked, implementation: task.status, reviewRequester: task.owner ?? null, candidate, targets,
     deliveryEvidence: candidate ? task.deliveryEvidence ?? task.history?.findLast(event => event.command === 'deliver')?.evidence ?? null : null,
     developmentBlockedBy, integrationBlockedBy, ...(state && { readiness: state }), ...(issue && { integrationIssue: issue }), acceptance, acceptanceEvidence: task.verification?.evidence ?? null,
     merge: task.mergeEvidence ? 'merged' : 'unrecorded', mergeEvidence: task.mergeEvidence ?? null,
@@ -215,7 +217,7 @@ function downstream(caller, key, recheck = false) {
     try { notifications.push(notifyBot(root, caller, target, subject, body, revision, requirement, owner)); }
     catch (error) { notifications.push({ role: target, status: 'blocked', detail: error.message }); }
   }
-  const delivered = source.status === 'delivered';
+  const delivered = source.status === 'delivered' && !needsImplementation(source);
   const published = role === 'backend' && source.contract && readiness(root, tasks, source)?.contract?.current;
   if (!delivered && !published) return notifications;
   const e2e = parseWorkflow(read(root, workflowPath)).e2e;
@@ -277,14 +279,14 @@ function currentState(tasks, task, options, workflow, layout) {
 function latestReceipts(history, host) {
   const receipt = history.findLast(event => event.evidence);
   const start = host === 'orca'
-    ? history.findLast(event => event.command === 'transfer' || (event.command === 'start' && event.worker))
+    ? history.findLast(event => ['transfer', 'park', 'takeover'].includes(event.command) || (event.command === 'start' && event.worker))
     : history.findLast(event => ['start', 'approve'].includes(event.command));
   return { worker: start?.worker ?? null,
     lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null };
 }
 
 function executorMode(role, history) {
-  const previous = history.findLast(event => ['accept', 'start', 'transfer'].includes(event.command));
+  const previous = history.findLast(event => ['accept', 'start', 'transfer', 'park', 'takeover'].includes(event.command));
   if (previous?.command === 'accept') return 'worker';
   if (previous?.command === 'start') return previous.worker ? 'worker' : 'direct';
   return configuredMode(role);
@@ -437,6 +439,7 @@ function recordOutcome(tasks, task, command, options) {
   }
   if (result === 'passed' && integrationIssue) throw new Error(integrationIssue);
   if (result === 'passed' && (developmentBlockedBy.length || integrationBlockedBy.length)) throw new Error('依赖未就绪，无法登记组合验收通过');
+  if (result === 'passed') acceptanceGate(root, tasks, task.key.split('/')[1]);
   if (result === 'passed' && json(root, '.matt/workflow.json').e2e?.enabled !== true) throw new Error('E2E 已关闭，请记录实际验收结果');
   if (result === 'passed' && Object.values(targets).some(target => !target?.sha || (target.upstream && !target.upstreamSha))) {
     throw new Error('无法核实合并目标或其上游提交，请核对目标分支后复验');
@@ -568,13 +571,18 @@ function transition(tasks, command, key, options, receipt) {
   if (task && command !== 'follow' && String(task.version) !== options.at) throw new Error('任务已登记或版本已变化，请 list 核对负责人和回执');
   if (!task && command !== 'approve') throw new Error('缺少此任务的批准或明确修复授权记录');
   if (task?.status === 'canceled' && !['follow', 'receipt', 'release', 'cleanup', 'retain', 'removed'].includes(command)) throw new Error('任务已取消');
-  if (task?.cleanup && !['follow', 'receipt', 'removed', 'retain'].includes(command)) throw new Error('工作树正在清理或已移除，请先核对现场');
+  if (task?.parked && !['takeover', 'follow', 'release', 'cleanup', 'removed', 'retain', 'cancel'].includes(command)) throw new Error('阶段已交接，请先核实 checkpoint 并 takeover，不续接旧会话');
+  if (task?.cleanup && !['follow', 'receipt', 'removed', 'retain'].includes(command) && !(command === 'takeover' && task.cleanup.state === 'removed')) throw new Error('工作树正在清理或已移除，请先核对现场');
   if (task?.designDecision && !['design-answer', 'design-hold', 'cancel', 'follow', 'release', 'receipt'].includes(command)) throw new Error('待用户确认设计问题');
   if (['claim', 'sent', 'accept', 'start'].includes(command)) dispatchScope(root, key, task.ux, false, undefined, task.tier);
   if (options.stage !== undefined && !progressStages.includes(options.stage)) throw new Error('--stage 使用 implementation、test 或 review');
   if (options.reason !== undefined && !['rework', 'blocked'].includes(options.reason)) throw new Error('--reason 使用 rework 或 blocked');
   for (const agent of options.agent ?? []) required(agent, '实际 Agent 标识');
-  if (command === 'design-hold') {
+  if (command === 'park') {
+    parkStage(root, task, options);
+  } else if (command === 'takeover') {
+    takeStage(root, tasks, task, options);
+  } else if (command === 'design-hold') {
     if (!key.startsWith('frontend/') || (!task.designDecision && !['approved','claimed','sent','accepted','working'].includes(task.status))) throw new Error('需要正在开发或待派的前端任务');
     const choices = [...new Set((options.option ?? []).map(value => required(value, '可选择的答复')))];
     if (!choices.length || choices.some(value => /[\r\n]/.test(value))) throw new Error('需要单行 --option');
@@ -597,6 +605,7 @@ function transition(tasks, command, key, options, receipt) {
     if (plan) integration.push(...plan.keys.filter(other => other !== canonicalKey(key)));
     if (integration.length) options = { ...options, integration: [...new Set([...integration, ...(options.integration ?? [])])] };
     task = approve(tasks, task, key, options);
+    planStage(root, task, options, plan);
     if (plan) {
       if (task.coverage !== plan.scope) delete task.contract;
       task.coverage = plan.scope;
@@ -628,6 +637,7 @@ function transition(tasks, command, key, options, receipt) {
     required(options.evidence, '原执行者停止写入的证据');
     task.owner = required(actor, '接替的执行会话');
   } else {
+    if (command === 'deliver') checkStage(root, task, options.revision);
     if (['claim', 'accept', 'start', 'deliver'].includes(command) || options.contract !== undefined) {
       if (options.contract !== undefined && task.status !== 'working') throw new Error('开工后由执行方交接契约');
       checkStep(root, tasks, task, command, options);
@@ -659,12 +669,12 @@ function requirementReport(db, id, records, document) {
 }
 
 function databaseProgress(id, tracker, list, endpoint) {
-  const backend = json(root, '.matt/workspace.json').backend?.repo;
-  const config = backend && readRegistryConfig(resolve(root, backend));
+  if (!tracker.dbChanges?.enabled) return [];
+  const config = { repositoryUrl: `https://github.com/${tracker.repository}`, database: tracker.dbChanges.database };
   const belongs = task => task.split('/')[0] === id;
   const local = listChanges(root).filter(item => belongs(item.task));
   const entries = [];
-  if (local.length && config?.enabled && config.repositoryUrl.toLowerCase() === `https://github.com/${tracker.repository}`) {
+  if (local.length) {
     const issues = list(`${endpoint}?labels=db-change&state=all&sort=created&direction=asc&per_page=100`);
     const claims = taskIssues([issues], config).filter(item => belongs(item.task));
     for (const claim of claims) {
@@ -727,7 +737,9 @@ function requirementAction(command, ref, values) {
     if (expected !== undefined && expected !== previewRevision) throw new Error('阶段预览已变化，请重新预览并确认');
     const settings = issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker);
     const result = checkpoint(root, report, document, records, !!values.apply, settings.enabled);
-    return values.apply ? result : { ...report, ...result, previewRevision };
+    if (values.apply) return result;
+    const { warnings } = auditSpec(root, id, db.tasks);
+    return { ...report, ...result, previewRevision, ...(warnings.length && { warnings }) };
   }
   if (command === 'issue') {
     const record = records.find(item => item.id === id);
@@ -799,7 +811,7 @@ function withLock(name, operation) {
 function briefTask(task) {
   const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
     integrationIssue, acceptance, merge, next } = task;
-  return { key, version, status, tier, claimId, dispatcher, owner, tree, review: task.review, developmentBlockedBy, integrationBlockedBy,
+  return { key, version, status, tier, claimId, dispatcher, owner, tree, review: task.review, stagePlan: task.stagePlan, parked: task.parked, developmentBlockedBy, integrationBlockedBy,
     scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, implementationMode: task.implementationMode, handoffRevision: task.handoffRevision, notifications: task.notifications, issueSync: task.issueSync };
 }
 
@@ -861,7 +873,7 @@ function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === '--help') return `tasks.mjs <命令> --help\n${Object.keys(commands).join(' ')}`;
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer', 'blocker', 'resolved'];
+  const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer', 'blocker', 'resolved', 'defer', 'item'];
   if (!commands[command].includes('host')) multiple.push('agent');
   const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'real', 'cases', 'report', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (['progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'].includes(command)) flags.push(['issue-summary', { type: 'string' }]);
@@ -924,12 +936,17 @@ function execute(command, positionals, values, lean) {
     }
     return splitReview(root, required(positionals[0], '需求 ID'), values);
   }
+  if (command === 'audit') return auditSpec(root, required(positionals[0], '需求 ID'), loadLedger().tasks);
   if (command === 'check') {
     if (values.draft && (values.session !== undefined || values['if-revision'] !== undefined)) throw new Error('--draft 不生成或复用正式检查回执，请省略 --session 和 --if-revision');
     if (values.session !== undefined || values['if-revision'] !== undefined) required(values.session, '--session 当前会话标识');
     const report = checkCoverage(root, required(positionals[0], '需求 ID'), { draft: values.draft });
     if (report.issues.length) process.exitCode = 1;
-    return values.session ? coverageReceipt(root, report, values.session, values['if-revision']) : report;
+    if (values.draft) return report;
+    const result = values.session ? coverageReceipt(root, report, values.session, values['if-revision']) : report;
+    const { warnings } = auditSpec(root, report.requirement, loadLedger().tasks);
+    if (warnings.length) result.warnings = warnings;
+    return result;
   }
   if (['context', 'prepare'].includes(command)) {
     if (values.host !== undefined && values.host !== 'orca') throw new Error('--host 仅支持 orca');
@@ -984,6 +1001,10 @@ function execute(command, positionals, values, lean) {
     return { dryRun, key, version: Number(values.at), revision: options.revision, checked: ['delivery', 'reviewers'], recorded: false };
   }
   if (command === 'history') return taskHistory(loadLedger(), positionals[0], values);
+  if (command === 'discover') {
+    if (positionals.length) throw new Error('discover 使用 --query <上游、能力或关键词>，省略查全部');
+    return discover(root, loadLedger().tasks, values.query);
+  }
   if (command === 'pending') {
     if (positionals.length) throw new Error('pending 读取本地待办索引，不需要任务键');
     return pendingRequirements(root, loadLedger().tasks);
@@ -1058,6 +1079,9 @@ function execute(command, positionals, values, lean) {
         throw new Error('实现 worker 必须独立于接单主会话');
       }
       const previousOwner = current?.owner;
+      if (command === 'takeover' && caller && !caller.members && [caller.actor, process.env.ORCA_AGENT_SESSION_ID].includes(previousOwner)) {
+        throw new Error('请从新的本需求专属会话接手，不复用已交接的旧会话');
+      }
       const result = advance(command, options, current,
         (action, options) => transition(tasks, action, key, options, receipt));
       if (values.chat !== undefined && (!caller || caller.members)) throw new Error('--chat 仅用于 Orca 私聊派单回执');
@@ -1069,16 +1093,16 @@ function execute(command, positionals, values, lean) {
       if (caller && !caller.members) {
         const [role, requirement] = key.split('/');
         const delivery = command === 'sent' && values.chat !== undefined;
-        const executing = caller.role === role && ['dispatch', 'claim', 'start', 'accept', 'begin', 'transfer'].includes(command);
+        const executing = caller.role === role && ['dispatch', 'claim', 'start', 'accept', 'begin', 'transfer', 'takeover'].includes(command);
         if (delivery || executing || command === 'verify' && caller.role === 'quality') {
           const route = botRoute(root, requirement, caller.bound(delivery ? role : caller.role).id);
-          route.bind(delivery ? values.chat : caller.actor, { owner: delivery || executing ? previousOwner : null, transfer: command === 'transfer' });
+          route.bind(delivery ? values.chat : caller.actor, { owner: delivery || executing ? previousOwner : null, transfer: ['transfer', 'takeover'].includes(command) });
         }
       }
       return result;
     });
     const result = inspect(db.tasks, changed);
-    if (['dispatch', 'claim', 'begin', 'start', 'complete'].includes(command) || command === 'progress' && values.blocker) {
+    if (['dispatch', 'claim', 'begin', 'start', 'complete', 'park', 'takeover'].includes(command) || command === 'progress' && values.blocker) {
       result.next = nextStep(result, { integrationIssue: integrationIssue(root, changed) });
       if (implementationMode) {
         result.implementationMode = implementationMode;

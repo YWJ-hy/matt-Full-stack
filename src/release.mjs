@@ -14,7 +14,7 @@ export const issueAssets = {
 };
 export const managed = {
   ...issueAssets,
-  ...runtimeFiles(['task-cli.mjs', 'task-prepare.mjs', 'task-e2e.mjs', 'orca-room.mjs', 'orca-access.mjs', 'orca-chat.mjs', 'review.mjs']),
+  ...runtimeFiles(['task-cli.mjs', 'task-prepare.mjs', 'task-stages.mjs', 'spec-audit.mjs', 'task-e2e.mjs', 'orca-room.mjs', 'orca-access.mjs', 'orca-chat.mjs', 'review.mjs']),
   '.matt/orca/cli.mjs': 'templates/orca/cli.mjs',
   ...runtimeFiles(['worktree-codegraph.mjs', 'launch.mjs', 'task-flow.mjs', 'task-spec.mjs', 'task-split.mjs', 'task-coverage.mjs', 'task-progress.mjs']),
   ...runtimeFiles(['database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),
@@ -35,7 +35,7 @@ export const e2eManaged = {
 };
 export const blocks = { 'AGENTS.md': 'templates/instructions.md', '.gitignore': 'templates/ignores.txt' };
 export const seeds = { '.matt/sessions.json': 'templates/sessions.json' };
-export const specTemplates = ['shared.md', 'architecture.md', 'frontend.md', 'backend.md', 'data-model.md', 'delivery.md', 'tasks.md', 'task.md', 'standard.md', 'api.md', 'acceptance.md'];
+export { specTemplates } from '../templates/runtime/spec-audit.mjs';
 export const e2eSeeds = {
   'e2e/matt.config.mjs': 'templates/matt.config.mjs',
   'e2e/login.mjs': 'templates/login.mjs',

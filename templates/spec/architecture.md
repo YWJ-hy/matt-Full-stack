@@ -13,7 +13,7 @@
 
 ## 外部能力
 
-仅记录派单系统之外的能力。状态填 verified、implemented、contract、requirements、missing 或 conflict。注明核实的版本与证据或缺口；只在真实验证后填 verified。各包用 Dependency 行引用能力 ID。
+仅记录派单系统之外的能力。状态填 reported（仅获告知）、implemented（找到实现）、ready（核实版本及契约可接入）、verified（真实验证）、contract、requirements、missing 或 conflict。注明版本与证据或缺口。各包用 Dependency 行引用能力 ID。
 
 | 能力 ID | 提供方 | 状态 | 版本与证据 |
 |---|---|---|---|

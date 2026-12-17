@@ -10,6 +10,8 @@
 
 ## 点对点协作
 
+`ask`、`delegate-review`、`reply` 及派单需要正文文件时，用 `<workspaceRoot>/.matt/private/messages/` 下本次唯一临时文件，传绝对路径，不在需求目录落盘。`ask`、`delegate-review` 拒绝从共享规格发送临时正文；保留直接只读引用本需求根 `task.md` 的兼容方式，不把指令写进任务卡。先核实送达；不明时保留材料和请求标识，确认不再需要后只清理自己创建的临时文件。
+
 先查本版规格和契约。仅缺事实或需要对方行动时，从自己的 bot home 定向联系实际责任 Bot，例如前端问后端：
 
 ```text
@@ -35,6 +37,14 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --
 按 `references/ux.md` 先登记用户选择。仅选先看方案时，由架构师或直收该选择的 Frontend 用 `delegate-review --to design --requirement <需求ID>`，另传 `--workspace`、`--subject`、`--body-file`。优先可用的 UX，否则 Frontend 仅做方案。Frontend 直收且无可用 UX 时返回 `status: local`，本地接续，不发给自己。只写指定 `<需求ID>/ux/`。原聊天续改，不因暂停、恢复或送达不明换人。
 
 设计负责人自己用 `ux-review.mjs prepare`，`--return-to` 用自己的用户会话或 `room.actor`，在自己 home 执行 `node "<installer>" preview-ux --workspace "<workspaceRoot>" --request <需求ID> --json`。直接向用户展示走查步骤，按同版答复 `confirm` 后只交回批准引用供首次派单。打开页面、他人回复都不算批准。
+
+## 外部依赖与新会话
+
+按父层 `references/issues.md`「外部依赖与会话交接」办理。用户告知某模块完成时，架构师先用 `discover --query <关键词>` 查原需求，核实代码、契约和实际环境，给出可续事项及仍缺条件，不要求同事使用本工具。用户只问进度不派单。批准范围及延期用 `--scope`、`--defer` 随单下发，前后端独立交付。
+
+阶段结束时先收齐独立可读的批准、代码、测试及审查依据；停止并核实本阶段 worker、reviewer 和测试服务，原持单端 `park`，交付端 `checkpoint` 确认保存并读回。确认同一聊天没有其他在途分包、未决审批、未回报消息或结果不明的写入后，按授权关闭或移除本次专属会话，最后关闭回报会话。宿主操作必须核实实际回执，不可用时列出需用户关闭的会话，不能把 `park` 说成已关闭。不删除 Bot、Home、群话题、任务分支、工作树或交付和私有账本。不使用 `cancel`，不常驻等待。
+
+获准续做后，已 `parked` 的私聊任务由本端在新的本需求专属聊天 `takeover`，先核实原键及 `parked`，不向已移除的聊天发消息，不复用旧 `claimId`、worker 或旧身份。群聊保留原话题、成员与回报地址，在原话题开新执行会话，不能绕过绑定。计划内接入用 `--item` 选择已就绪项，按 `next` 继续；仅验证不重派开发。未 `park` 的在途任务仍按原会话续接或 `transfer`。
 
 ## 实现派单与回执
 
@@ -71,7 +81,7 @@ node "<installer>" delegate-review --workspace "<workspaceRoot>" --to quality --
 
 ## 开发库 SQL
 
-每次开始改库、发起审批、执行或结束登记前，Backend 从 `project.json` 取 `repos.backend.checkout`，在 bot home 运行 `node skills/github-db-changes/scripts/check.mjs config "<后端仓路径>"`。以返回的 `path` 和 `enabled` 为准。依次查共同父目录 `.matt/private/db-changes.json`、后端仓 `.github/db-changes.json`、父目录 `.matt/workflow.json` 的 `dbChanges`。未配置或生效配置明确关闭时跳过 GitHub 登记，继续本机登记、人工确认与 MCP 执行。配置报错时暂停并核实，禁止自行换仓。
+每次开始改库、发起审批、执行或结束登记前，Backend 从 `project.json` 取 `repos.backend.checkout`，在 bot home 运行 `node skills/github-db-changes/scripts/check.mjs config "<后端仓路径>"`。`path` 必须指向共同父目录 `.matt/workflow.json`。只用 `issueTracker.repository`，`dbChanges` 默认跟随总开关。返回 `enabled: false` 时跳过 GitHub 登记，继续本机登记、人工确认与 MCP 执行。配置报错或路径不符时暂停核实，禁止另建配置或自行换仓。
 
 `enabled: true` 时，Backend 与独立成员在 `repositoryUrl` 指向的仓库每个改库任务创建或续接一条 `db-change` Issue，按 `database` 别名（默认 `development`）跨 Issue 复查。启用后的地址或队列无法核实时，暂停本次写库。具体命令和冲突判定见该 skill 的 `SKILL.md`。
 
@@ -95,6 +105,8 @@ Backend 在本机 `impact` 和 GitHub `summary` 中写明目标定义与业务�
 前后端 bot 在本端派独立 reviewer。实现交付、只审查、返修或试合并时按父层 `references/review.md` 选择审查输入、解析本端两轴配置并交回同版报告。跨端任务各端分别派审。按 `references/acceptance.md` 分工，E2E 关闭时各端登记 not-run。
 
 ## 完成条件
+
+给用户的执行回报不等于写入规格。前后端只更新各自当前交付行，Quality 只更新验收摘要。按 `references/review.md` 私有留存逐轮证据；`delivery.md` 只包含有效版本、测试与审查结论、遗留、风险及恢复条件，不逐轮追加。`park` 后用私有账本恢复，无需新增交接文件。
 
 只审查单交回固定版本的审查报告即完成。实现单交回需求/修订/场景、最终 SHA 或补丁摘要、测试命令及结果、实际模型和目录、两轴结论、启动迁移条件、未验证项与阻塞。由实际执行者直接答复用户，不逐级上报。合回与工作树收尾按父层规则取得授权。
 

@@ -9,6 +9,8 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 
 **增量回报。** 同人同版只报键、版本、变化、证据、风险和下一步；换人、换版或不可读补齐依据。审批、异常、阶段交付和最终结论照常回报，登记实际回执。
 
+**规格边界。** 遵循[规格目录规则](references/tasks.md#规格目录规则)。只写本档模板和获准附件。通信正文放 `.matt/private/messages/`，过程报告放 `.matt/reports/`，不另建交接文档。交付只更新当前结果和未解风险。交接前查看 `tasks.mjs audit <需求ID>` 或 `check`、`checkpoint` 预览的 `warnings`，不自动清理已有文件。
+
 ## 读取本单角色约束
 
 - 新任务运行 `node .matt/runtime/tasks.mjs intake --role <角色> --lean`，接需求加 `--pending`。需求与派单 `architect`、原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。Orca Bot 不兼任，复用本角色合并接单回执；架构师只向责任 Bot 派单，不代建树或启动 worker。其他宿主兼任时另取对应角色。
@@ -21,6 +23,8 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 用 `environment.documents` 的 `agentDocs` 查工单与领域约定、`specs` 查规格。模板优先项目 `_templates`，缺项查 `fallbackTemplates`。旧布局读父目录 `CLAUDE.md` 或 `AGENTS.md` 的共享约定。缺项、歧义或升级交环境会话按 `.matt/AI_SETUP.md` 在父层解决，勿在子仓初始化。
 
 先核对 `pending`；续做用 `resume <需求ID> --brief` 或核实归属后用 `resume "#编号" --brief`。建档、受阻、阶段交付及复验后按[续做指南](references/issues.md)用 `checkpoint` 存档、回报并查提醒。工单仅按需分析和获准回写，下游按本地修订和场景交接。GitHub 镜像默认关闭。
+
+**外部依赖**：同事无需使用本工具。用户说「登记模块做好了」或要求盘点时，先只读 `discover --query 登记` 或 `discover`，核实真实版本再建议续做。按[阶段交接](references/issues.md#外部依赖与会话交接)批准延期范围，阶段交付后 `park`、存档、释放会话，不轮询。新会话按原键 `takeover`，只做已核实且获批的事项，不当作旧阶段返修。
 
 - 报障或排查：按[排障](references/diagnosis.md)用 `$mattpocock-skills:diagnosing-bugs` 先复现，不猜端、不先写功能规格。无修复授权只交证据。
 - 功能或小改：先读[风险分流](references/tasks.md#先按风险分流)。fast 用已授权卡，standard 用一张卡确认职责、行为、用例和适用的交互选择；只有 full 进[完整单评审](references/full.md)，用 `$mattpocock-skills:grilling` 和 `$mattpocock-skills:domain-modeling`。各档满足开工条件才进入实现。

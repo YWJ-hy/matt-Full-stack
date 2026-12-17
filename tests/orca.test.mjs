@@ -1443,6 +1443,35 @@ test('Orca 明确委派后只续接原 Worker，停写交接后才可切回主�
   assert.equal(owner.call(...transferred.next.args, ...actor).status, 'working');
 });
 
+test('Orca 阶段交接后新专属会话可接手，旧聊天已移除不复用旧 worker 或重置交付', () => {
+  const team = fixture();
+  installAll(team);
+  const { root } = team;
+  const key = 'backend/order';
+  put(root, 'spec/order/task.md', '# 订单\nPending: D1 | - | 复验 | 订单环境 | 核实 C1\n');
+  const owner = privateChat(team, 'backend');
+  const actor = ['--actor', owner.actor];
+  const claim = owner.call('dispatch', key, ...actor, '--tier', 'fast', '--basis', 'fix', '--return-to', owner.actor);
+  const begin = ['begin', key, ...actor, '--claim-id', claim.claimId];
+  owner.call(...begin, '--at', '2');
+  owner.call(...begin, '--at', '3', '--worker', 'old-worker', '--evidence', 'started');
+  owner.call('complete', key, ...actor, '--at', '4', '--revision', 'sha', '--tests', 'tested', '--spec', 'ok', '--standards', 'ok', '--reviewer', 'reviewer:standards,spec', '--evidence', 'delivery');
+  owner.call('park', key, ...actor, '--at', '5', '--source', 'api branch', '--limits', 'test only', '--evidence', 'stopped');
+  owner.call('checkpoint', 'order', '--apply');
+  assert.match(owner.denied('takeover', key, ...actor, '--at', '6', '--return-to', owner.actor, '--basis', 'approved', '--evidence', 'old'), /新.*专属会话/);
+  const next = privateChat(team, 'backend', 'fresh');
+  const take = ['takeover', key, '--actor', next.actor, '--at', '6', '--basis', 'approved', '--return-to', next.actor, '--evidence', 'verified handoff'];
+  put(root, 'chats.json', [{ id: 'fresh', home: true }]);
+  assert.match(next.denied(...take), /Home/);
+  put(root, 'chats.json', [{ id: 'fresh', home: false }]);
+  assert.equal(next.call(...take).status, 'delivered');
+  const current = next.call('context', key);
+  assert.equal(current.owner, next.actor);
+  assert.equal(current.session.resumeWorker, undefined);
+  assert.equal(current.deliveryVersion, 5);
+  assert.match(owner.denied('verify', key, ...actor, '--at', '7', '--candidate', current.candidate, '--result', 'not-run', '--evidence', 'off'), /原执行会话/);
+});
+
 test('升级注销旧主控，不迁移其权限、聊天或模型到架构师', () => {
   const team = fixture();
   const homes = installAll(team);
@@ -1483,6 +1512,9 @@ test('前端直接咨询后端不经架构师，不认领任务，按发送方�
   };
   put(team.root, 'ask.txt', 'status 取值是什么？');
   const options = { ...team.options('frontend', homes.frontend), peer: true, role: 'backend', request: 'orders/status', subject: '确认字段', bodyFile: join(team.root, 'ask.txt') };
+  put(team.root, 'spec/orders/backend-inquiry.md', '仅咨询');
+  assert.throws(() => delegateReview({ ...options, bodyFile: join(team.root, 'spec/orders/backend-inquiry.md') }), /private\/messages/);
+  assert.equal(mail.length, 0);
   assert.equal(delegateReview(options).messageId, 'peer-1');
   assert.equal(delegateReview(options).messageId, 'peer-1');
   assert.throws(() => delegateReview({ ...options, role: 'frontend' }), /自己/);
@@ -2509,9 +2541,7 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
     const installed = JSON.parse(run(f.root, process.execPath, [join(skill, 'scripts/check.mjs'), 'config', f.backend]));
     assert.deepEqual(installed, doctor(f.options()).database.githubRegistry);
   }
-  assert.deepEqual(doctor(f.options()).database.githubRegistry, {
-    enabled: true, repositoryUrl: 'https://github.com/example/shared', database: 'development', path: join(f.backend, githubFile),
-  });
+  assert.deepEqual(doctor(f.options()).database.githubRegistry, check.database.githubRegistry);
   assert.ok(!get(f.root, statePath).includes('secret'));
   assert.deepEqual(apply(f.options()).applied, []);
   toolsByBot.set(f.config.bots.backend, { name: 'matt_db_schema', detail: 'user-configured', remote: false });
@@ -2530,11 +2560,13 @@ test('可选数据库绑定随角色登记、可重试并可撤下，连接信�
   assert.throws(() => doctor(f.options()), error => !error.message.includes('secret') && error.message.includes('connectionString'));
 });
 
-test('Backend 已安装的登记 helper 与 Orca plan、doctor 采用同一份私有配置', () => {
+test('Backend 已安装的登记 helper 与 Orca plan、doctor 只使用 issueTracker 配置', () => {
   const team = fixture();
   const homes = installAll(team, ['backend']);
-  const privateFile = '.matt/private/db-changes.json';
-  const path = join(team.root, privateFile);
+  const file = '.matt/workflow.json';
+  const workflow = JSON.parse(get(team.root, file));
+  const path = join(team.root, file);
+  put(team.root, '.matt/private/db-changes.json', '{');
   const shared = { enabled: true, repositoryUrl: 'https://github.com/team/shared' };
   put(team.backend, '.github/db-changes.json', shared);
   const helper = (role, status = 0) => run(homes[role], process.execPath, ['skills/github-db-changes/scripts/check.mjs', 'config', team.backend], status);
@@ -2543,17 +2575,15 @@ test('Backend 已安装的登记 helper 与 Orca plan、doctor 采用同一份�
     assert.deepEqual(doctor(team.options()).database.githubRegistry, expected);
     for (const role of ['backend']) assert.deepEqual(JSON.parse(helper(role)), expected);
   };
-  const personal = { enabled: true, repositoryUrl: 'https://github.com/personal/changes', database: 'local-dev' };
-  put(team.root, privateFile, personal);
-  check({ path, ...personal });
-  put(team.root, privateFile, { enabled: false });
+  const issueTracker = { enabled: true, repository: 'personal/changes', dbChanges: { database: 'local-dev' } };
+  put(team.root, file, { ...workflow, issueTracker });
+  check({ path, enabled: true, repositoryUrl: 'https://github.com/personal/changes', database: 'local-dev' });
+  put(team.root, file, { ...workflow, issueTracker: { ...issueTracker, dbChanges: { enabled: false } } });
   check({ path, enabled: false, repositoryUrl: null, database: null });
-  put(team.root, privateFile, '{');
-  assert.throws(() => buildPlan(team.options()), error => error.message.includes(path));
-  assert.throws(() => doctor(team.options()), error => error.message.includes(path));
+  put(team.root, file, { ...workflow, issueTracker: { ...issueTracker, dbChanges: shared } });
+  assert.throws(() => buildPlan(team.options()), /issueTracker.dbChanges/);
+  assert.throws(() => doctor(team.options()), /issueTracker.dbChanges/);
   for (const role of ['backend']) assert.ok(helper(role, 1).includes(path));
-  unlinkSync(path);
-  check({ path: join(team.backend, '.github/db-changes.json'), ...shared, database: 'development' });
 });
 
 test('本机建表按同库业务实体识别不同表名，审批复用原登记', async () => {

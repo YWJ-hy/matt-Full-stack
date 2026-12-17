@@ -10,7 +10,9 @@
 
 ### 团队 GitHub 登记开关与仓库地址
 
-个人使用时，在前后端共同父目录创建 `.matt/private/db-changes.json`。Matt 初始化时已将 `.matt/private/` 加入 Git 忽略规则。团队需要随仓共享时，仍可在后端 Git 仓根目录维护 `.github/db-changes.json`。两个位置采用相同格式，将下面的地址替换成实际登记仓库的主页地址。
+**Matt 和 Orca** 只用共同父目录 `.matt/workflow.json` 的 [issueTracker](../WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。新启用工单跟踪时默认同仓登记，`issueTracker.dbChanges.enabled: false` 可只关改库登记，关闭总开关则都关闭。本机登记、用户确认和 MCP 执行流程保留。
+
+**不用 Matt 的独立 Skill** 才读取后端仓根目录 `.github/db-changes.json`，缺失时关闭。将下面的地址替换成实际登记仓库主页地址。[配置样例](../examples/backend/.github/db-changes.json)
 
 ```json
 {
@@ -21,15 +23,13 @@
 
 `database` 为可选的库别名，默认 `development`。例如两个独立开发库都在该仓登记，可分别使用 `orders-dev`、`payments-dev`。同一个共享开发库的所有成员要使用同一别名。首次登记会创建 `db-change` 标签，成员需要给 Issue 加标签的权限。团队在 GitHub 用 `is:issue is:open label:db-change` 查看进行中的任务，切换为 `is:closed` 查看结果。
 
-Orca 从绑定的后端仓定位，独立 skill 从指定的 Git 仓定位。每次操作依次查仓根目录的**直接父目录**下的私有文件、仓内文件、直接父目录 `.matt/workflow.json` 的 `dbChanges`。取第一个已配置项，包括显式关闭。都缺失时默认关闭 GitHub 登记，本机登记、用户确认和 MCP 执行流程保留。配置无效时先按报错路径修正。可[与需求共用私有仓库](../WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)，同仓照常按 `db-change` 和库别名排队。启用需求跟踪时用相对 specs 的完整任务路径登记，本机与同库登记匹配后，进度同步在主需求列出改库单，并在本人登记的改库单评论中回链。根 `delivery.md` 仅保留工单入口，执行证据留在本地私有回执，脚本仍按任务包保存在 `delivery-sql/`。
+Orca 从绑定的后端仓定位，独立 Skill 从指定的 Git 仓定位。配置无效时先按报错路径修正。Matt 用相对 specs 的完整任务路径登记，本机与同库登记匹配后，进度同步在主需求列出改库单，并在本人登记的改库单评论中回链。根 `delivery.md` 仅保留工单入口，执行证据留在本地私有回执，脚本仍按任务包保存在 `delivery-sql/`。
 
-#### 将个人配置迁到共同父目录
+#### 升级旧工作区
 
-1. 升级工作区和 Backend 的 Orca skill，独立使用时更新 `github-db-changes`。保留原配置也能继续使用。升级不会自动迁移文件。
-2. 将后端仓 `.github/db-changes.json` 的内容复制到共同父目录 `.matt/private/db-changes.json`，保持 `repositoryUrl` 和 `database` 一致。若已有私有文件，先对照内容。旁边的 `.matt/private/db-changes/` 目录保存本机任务登记，迁移配置时保留该目录。
-3. 运行 `node "<skill>/scripts/check.mjs" config "<业务后端仓路径>"` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。Orca 的 `plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示同一结果。确认路径指向私有文件后，可按团队需要保留共享文件。[配置样例](../examples/backend/.github/db-changes.json)
-
-只在本机关闭时，在私有文件中写 `{"enabled":false}`。删除私有文件会恢复仓内配置，可能重新启用登记。切换仓库、库别名或关闭前，先核对活动登记。
+1. 先预览父层 `matt update`。从 2.4.0 起，安装器按旧优先级（已废弃的 `.matt/private/db-changes.json`、后端仓内配置、顶层 `dbChanges`）迁移原开关和库别名。旧项目只跟踪需求时，明确保留改库关闭。不同仓或只有登记仓时先核对历史，不自动换仓或启用需求同步。
+2. 确认预览后应用，再升级 Backend 的 Orca Skill。运行时不再读取旧登记文件；升级不删除旧文件和 `.matt/private/db-changes/` 本机任务记录。切换仓库、库别名或关闭前，先核对活动登记。
+3. 运行 `node "<skill>/scripts/check.mjs" config "<业务后端仓路径>"` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。Matt 的路径应指向 `.matt/workflow.json`。Orca 的 `plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示同一结果。
 
 旧版启用的 `issueUrl` 会提示迁移。先清点原 Issue 的活动评论，办结或迁入新任务单，并补录需要参与查重的已交付表。保留原 Issue 链接供追溯，全员切换后再恢复写库。[旧登记迁移步骤](../skills/github-db-changes/SKILL.md#从单-issue-登记迁移)
 

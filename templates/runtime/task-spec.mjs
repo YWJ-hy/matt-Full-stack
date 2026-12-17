@@ -129,7 +129,7 @@ export function handoffInputs(task, cardRecord) {
     files[name] = path;
     revisions[name] = name === 'task' ? cardRevision(text, cardRecord) : digest(text);
   }
-  const packet = { key, claimId, tier, basis, ux, inputs, integration, coverage, roleConstraints,
+  const packet = { key, claimId, tier, basis, ux, inputs, integration, coverage, roleConstraints, stagePlan: task.stagePlan,
     documents: documents && { ...documents, files } };
   return { packet, handoffRevision: digest(JSON.stringify({ packet, revisions })) };
 }

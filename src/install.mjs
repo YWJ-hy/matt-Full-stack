@@ -12,11 +12,13 @@ import { documentLocations, localChoice, marker } from '../templates/runtime/doc
 import { json } from '../templates/runtime/workspace-files.mjs';
 import { askImpeccable } from './frontend-design-option.mjs';
 import { inspectImpeccable, impeccableVersion } from './impeccable.mjs';
+import { configFile, readConfigAt, standaloneConfig } from '../skills/github-db-changes/scripts/config.mjs';
 
 const statePath = '.matt/manifest.json';
 // Earlier manifests recorded seed paths only. Upgrade known stock copies, preserving project edits.
 const originalSpecSeeds = {
-  'templates/spec/standard.md': ['d021f92e752a6e444000822a45ba97da0e4adc4b66b07d1d1ba2fae73d0b499b'],
+  'templates/spec/standard.md': ['d021f92e752a6e444000822a45ba97da0e4adc4b66b07d1d1ba2fae73d0b499b', '9271e64b3f0b4f7fb2f3fa9125967d5ac7a677ec1ecd44960ebe07e9abc57762'],
+  'templates/spec/architecture.md': ['4aadf4767f017c2327c6dab41eeb6961250c729a3629c4e183f466c4d5fa69b1'],
   'templates/spec/api.md': ['c4f9872bf9a825d3e5cc7202d7224c9fdf321ee37463cb15ef0e0e946d691ae6', '22d2b0c413bdeb1bf43c889a33dc0d1e65f8445dab7a49e007b5c25f4b022281'],
   'templates/spec/backend.md': [
     'c1b0cf24d80716b6f889813800228bf1482e1c5a8a60f5eaeab7e0e4cd111e98',
@@ -24,7 +26,7 @@ const originalSpecSeeds = {
     'e557a3f18618b04a6db9b0e8a7b0288e8f730000d2378a246d3401c80d97388e',
     'd9e40bba2f923c5c2abbf2512f61da87e7e2c45b5ddda2ff2ae9d222ad13e630',
     '8f16d9a9e738be724ab9ebfe046bf9b534bb95a3c2000d2b9bd3b049b47bac64', '560baba294b889f1e292b3fe172c9f2f9e6e7effef00660370e4391f8de61527', '5395573706320889e6246b0f5ae44458c8b808f3a373b645b0b828e0236064f9'],
-  'templates/spec/delivery.md': ['6de476c95c8531641524663fabb8fd99fe5f6363a3a7afe70eda1e483a5b4983', '32d46fdad25d5d25f08dc74a999268c6cc273a567874469c833bfc28390f106c', '704e557d3fb630ef01ae1fb217b4aa2d7d504e3797831a4a99e9f271c9f425c4', '0208cde115253d9384cf5797c55afe4bcf2f5cd54e6208efb41520fefbf87c5e'],
+  'templates/spec/delivery.md': ['6de476c95c8531641524663fabb8fd99fe5f6363a3a7afe70eda1e483a5b4983', '32d46fdad25d5d25f08dc74a999268c6cc273a567874469c833bfc28390f106c', '704e557d3fb630ef01ae1fb217b4aa2d7d504e3797831a4a99e9f271c9f425c4', '0208cde115253d9384cf5797c55afe4bcf2f5cd54e6208efb41520fefbf87c5e', '3f8dac3c0333845e95cbb1f0d70edc284bbec87a70f05b11aebffd96e4c22dc5', '1c259dd13d84aa9135c119b55ad73f8bd2926ff1053ecdd59b7fc047cda52b8d'],
   'templates/spec/frontend.md': [
     'dc2bcbc81a2085dcee0638e04da2805010c08678b471e07e19b31aafdaf0afe9',
     'c358f2d8491d5a311de587ca9ec2a49feba289998a3104bca6044cb9fff195f3',
@@ -46,7 +48,7 @@ const originalSpecSeeds = {
     'a6aca9289b24bc3e1c67effcf1b741ceb0052b22f680da7c51e2147eba6437f7',
     '2c2df95d6dacaa8c0232209c47a02a31a9a959503fdcdef7d86a19398f556ae4',
   ],
-  'templates/spec/task.md': ['f32e62507929f1a3f3fcae1bbdbc0c4bb614357296a12edc9a309a2d714486bc', 'bcd9f75941efbf67af1b53c7b96ee5ae99af2d86c5a4c2010919fc822925b67a', '41f92ecf5d6372a8ea2006f2f0dc22b55f26395874518a744c687831fd494785', 'c022ebdc9836b88c7503d9a0ae462b89e632bfbce2ce9ddab0e7ec155e15a440'],
+  'templates/spec/task.md': ['f32e62507929f1a3f3fcae1bbdbc0c4bb614357296a12edc9a309a2d714486bc', 'bcd9f75941efbf67af1b53c7b96ee5ae99af2d86c5a4c2010919fc822925b67a', '41f92ecf5d6372a8ea2006f2f0dc22b55f26395874518a744c687831fd494785', 'c022ebdc9836b88c7503d9a0ae462b89e632bfbce2ce9ddab0e7ec155e15a440', '5d1f8b20b2875e976844a5c0bf7f06a78cab0cb4664f3d087208f54f48ca2f97'],
   'templates/spec/acceptance.md': ['6c47fa68c696c3fa9d6eed47ae6fa0c294f70f596e6f8393b4ee57db8cb5182b', 'e9df33d747e9682bd2868133a2314ae94de055d6d9dc5a259c865ba5211fa705', '0c1d0b2e6c7519012cb1a587571c9175238b4d8abc984a731cb659c64c55e3e0', '64ef428ac8732be81382dcc3615edafc544a60f98ed5392a9fe83b52480a5f93'],
 };
 const encode = value => JSON.stringify(value, null, 2) + '\n';
@@ -110,7 +112,40 @@ function frontendWorkspace(root) {
   return mapping;
 }
 
-function upgradedWorkflow(text, version, githubIssues) {
+function migrateRegistry(root, backend, config, githubIssues) {
+  const tracker = config.issueTracker;
+  issueSettings(tracker);
+  if (tracker?.dbChanges !== undefined) {
+    if (config.dbChanges !== undefined) throw new Error('存在两份 dbChanges，请核对并只保留 issueTracker.dbChanges');
+    return;
+  }
+  let path = '.matt/private/db-changes.json';
+  let registry = readConfigAt(root, path);
+  if (registry === undefined && backend) {
+    if (typeof backend !== 'string' || /[\\/:]/.test(backend) || ['.', '..'].includes(backend)) throw new Error('迁移前请核对 backend.repo，须为直接子仓');
+    path = `${backend}/${configFile}`;
+    registry = readConfigAt(root, path);
+  }
+  if (registry === undefined) {
+    if (config.dbChanges === undefined && !tracker?.enabled) return;
+    path = workflowPath;
+    registry = config.dbChanges === undefined ? { enabled: false } : config.dbChanges;
+    if (registry?.enabled && registry.repositoryUrl === undefined && tracker?.enabled) {
+      registry = { ...registry, repositoryUrl: `https://github.com/${tracker.repository}` };
+    }
+  }
+  const legacy = standaloneConfig(registry, path);
+  const target = githubIssues ?? (tracker?.enabled ? tracker.repository : undefined);
+  if (legacy.enabled && target !== 'off' && legacy.repositoryUrl.toLowerCase() !== `https://github.com/${target}`.toLowerCase()) {
+    throw new Error(`${path} 的改库登记仓与工单仓不一致或工单未启用。请核对在途登记，确认可同仓后指定 --github-issues OWNER/REPO，或用 --github-issues off 停用两者；不自动换仓`);
+  }
+  const dbChanges = { enabled: legacy.enabled && target !== 'off', database: registry.database === undefined ? 'development' : registry.database };
+  config.issueTracker = { enabled: false, ...tracker, dbChanges };
+  delete config.dbChanges;
+  console.log(`迁移 ${path} → issueTracker.dbChanges enabled=${dbChanges.enabled} database=${dbChanges.database}，保留旧文件和本机登记`);
+}
+
+function upgradedWorkflow(text, version, githubIssues, root, backend) {
   let config;
   try { config = JSON.parse(text.replace(/^\uFEFF/, '')); }
   catch { throw new Error(`${workflowPath} 需要有效的 JSON`); }
@@ -129,6 +164,9 @@ function upgradedWorkflow(text, version, githubIssues) {
       config.issueTracker = { autoSync: false, progressComments: false, ...settings };
     }
   }
+  if (config && (version.localeCompare('2.4.0', 'en', { numeric: true }) < 0 || config.dbChanges !== undefined)) {
+    migrateRegistry(root, backend, config, githubIssues);
+  }
   return { workflow: parseWorkflow(encode(config)), migrated: tracker !== config?.issueTracker };
 }
 
@@ -142,7 +180,9 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   const seeded = new Set(state.seeded ?? []);
   const oldWorkflow = read(root, workflowPath);
   if (oldWorkflow === null && seeded.has(workflowPath) && requestedE2e === undefined) throw new Error(`缺少 ${workflowPath}，请恢复文件或用 --e2e on|off 明确选择模式`);
-  const { workflow, migrated } = oldWorkflow === null ? { workflow: { e2e: { enabled: previous !== null } } } : upgradedWorkflow(oldWorkflow, state.version, githubIssues);
+  const workspace = frontendWorkspace(root);
+  const { workflow, migrated } = upgradedWorkflow(oldWorkflow ?? encode({ e2e: { enabled: previous !== null } }),
+    previous === null && oldWorkflow === null ? version : state.version, githubIssues, root, workspace.backend?.repo);
   const enabled = requestedE2e ?? workflow.e2e.enabled;
   let provider = requestedProvider ?? savedProvider(workflow.e2e);
   if (!provider && seeded.has('e2e/matt.config.mjs')) provider = 'midscene';
@@ -150,8 +190,8 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   if (!provider && enabled) provider = existsSync(safePath(root, '.matt/orca.json')) ? 'orca' : 'midscene';
   let workflowChanged = migrated;
   if (githubIssues !== undefined) {
-    const tracker = issueSettings(githubIssues === 'off' ? { enabled: false }
-      : { ...workflow.issueTracker, enabled: true, provider: 'github', repository: githubIssues });
+    const tracker = githubIssues === 'off' ? { ...workflow.issueTracker, enabled: false }
+      : issueSettings({ ...workflow.issueTracker, enabled: true, provider: 'github', repository: githubIssues });
     if (JSON.stringify(tracker) !== JSON.stringify(workflow.issueTracker)) {
       workflow.issueTracker = tracker;
       workflowChanged = true;
@@ -159,15 +199,14 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   }
   if (workflow.issueTracker) console.log(`github-issues=${workflow.issueTracker.enabled ? workflow.issueTracker.repository : 'off'}（仅配置，不联网）`);
   if (workflow.issueTracker?.enabled) {
-    const { autoSync, progressComments } = issueSettings(workflow.issueTracker);
-    console.log(`后续业务摘要同步 autoSync=${autoSync} progressComments=${progressComments}，请确认仓库成员可查看`);
+    const { autoSync, progressComments, dbChanges } = issueSettings(workflow.issueTracker);
+    console.log(`后续业务摘要同步 autoSync=${autoSync} progressComments=${progressComments} 同仓改库登记=${dbChanges.enabled} database=${dbChanges.database}，请确认仓库成员可查看`);
   }
   if (oldWorkflow === null || enabled !== workflow.e2e.enabled || provider !== workflow.e2e.provider) {
     workflow.e2e.enabled = enabled;
     workflow.e2e.provider = provider;
     workflowChanged = true;
   }
-  const workspace = frontendWorkspace(root);
   let designState = inspectImpeccable(root, workspace.frontend?.repo);
   const currentDesign = savedFrontendDesign(workflow.frontendDesign);
   const designProvider = requestedImpeccable === undefined

@@ -35,7 +35,7 @@
 - [ ] 核对文档链接
 ```
 
-**准备交给 Matt 管理**时，同一个需求无需手动建单。首次同步按隐藏标识查重。人工备注写在评论区，保留受管标题和正文。启用后默认自动同步业务标题、状态标签和进展评论。需要关联独立数据库变更单时，按[同仓配置指南](../WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)另启登记。
+**准备交给 Matt 管理**时，同一个需求无需手动建单。首次同步按隐藏标识查重。人工备注写在评论区，保留受管标题和正文。新启用后默认自动同步业务标题、状态标签和进展评论，并在同仓登记独立数据库变更单。仅同步需求时，按[同仓配置指南](../WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)设置 `issueTracker.dbChanges.enabled: false`。
 
 ## 3. 可选：接入 Matt 和 Orca
 
@@ -59,7 +59,7 @@ gh repo view octocat/matt-tasks --json nameWithOwner,visibility,hasIssuesEnabled
 
 如果工作区已安装支持 GitHub Issues 的 Matt，可直接把下面这段话发给 Orca 中负责交付的 Bot，替换仓库名即可：
 
-> 请将当前工作区的 GitHub 任务仓库设为 `octocat/matt-tasks`。允许后续自动同步业务摘要、标签及进度评论。先预览并核对配置再应用。不要修改前后端仓库的远程地址，安装期间不要创建或更新任何 Issue。
+> 请将当前工作区的 GitHub 任务仓库设为 `octocat/matt-tasks`。允许后续自动同步业务摘要、标签、进度评论及同仓改库登记。先预览并核对配置再应用。不要修改前后端仓库的远程地址，安装期间不要创建或更新任何 Issue。
 
 如需手动配置，见[工作流配置：需求进度与可选 GitHub Issues](../WORKFLOW_CONFIG.md#需求进度与可选-github-issues)。如果旧版不识别 `--github-issues`，请先按 [Orca 升级指南](../ORCA_SETUP.md#5-升级与恢复)升级。
 

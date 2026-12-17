@@ -18,7 +18,6 @@ function summaryWorkspace() {
   run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off']);
   const workflow = JSON.parse(get(root, '.matt/workflow.json'));
   workflow.issueTracker = { enabled: true, repository };
-  workflow.dbChanges = { enabled: true };
   put(root, '.matt/workflow.json', workflow);
   put(root, 'spec/example/task.md', '# 私有任务\nIssue-Title: VIP 管理\nIssue-Summary: 维护会员档案\nIssue-Type: improvement\nIssue-Feature: S1 | 查询会员\n');
   put(root, 'summary-remote.json', { labels: [], issues: [], comments: [], writes: 0 });
@@ -72,6 +71,17 @@ test('主动建单与私有交付存档，断线补传、评论去重、恢复�
   const count = remote().writes;
   call('checkpoint', 'example', '--apply');
   assert.equal(remote().writes, count);
+});
+
+test('单独关闭登记后仍同步需求，不外发本机改库进度', () => {
+  const { root, call, remote } = summaryWorkspace();
+  const workflow = JSON.parse(get(root, '.matt/workflow.json'));
+  workflow.issueTracker.dbChanges = { enabled: false };
+  put(root, '.matt/workflow.json', workflow);
+  put(root, '.matt/private/db-changes/example.json', { version: 1, task: 'example', id: 'a', state: 'planned', approval: 'approval', objects: ['public.vip'] });
+  assert.equal(call('checkpoint', 'example', '--apply').issueSync.action, 'create');
+  assert.doesNotMatch(remote().issues[0].body, /数据库变更|开发库|等待人工审批/);
+  assert.ok(existsSync(join(root, '.matt/private/db-changes/example.json')));
 });
 
 test('旧交付单先保留，核对修订后迁移并备份原文，结构化联调记录可续接', () => {
@@ -199,6 +209,48 @@ test('工单集成默认关闭，安装预览不写入，升级保留配置，�
   assert.equal(get(root, index), JSON.stringify(saved, null, 2));
 });
 
+test('旧登记按原优先级一次迁移，保留关闭、别名和本机记录，分仓冲突不写入', () => {
+  const { root, remote } = summaryWorkspace();
+  const update = (args, code) => run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'update', ...args], code);
+  const path = '.matt/workflow.json';
+  const workflow = JSON.parse(get(root, path));
+  const manifest = '.matt/manifest.json';
+  const old = { ...JSON.parse(get(root, manifest)), version: '2.3.0' };
+  const personal = '.matt/private/db-changes.json';
+  const shared = 'api/.github/db-changes.json';
+  const local = '.matt/private/db-changes/vip.json';
+  put(root, local, 'local');
+  const migrate = (config, expected) => {
+    put(root, manifest, old);
+    put(root, path, config);
+    const before = get(root, path);
+    assert.match(update([]), /迁移 .*issueTracker.dbChanges/);
+    assert.equal(get(root, path), before);
+    update(['--apply']);
+    const result = JSON.parse(get(root, path));
+    assert.equal(result.dbChanges, undefined);
+    assert.deepEqual(result.issueTracker.dbChanges, expected);
+    assert.match(update([]), /changes=0/);
+  };
+  migrate(workflow, { enabled: false, database: 'development' });
+  migrate({ ...workflow, dbChanges: { enabled: true, database: 'vip' } }, { enabled: true, database: 'vip' });
+  put(root, shared, { enabled: true, repositoryUrl: `https://github.com/${repository}/`, database: 'team' });
+  migrate(workflow, { enabled: true, database: 'team' });
+  put(root, personal, { enabled: false });
+  migrate({ ...workflow, dbChanges: { enabled: true } }, { enabled: false, database: 'development' });
+  update(['--github-issues', 'off', '--apply']);
+  update(['--github-issues', repository, '--apply']);
+  assert.equal(JSON.parse(get(root, path)).issueTracker.dbChanges.enabled, false);
+  put(root, personal, { enabled: true, repositoryUrl: 'https://github.com/other/registry' });
+  put(root, manifest, old);
+  put(root, path, workflow);
+  assert.match(update(['--apply'], 1), /不自动换仓/);
+  assert.deepEqual(JSON.parse(get(root, path)), workflow);
+  assert.equal(get(root, local), 'local');
+  assert.ok(existsSync(join(root, personal)) && existsSync(join(root, shared)));
+  assert.equal(remote().writes, 0);
+});
+
 test('旧匿名配置（含省略模式）升级前须确认外发，旧摘要单保留手动选择', () => {
   const { root, remote } = summaryWorkspace();
   const install = (args, code) => run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'update', '--apply', ...args], code);
@@ -212,7 +264,7 @@ test('旧匿名配置（含省略模式）升级前须确认外发，旧摘要�
     assert.match(install([], 1), /确认允许外发/);
     assert.equal(get(root, path), before);
     install(['--github-issues', repository]);
-    assert.deepEqual(JSON.parse(get(root, path)).issueTracker, issueSettings(settings));
+    assert.deepEqual(JSON.parse(get(root, path)).issueTracker, issueSettings({ ...settings, dbChanges: { enabled: false } }));
   }
   put(root, path, { ...workflow, issueTracker: { ...settings, syncMode: 'summary' } });
   install([]);

@@ -36,8 +36,8 @@ Dependency: frontend integration login
 Dependency: backend acceptance audit
 ```
 
-- `development` 开工需要，`integration` 联调需要，`acceptance` 验收需要。默认均须 `verified`（指定版本已真实验证）。`implemented` 为有实现但未验证，`contract` 为仅确认契约，`requirements` 为只有需求，`missing` 为能力缺失，`conflict` 为存在冲突。不得凭文档或 Mock 把能力改为 `verified`。
-- 仅开发阶段可追加 `contract`，表示已有确定契约即可用替身开发；状态为 `contract` 或 `verified` 时放行。若没有同端同能力的后续要求，自动补联调前必须 `verified`。若未验证实现另有已核定的契约，可以将两者分别列为独立能力。
+- `development` 开工需要，`integration` 联调需要，`acceptance` 验收需要。默认均须 `verified`（指定版本已真实验证）。`reported` 仅同事告知、`implemented` 已找到实现、`ready` 已核对版本与契约可接入，三者都不等于真实验证。`contract` 为仅确认契约，`requirements` 为只有需求，`missing` 为能力缺失，`conflict` 为存在冲突。不得凭文档或 Mock 把能力改为 `verified`。
+- 仅开发阶段可追加 `contract`，表示已有确定契约即可用替身开发；状态为 `contract`、`ready` 或 `verified` 时放行。若没有同端同能力的后续要求，自动补联调前必须 `verified`。若未验证实现另有已核定的契约，可以将两者分别列为独立能力。
 - 更新实际状态和证据后重看 `tasks context <键>`。外部依赖只限制相应端和阶段；未就绪可交本端测试，不能登记组合验收通过。证据变动会改变受验候选。只在实际版本上复验，未执行或未验证如实登记。
 
 ## 4. 跨端契约交接

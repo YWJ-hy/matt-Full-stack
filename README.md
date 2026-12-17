@@ -8,9 +8,9 @@
 
 打开[工作流配置与文件位置](WORKFLOW_CONFIG.md)，可按要修改的事项查找配置文件、默认值、生效时机和 Git 归属。项目初始化或升级后，也可以直接打开父目录的 `.matt/WORKFLOW_CONFIG.md`。
 
-**阶段交付和续做**。交付端将当前可用范围、遗留事项、恢复条件及历史写回交付文档，交付上游能力时提醒可能恢复的需求。直接问「还有哪些待办」或「继续 <需求ID>」。只缺联调的原需求不用重建，替身通过不算真实验收。[检查点与续做规则](templates/matt-full-stack/references/issues.md)
+**阶段交付和续做**。同事无需使用本工具。直接说「体检登记做好了，哪些需求能继续？」或「检查所有外部依赖」。`discover` 只读查候选，核实实际版本并经你同意后才续做。按批准范围分阶段交付，`park` 和 `checkpoint` 存档后可释放 Orca 专属会话，不常驻等待。新会话用 `takeover` 分批接入，已交付只缺联调的不重做开发；替身通过不算验收。[检查点与续做规则](templates/matt-full-stack/references/issues.md#外部依赖与会话交接)
 
-**可选 GitHub Issues**。默认本地跟踪。按[工单仓指南](docs/github-issues-setup.md)准备私有仓库，获准外发业务摘要后用 `--github-issues OWNER/REPO` 开启自动建单、更新和进展评论。每个需求一张主单，可[另启同仓改库登记](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)，将独立改库单关联到主单。支持关联阻塞、查看下游及「继续 #42」。安装不联网同步。
+**可选 GitHub Issues**。默认本地跟踪。按[工单仓指南](docs/github-issues-setup.md)准备私有仓库，获准外发业务摘要和改库登记后用 `--github-issues OWNER/REPO` 开启。需求主单与独立改库单共用 `issueTracker.repository`，匹配后自动关联。新配置默认同开，可[单独关闭改库登记](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。升级保留原开关，安装不联网同步。
 
 **首次接入**：在前后端的共同父目录单开环境会话：「请按 [AI_SETUP.md](AI_SETUP.md) 初始化，仅开发。」`matt init` 安装派单工具；随后在**同一父目录**按提示显式运行一次 `$mattpocock-skills:setup-matt-pocock-skills`，确认两端共用的工单和领域文档约定。已有父层配置直接复用，不在子仓重复初始化。
 
@@ -26,7 +26,7 @@
 
 **数据库变更**从个人和团队登记开始，由 Backend 直接请用户确认，再通过 MCP 执行，到异常恢复和上线交接，详见[数据库变更流程](docs/database-workflow.md)。
 
-**单独安装 GitHub 改库登记 skill。** 同事可将 `skills/github-db-changes/` 整个目录复制到 `~/.codex/skills/`（自定义 `CODEX_HOME` 时用其 `skills/` 目录），在新会话使用。个人可在共同父目录的 `.matt/private/db-changes.json` 设置 `enabled` 和 `repositoryUrl`。仅当私有文件缺失时才读取后端仓的 `.github/db-changes.json`，两处都缺失时默认关闭。成员需要能用 GitHub 连接器或已登录的 `gh` 创建带 `db-change` 标签的任务 Issue、复查同库任务、记录结果并关单。示例用法为「`$github-db-changes`，任务 ORD-118 要给 `public.orders.status` 增加 cancelled，帮我查冲突并登记本任务」。使用 Matt 的团队升级后，Backend 会同时获得此 skill。个人多任务的改库登记存于共同父目录的 `.matt/private/db-changes/`，由 Git 忽略。[开关与迁移说明](docs/database-workflow.md#团队-github-登记开关与仓库地址) · [独立 skill](skills/github-db-changes/SKILL.md)
+**单独安装 GitHub 改库登记 skill。** 不用 Matt 的同事可将 `skills/github-db-changes/` 复制到 `~/.codex/skills/`（自定义 `CODEX_HOME` 时用其 `skills/` 目录），在后端仓 `.github/db-changes.json` 配置登记仓，用 GitHub 连接器或已登录的 `gh` 操作。示例：「`$github-db-changes`，任务 ORD-118 要给 `public.orders.status` 增加 cancelled，帮我查冲突并登记本任务」。Orca Backend 随升级获得该 Skill，在 Matt 工作区只用 `.matt/workflow.json`。本机任务记录仍存于 `.matt/private/db-changes/`，由 Git 忽略。[开关与迁移说明](docs/database-workflow.md#团队-github-登记开关与仓库地址) · [独立 skill](skills/github-db-changes/SKILL.md)
 
 **团队角色约束**。在 `.matt-docs.json` 的 `agentDocs` 目录下，按需创建 `roles/architect.md`、`roles/ux.md`、`roles/frontend.md`、`roles/backend.md` 或 `roles/quality.md`，随工程约定一起提交 Git。例如把「新增表单复用 FormField」写入默认位置 `docs/agents/roles/frontend.md`。同事拉取后，新任务会读取新约定，已有实现单及其审查沿用首次认领时的版本。在项目共同父目录运行 `node .matt/runtime/docs.mjs --role frontend` 可查看实际路径、修订和正文。
 
@@ -41,6 +41,8 @@
 ```
 
 **按风险派单**。你只需描述目标，架构师按[分流规则](templates/matt-full-stack/references/tasks.md)说明选择理由。跨端不自动走完整流程。
+
+**规格目录只放团队交付物**。`delivery.md` 更新当前结果和风险，通信、日志与逐轮报告留在本机。`node .matt/runtime/tasks.mjs audit <需求ID>` 只读提示模板外文件、疑似过期草案、重复内容、过程记录和错误引用，不修改旧规格。见[规格目录规则](templates/matt-full-stack/references/tasks.md#规格目录规则)。
 
 **按输入补设计**。可以只给业务目标、产品稿，也可给现成技术设计。新完整单会区分本次职责与外部依赖，按需补方案，不代建上游功能。`node .matt/runtime/tasks.mjs check <需求ID>` 只读检查场景、任务和用例的对应关系；`context` 显示外部能力和契约交接状态。见[完整单的覆盖与契约检查](templates/matt-full-stack/references/coverage.md)。轻量单、普通单和未启用检查的旧规格不需要补表。
 
