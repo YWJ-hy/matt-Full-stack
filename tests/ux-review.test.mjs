@@ -26,6 +26,25 @@ function workspace() {
     approve: (key, code, extra = []) => cli('tasks', ['approve', key, '--return-to', origin, '--basis', '批准业务场景', ...extra], code) };
 }
 
+test('新功能待确认时禁止选稿与派单，重新打开访谈也不能沿用原选择', () => {
+  const { api, origin, cli, approve, reply } = workspace();
+  const choose = ['choose', 'schedule', '--return-to', origin];
+  const shared = 'specs/schedule/shared.md';
+  const scope = 'UX: choice frontend/schedule\n';
+  put(api, shared, 'Interview: pending\n' + scope);
+  assert.match(cli('ux-review', choose, 1), /需求访谈/);
+  put(api, shared, 'Interview: confirmed\n' + scope);
+  const choice = cli('ux-review', choose);
+  reply(`${choice.id} 直接做，成品再看`);
+  cli('ux-review', ['record-choice', 'schedule', '--id', choice.id, '--via', 'codex']);
+  put(api, shared, 'Interview: pending\n' + scope);
+  assert.match(approve('frontend/schedule', 1), /需求访谈/);
+  put(api, 'specs/small/task.md', 'Interview: pending\nUX: none 后端功能');
+  assert.match(approve('backend/small', 1), /需求访谈/);
+  put(api, 'specs/small/task.md', 'Interview: confirmed\nUX: none 后端功能');
+  assert.equal(approve('backend/small').ux, undefined);
+});
+
 test('复杂页面可以按用户选择直接做；待决业务任务和规格改版不能靠旧选择放行', () => {
   const { api, origin, cli, approve, reply } = workspace();
   const id = 'batch', key = `frontend/${id}/T1`, blocked = `frontend/${id}/T2`, independent = `backend/${id}/T3`;

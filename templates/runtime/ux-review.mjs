@@ -80,10 +80,14 @@ function requirement(root, id, tier) {
   const choice = json(root, choiceRecord, null);
   const shared = existsSync(dir) ? read(dir, 'shared.md') : null;
   const card = shared === null && existsSync(dir) ? read(dir, 'task.md') : null;
+  const sharedLines = (shared ?? card ?? '').split(/\r?\n/);
+  const interview = sharedLines.filter(line => /^\s*Interview:/.test(line));
+  if (interview.length && (interview.length !== 1 || interview[0].trim() !== 'Interview: confirmed')) {
+    throw new Error('需求访谈尚未确认或标记冲突，先请用户确认本版需求摘要，再选择交互或派单');
+  }
   if (tier === 'standard' && (!card || !/^UX:/m.test(card))) throw new Error('普通单需要在需求根 task.md 写明 UX 选择或免审理由；已有 shared.md 请按完整单办理');
   const hasPrototype = existsSync(join(dir, 'ux'));
   if (shared === null && !/^(?:UX|Blocked-Task):/m.test(card) && !hasPrototype && !previous && !choice) return null;
-  const sharedLines = (shared ?? card ?? '').split(/\r?\n/);
   const blocked = sharedLines.filter(line => line.startsWith('Blocked-Task:')).flatMap(line => scopedKeys(id, line.slice('Blocked-Task:'.length).trim()));
   const lines = sharedLines.filter(line => line.startsWith('UX:'));
   const scope = lines.length === 1 && /^UX: choice[ \t]+(\S.*)$/u.exec(lines[0])?.[1];

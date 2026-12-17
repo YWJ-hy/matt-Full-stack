@@ -1,4 +1,4 @@
-import { sessionPlan } from './sessions.mjs';
+import { codegraphInstruction, sessionPlan } from './sessions.mjs';
 import { pendingInput } from './task-coverage.mjs';
 import { needsImplementation } from './task-stages.mjs';
 
@@ -48,30 +48,47 @@ export function recordReview(task, event) {
   if (exhausted(task.review)) task.status = 'held';
 }
 
-function reviewPlan(task, { models, dual }) {
+function reviewPlan(task, { host, agent, model, effort, models, dual }) {
   const review = task.review;
   if (exhausted(review)) return { reviewers: [], reviewInstruction: '审查轮次已耗尽，暂停并请用户决策。' };
   const args = ['review', '--tier', task.tier ?? 'full'];
   if (dual) args.push('--dual');
+  if (host !== undefined) args.push('--host', host, '--repo', task.key.split('/')[0]);
+  if (agent !== undefined) args.push('--agent', agent);
+  if (model !== undefined) args.push('--model', model);
+  if (effort !== undefined) args.push('--effort', effort);
   if (models !== undefined) args.push('--models', models);
-  const { reviewers, instruction } = sessionPlan(args);
+  const { reviewers } = sessionPlan(args);
+  return { reviewers, reviewInstruction: reviewInstruction(task) };
+}
+
+export function reviewInstruction(task) {
+  const review = task.review;
   const retry = review ? `本轮 ${review.round + 1}/${review.limit}，上轮阻塞 ${review.blockers.join('、')}。核对随单 review 的版本、报告及返修差异，逐项给出关闭证据或保留原因。` : '';
   const stage = task.stagePlan ? '按 stagePlan.scope 与 pickup 审本阶段变更及回归。仅获批的 deferred 可延期，不因其未接入返修；核对隔离、权限、契约及替身边界，安全缺陷、虚假通过或本阶段遗漏仍阻塞。' : '';
   const changes = task.readiness?.databaseChanges;
   const database = changes ? `Spec 按 data-model.md 的 ${changes.join('、')} 核对审查范围内的业务示例、各表写入和读回结果与字段约束、实现及脚本是否一致。` : '';
-  return { reviewers, reviewInstruction: instruction + stage + database + retry };
+  return codegraphInstruction('review') + stage + database + retry;
 }
 
-export function implementationSession(role, options) {
+export function implementationSession(role, options, task, worker) {
+  let implementationMode = options.implementationMode;
+  if (options.host === 't3' && task) {
+    if (options.view === 'worker' && implementationMode === 'direct') throw new Error('本单由主会话直接开发，不可派实现 worker');
+    if (worker || task.status === 'accepted' || options.view === 'worker') implementationMode = 'worker';
+  }
   const args = [role];
+  if (options.host !== undefined) args.push('--host', options.host);
   if (options.models !== undefined) args.push('--models', options.models);
-  return sessionPlan(args);
+  const session = sessionPlan(args, { implementationMode });
+  if (options.host === 't3' && worker) session.resumeWorker = worker;
+  return session;
 }
 
-export function taskSessions(task, options) {
+export function taskSessions(task, options, worker) {
   if (options.view === 'review') return reviewPlan(task, options);
   const role = task.key.split('/')[0];
-  const session = implementationSession(role, options);
+  const session = implementationSession(role, options, task, worker);
   return options.view === 'worker' ? { session } : { session, ...reviewPlan(task, options) };
 }
 
@@ -146,7 +163,7 @@ export function advance(command, options, task, step) {
     if (!task) throw new Error('缺少此任务的批准或明确修复授权记录');
     if (exhausted(task.review)) throw new Error('审查轮次已耗尽，须暂停并请用户决策');
     for (const name of ['revision', 'tests', 'standards', 'spec']) evidence(options[name], `--${name}`);
-    const { reviewer = [], models, ...delivery } = options;
+    const { reviewer = [], models, model, agent, effort, host, ...delivery } = options;
     const minimum = reviewPlan(task, options).reviewers.length;
     const identity = id => id?.replace(/^orca_session_id:/, '');
     const authors = new Set(task.history.filter(event => event.command === 'start').flatMap(event => [identity(event.actor), identity(event.worker)]));

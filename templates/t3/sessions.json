@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "roles": {
+    "architect": {},
+    "frontend": { "implementationMode": "auto", "worktree": false },
+    "backend": { "implementationMode": "auto", "worktree": false },
+    "standards": {},
+    "spec": {},
+    "ux": {},
+    "quality": {}
+  }
+}

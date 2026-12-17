@@ -15,13 +15,16 @@ const help = {
   handoff: ['取交接修订；传 --revision 取得同版依据和角色约束全文'],
   migrate: ['迁移旧任务索引，不需要任务键'], approve: ['登记批准；旧单修订须 --at', 'basis return-to'],
   dispatch: ['批准并认领 → claimId、version、handoffRevision、next；不发送消息', 'tier basis return-to actor'],
-  prepare: ['生成同版派单正文或启动计划，不发送、不启动。把 instruction 原文交给每位执行者。review 需 --input', 'for revision scope tests checkout base'],
-  begin: ['委派 worker 才用；建树后加 --tree + --tree-evidence；启动后加 --worker + --evidence', 'at actor claim-id'],
+  prepare: ['生成同版派单正文或启动计划，不发送、不启动。把 instruction 原文交给每位执行者。review 需 --input；工具覆盖仅派审', 'for revision scope tests checkout base'],
+  begin: ['委派 worker 才用；建树后加 --tree + --tree-evidence；启动后加 --worker + --evidence 或 --receipt', 'at actor claim-id'],
   complete: ['登记同版交付；双审分别传两位独立 reviewer；--dry-run 只校验', 'at actor revision tests standards spec reviewer evidence'],
   finalize: ['只读汇总交付、验收和未决项'], claim: ['认领已批准任务 → claimId、handoffRevision、next；责任端按 --guide 继续开工', 'at actor'],
   sent: ['登记已核实送达', 'at actor claim-id evidence'], receipt: ['登记送达不明，先核对再续接', 'at actor claim-id evidence'],
   accept: ['接单，不登记启动', 'at actor claim-id'], start: ['主会话直接开工；隔离时写代码前用 progress --tree 登记工作树', 'at actor claim-id'],
   progress: ['登记阶段、树或契约；审查仍阻塞时合并两轴一次传 --stage review --revision 和全部 --blocker，三轮仍阻塞自动暂停', 'at actor evidence'], deliver: ['仅旧未分档任务交付', 'at actor evidence'],
+  'e2e-prepare': ['T3 Code 提取同包用例 → mode、run、read；不启动', 'candidate deployment'],
+  'e2e-record': ['记录本批观察 → next；retry-read 只准重新观察一次，不重放写操作', 'id result observed'],
+  'e2e-summary': ['核对版本与通过证据，汇总缺项和异常 → result、next、report；不登记验收'],
   verify: ['登记受验组合实际结果，不执行验收', 'at actor candidate result evidence'], merged: ['登记已获授权且已合入的结果', 'at actor evidence'],
   hold: ['暂停或返修，默认保留同范围同版契约', 'at evidence'], cancel: ['核实停写后取消', 'at evidence'], follow: ['追加回报会话，不重派', 'return-to'],
   transfer: ['确认原执行者停写后转给新会话', 'at actor evidence'],
@@ -45,7 +48,7 @@ const descriptions = {
   guide: '附下一步 args 和待补参数 requires，不授权或执行', view: 'worker|review|verify',
   role: 'architect|ux|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
   pending: '含待办', 'if-pending': '同会话 pendingRevision', 'target-branch': 'frontend=分支 或 backend=分支',
-  dual: '强制双审', models: '模型别名文件',
+  host: 't3（自动识别）', dual: '强制双审', models: '模型别名文件', model: '模型或别名', effort: '推理强度',
   agent: '参与者 ID', apply: '实际写入', close: '关闭已获准的工单', repo: '工单仓 owner/repo',
   requirement: '需求 ID', status: '任务状态', active: '仅在途', task: '任务键', stage: 'implementation|test|review',
   'since-version': '只看此版本后', id: '问题 ID', via: 'codex|desktop', tree: '实际树 ID', 'tree-evidence': '建树回执',
@@ -53,20 +56,26 @@ const descriptions = {
   'withdraw-contract': '明确撤回后端已发布的摘要（后端 context 的 contract），须说明原因',
   tests: '测试结果引用', standards: '规范结论引用', spec: '需求结论引用', reviewer: 'ID:standards,spec 或 ID:单轴', unchecked: '未验证项',
   candidate: '受验时的 candidate', result: 'passed|failed|unverified|not-run', reason: 'rework|blocked', question: '原问题',
+  deployment: '核实过的实际部署版本对（脱敏）', cases: '附待执行用例与列名', run: '核对本次 E2E 批次 ID 与结果',
+  observed: '脱敏观察或阻塞原因', real: '确认真实组合、全部断言和必要读回；passed 必填',
   option: '可选答复', recommendation: '推荐及理由', impact: '影响范围', for: 'dispatch|worker|review',
   scope: '本次职责与范围', checkout: '实际工作树根路径', base: '起始完整 SHA', input: '固定待审 SHA 或补丁摘要及路径',
-  'dry-run': '仅预检，不写记录',
+  receipt: 'T3 启动回执 JSON 相对路径：key、claimId、worker、evidence、agent；隔离时 tree，指定时 model、effort', 'dry-run': '仅预检，不写记录',
 };
 
 export function commandHelp(command, flags) {
   const [purpose, required = ''] = help[command];
-  const subject = ['pending', 'migrate', 'discover'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
+  const subject = ['e2e-record', 'e2e-summary'].includes(command) ? ' <run>' :
+    ['pending', 'migrate', 'discover'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
     ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'audit', 'finalize'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
   const labels = { ...descriptions };
+  if (command === 'e2e-record') Object.assign(labels, { id: '用例 ID', result: 'passed|failed|unverified|retry-read', evidence: '相对 .matt/reports/<run>/ 的文件路径，用 / 分隔；passed 必填' });
+  if (flags.some(([name]) => name === 'host')) labels.agent = '工具名（派审覆盖）';
   if (command === 'complete') labels.revision = '交付 SHA 或补丁摘要';
   if (command === 'progress') labels.revision = '本轮阻塞候选 SHA 或补丁摘要';
   if (command.startsWith('design-')) labels.revision = '方案修订';
   if (command === 'prepare') labels.tests = '本单测试边界';
+  if (command === 'handoff') labels.for = 'T3 子 Agent 带 --revision 读取 worker|review 指令';
   if (command === 'list') labels.role = 'frontend|backend';
   if (command === 'checkpoint') labels['if-revision'] = '本次 previewRevision';
   return [`tasks.mjs ${command}${subject}：${purpose}`, ...flags.map(([name, option]) =>
@@ -96,8 +105,8 @@ export function guideTask(task, options) {
       if (readiness.contract.digest) suggest('progress', { actor: owner, contract: readiness.contract.digest }, ['evidence']);
       return;
     case 'complete': {
-      const { models, dual } = options;
-      suggest('complete', { actor: owner, models, dual }, ['revision', 'tests', 'standards', 'spec', 'reviewer', 'evidence']);
+      const { host, agent, model, effort, models, dual } = options;
+      suggest('complete', { actor: owner, host, agent: host ? agent : undefined, model, effort, models, dual }, ['revision', 'tests', 'standards', 'spec', 'reviewer', 'evidence']);
       if (task.review) next.requires.push('resolved');
       return;
     }
@@ -150,6 +159,10 @@ export function leanOutput(command, result) {
     const { status, specs, agentDocs, defaultAdr, fallbackTemplates } = environment.documents;
     environment.documents = { status, specs, agentDocs, defaultAdr, fallbackTemplates };
     environment.session = leanSession(environment.session);
+    if (environment.session?.host === 't3') {
+      delete environment.session.instruction;
+      delete environment.reviewInstruction;
+    }
     environment.reviewers = environment.reviewers?.map(leanSession);
   }
   return { ...result, task: leanTask(task, environment?.documents.specs) };

@@ -5,11 +5,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { systemEnv } from './system-env.mjs';
 import { checkLaunch, launchKeys, resolveModel } from './launch.mjs';
+import { isT3, resolveHost, t3Session } from './t3.mjs';
+import { json, read } from './workspace-files.mjs';
+import { parseWorkflow, workflowPath } from './workflow.mjs';
 
 const repoRoles = ['frontend', 'backend'];
 const reviewRoles = ['standards', 'spec'];
 const defaultRoles = [...repoRoles, ...reviewRoles];
 const legacyRoles = ['matt', 'architect', 'ux', 'quality'];
+const teamRoles = [...defaultRoles, 'architect', 'ux', 'quality'];
 const workspace = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
 export function codegraphInstruction(role) {
@@ -39,8 +43,10 @@ function load(file) {
 function roleSettings(value, label, implementation = false) {
   const keys = [...launchKeys, 'worktree'];
   if (implementation) keys.push('reviewers', 'implementationMode');
+  if (label === 'quality') keys.push('e2e');
   const settings = object(value, label, keys);
   checkLaunch(settings, label);
+  if (settings.e2e !== undefined) checkLaunch(object(settings.e2e, 'quality.e2e', launchKeys), 'quality.e2e');
   if (settings.implementationMode !== undefined && !['auto', 'worker', 'direct'].includes(settings.implementationMode)) {
     throw new Error(`${label}.implementationMode 使用 auto、worker 或 direct`);
   }
@@ -87,40 +93,59 @@ function worktreeBase(role, options) {
   return { checkout, branch, sha, dirty, startSha, targetBranch, targetSha };
 }
 
-function sessionSettings() {
-  const config = object(load('.matt/sessions.json'), 'sessions', ['version', 'roles']);
+function sessionSettings(t3 = isT3(workspace)) {
+  const config = object(json(workspace, t3 ? '.matt/t3-sessions.json' : '.matt/sessions.json'), 'sessions', ['version', 'roles']);
   if (config.version !== 1) throw new Error('需要 sessions.json version 1');
-  object(config.roles, 'roles', [...defaultRoles, ...legacyRoles]);
-  for (const role of defaultRoles) {
+  object(config.roles, 'roles', t3 ? teamRoles : [...defaultRoles, ...legacyRoles]);
+  for (const role of t3 ? teamRoles : defaultRoles) {
     if (Object.hasOwn(config.roles, role)) roleSettings(config.roles[role], role, repoRoles.includes(role));
   }
   return config;
 }
 
-export function sessionPlan(args) {
+export function isolatedRole(role) {
+  return sessionSettings().roles[role]?.worktree === true;
+}
+
+export function sessionPlan(args, { implementationMode } = {}) {
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: {
+    host: { type: 'string' }, repo: { type: 'string' }, e2e: { type: 'boolean' },
+    model: { type: 'string' }, agent: { type: 'string' }, effort: { type: 'string' },
     models: { type: 'string' }, 'worktree-base': { type: 'boolean' },
     tier: { type: 'string' }, dual: { type: 'boolean' },
     'target-branch': { type: 'string' }, 'start-sha': { type: 'string' }, 'requires-sha': { type: 'string', multiple: true },
   } });
   const [selected] = positionals;
+  const host = resolveHost(workspace, values.host);
+  const roles = host ? teamRoles : defaultRoles;
   const reviewing = selected === 'review';
-  if (positionals.length > 1 || (selected !== undefined && !reviewing && !defaultRoles.includes(selected))) throw new Error('用法：sessions.mjs [角色|review] [--models 映射文件] [--worktree-base]');
+  if (positionals.length > 1 || (selected !== undefined && !reviewing && !roles.includes(selected))) throw new Error('用法：sessions.mjs [角色|review] [--host t3] [--models 映射文件] [--worktree-base]');
+  if (values.e2e && (!host || selected !== 'quality')) throw new Error('--e2e 仅用于 quality --host t3');
+  if (launchKeys.some(key => values[key] !== undefined) && (!host || !selected)) throw new Error('--agent、--model、--effort 仅用于 T3 指定角色的派单');
+  checkLaunch(values, '派单');
+  if (host && (reviewing || reviewRoles.includes(selected))) {
+    if (!repoRoles.includes(values.repo)) throw new Error('请用 --repo frontend 或 --repo backend 指定本次审查的责任端');
+  } else if (values.repo !== undefined) throw new Error('--repo 仅用于 T3 的 standards 或 spec 审查');
   if (!reviewing && (values.tier !== undefined || values.dual)) throw new Error('--tier、--dual 仅用于 review');
   const tier = values.tier ?? 'full';
   if (!['fast', 'standard', 'full'].includes(tier)) throw new Error('--tier 使用 fast、standard 或 full');
   if (values['worktree-base'] && !repoRoles.includes(selected)) throw new Error('--worktree-base 仅用于 frontend 或 backend 实现角色');
   if (!values['worktree-base'] && ['target-branch', 'start-sha', 'requires-sha'].some(key => values[key] !== undefined)) throw new Error('起点、依赖和目标选项需要 --worktree-base');
-  const config = sessionSettings();
+  const config = sessionSettings(!!host);
+  if (values.e2e && !parseWorkflow(read(workspace, workflowPath)).e2e.enabled) return { mode: 'not-run' };
   let aliases;
   if (values.models !== undefined) aliases = object(load(values.models), '模型映射');
   const loadAliases = () => aliases ??= object(load('.matt/private/models.json'), '模型映射');
-  function session(role) {
+  function session(role, repo = values.repo) {
     const settings = config.roles[role] ?? {};
     const review = reviewRoles.includes(role);
-    const worktree = settings.worktree ?? false;
-    const model = resolveModel(settings.model === 'bot-default' ? 'inherit' : settings.model ?? 'inherit', role, loadAliases);
-    const result = { role, worktree, workspaceRoot: workspace, repository: review ? 'implementation' : role, access: review ? 'read-only' : 'implementation', freshContext: true, model };
+    const override = review && repo ? config.roles[repo]?.reviewers?.[role] : values.e2e ? settings.e2e : undefined;
+    const worktree = override?.worktree ?? settings.worktree ?? false;
+    const result = { role, worktree, workspaceRoot: workspace, repository: review ? repo ?? 'implementation' : role, access: review ? 'read-only' : 'implementation', freshContext: true };
+    if (host) {
+      Object.assign(result, t3Session(result, settings, override, values, loadAliases, implementationMode));
+      if (!selected && repoRoles.includes(role)) result.reviewers = Object.fromEntries(reviewRoles.map(axis => [axis, session(axis, role)]));
+    } else result.model = resolveModel(settings.model === 'bot-default' ? 'inherit' : settings.model ?? 'inherit', role, loadAliases);
     if (values['worktree-base']) {
       if (!worktree) throw new Error(`${role} 未配置 worktree: true`);
       result.worktreeBase = worktreeBase(role, values);
@@ -129,12 +154,12 @@ export function sessionPlan(args) {
     return result;
   }
   if (reviewing) {
-    const [standards, spec] = reviewRoles.map(session);
-    const dual = tier === 'full' || values.dual || ['model', 'worktree'].some(key => standards[key] !== spec[key]);
+    const [standards, spec] = reviewRoles.map(role => session(role));
+    const dual = tier === 'full' || values.dual || [...launchKeys, 'worktree'].some(key => standards[key] !== spec[key]);
     const reviewers = dual ? [standards, spec].map(item => ({ ...item, axes: [item.role] })) : [{ ...standards, role: 'review', axes: reviewRoles }];
     return { tier, reviewers, instruction: codegraphInstruction(selected) };
   }
-  if (!selected) return Object.fromEntries(defaultRoles.map(role => [role, session(role)]));
+  if (!selected) return Object.fromEntries(roles.map(role => [role, session(role)]));
   const plan = session(selected);
   const instruction = codegraphInstruction(selected);
   if (instruction) plan.instruction = instruction;
@@ -144,6 +169,7 @@ export function sessionPlan(args) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
+    console.log('T3 Code 自动识别，--host t3 可省略；另有 architect|ux|quality，quality --e2e 查验收计划。审查需 --repo frontend|backend。可指定 --agent、--model、--effort，实际能力和启动回执由宿主核实。');
     console.log('指定实现、架构调查或审查角色时，把 instruction 原文交给每位 worker，续接也传。');
     console.log('sessions.mjs [frontend|backend|standards|spec|review] [--models 映射文件]\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
   } else try { console.log(JSON.stringify(sessionPlan(args), null, 2)); }

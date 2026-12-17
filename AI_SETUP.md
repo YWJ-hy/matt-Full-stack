@@ -2,7 +2,9 @@
 
 查配置项、文件位置和 Git 归属，见[工作流配置与文件位置](WORKFLOW_CONFIG.md)。
 
-首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，启用后用 Midscene 执行；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前独立设计业务用例，轻量和普通单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。是否在开工前看交互方案由用户选择，见 `.agents/skills/matt-full-stack/references/ux.md`。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
+T3 Code 使用 `T3_CODE_SETUP.md` 的 `--host t3` 入口。首次仅开发，原生浏览器用 `--e2e-provider t3`。下文首次安装的交互提示适用于通用模式。
+
+首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `t3` 或 `midscene`；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前独立设计业务用例，轻量和普通单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。是否在开工前看交互方案由用户选择，见 `.agents/skills/matt-full-stack/references/ux.md`。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
 
 **体验项目：** 创建脚本只生成 `frontend/` 和 `backend/` 两个 Git 子仓，不安装工具或复制父目录文件。创建后从共同父目录按本手册第 1 节初始化。需要客服工单场景时，再从工具包的 `examples/` 目录显式复制需求和验收资产。
 
@@ -157,7 +159,7 @@ node .matt/runtime/sessions.mjs frontend --worktree-base
 - 「只审前端相对 main 的改动。」按工作区映射进前端仓解析 `main`。接单方从工单提炼相关行为预期，报告列出本地规格修订、对应场景和审查结果。修复或工单回写按各自授权执行。
 - 「只验收当前版本的领取工单场景。」启用 E2E 时核对版本、运行已有 case 并报告结果；失败也不自动派修复。仅开发项目说明当前设置，由用户决定是否切换。
 
-完整功能单自动使用 `grilling` 和 `domain-modeling`，不要求另行手动启动原版 `grill-with-docs`。架构师按业务结果拆包，为每个实际接单端编写实施说明。Quality 在每包编写 acceptance.md。架构师把共用规则、任务范围及用例一起请用户评审，按批准范围派发同版任务包。自动派单无需手动启动原版 `implement`。仅开发时按场景或修复单登记版本、测试与审查结果；修复还需重跑原复现。注明「按项目配置未执行 E2E」，不编写 YAML，不执行下节的组合验收。
+主动启用工作流后，所有新功能自动使用 `grilling` 和 `domain-modeling`，不要求另行手动启动原版 `grill-with-docs`。用户确认需求摘要后才另行询问交互稿采用方式。完整单由架构师按业务结果拆包，为每个实际接单端编写实施说明。Quality 在每包编写 acceptance.md。架构师把共用规则、任务范围及用例一起请用户评审，按批准范围派发同版任务包。自动派单无需手动启动原版 `implement`。仅开发时按场景或修复单登记版本、测试与审查结果；修复还需重跑原复现。注明「按项目配置未执行 E2E」，不编写 YAML，不执行下节的组合验收。
 
 ### 执行验收（仅 E2E）
 

@@ -5,9 +5,10 @@ import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { blocks, e2eManaged, e2eSeeds, managed, seeds, source, specTemplates, version } from './release.mjs';
 import { discover } from './discover.mjs';
+import { loadLedger } from '../templates/runtime/task-store.mjs';
 import { skillSources } from './matt-skills.mjs';
 import { askE2e } from './e2e-option.mjs';
-import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider, workflowPath } from '../templates/runtime/workflow.mjs';
+import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider, validateProvider, workflowPath } from '../templates/runtime/workflow.mjs';
 import { documentLocations, localChoice, marker } from '../templates/runtime/docs.mjs';
 import { json } from '../templates/runtime/workspace-files.mjs';
 import { askImpeccable } from './frontend-design-option.mjs';
@@ -183,12 +184,20 @@ function upgradedWorkflow(text, version, githubIssues, root, backend, requestedE
   return { workflow: parseWorkflow(encode(config)), migrated: oldProvider || tracker !== config?.issueTracker };
 }
 
-function sync(root, command, apply, keep, requestedE2e, requestedImpeccable, githubIssues) {
+function sync(root, command, apply, keep, requestedE2e, requestedImpeccable, githubIssues, host, requestedProvider) {
   const previous = read(root, statePath);
   const state = previous === null ? { format: 1, version: '0.0.0', files: {} } : JSON.parse(previous);
   if (state.format !== 1 || !state.files || !/^\d+\.\d+\.\d+$/.test(state.version)) throw new Error('无法识别清单，请先检查其版本或恢复清单');
   if (version.localeCompare(state.version, 'en', { numeric: true }) < 0) throw new Error('当前工具早于已安装版本，请使用新版');
   if (command === 'update' && !previous) throw new Error('未初始化，请先运行 init');
+  host ??= state.host;
+  const t3 = host === 't3';
+  if (previous && t3 !== (state.host === 't3')) {
+    const active = loadLedger(root).tasks.filter(task => !task.parked && ['claimed', 'sent', 'accepted', 'working', 'held'].includes(task.status));
+    if (active.length) throw new Error(`切换宿主前请先在原宿主交付、停写并交接或取消在途任务：${active.map(task => task.key).join('、')}`);
+    console.log(`切换宿主 → ${host}；保留原宿主配置、任务历史和工作树。请先停止旧会话，不并行派单。`);
+  }
+  if (t3) console.log('host=t3 sessions=.matt/t3-sessions.json');
   const changes = [];
   const seeded = new Set(state.seeded ?? []);
   const oldWorkflow = read(root, workflowPath);
@@ -197,7 +206,12 @@ function sync(root, command, apply, keep, requestedE2e, requestedImpeccable, git
   const { workflow, migrated } = upgradedWorkflow(oldWorkflow ?? encode({ e2e: { enabled: previous !== null } }),
     previous === null && oldWorkflow === null ? version : state.version, githubIssues, root, workspace.backend?.repo, requestedE2e);
   const enabled = requestedE2e ?? workflow.e2e.enabled;
-  let provider = savedProvider(workflow.e2e);
+  let provider = requestedProvider ?? savedProvider(workflow.e2e);
+  if (!t3 && provider === 't3') {
+    if (requestedProvider || enabled && requestedE2e === undefined) throw new Error('T3 浏览器需要 --host t3；切回通用模式请明确选择 --e2e off 或 --e2e-provider midscene');
+    provider = undefined;
+  }
+  if (!provider && t3) provider = 't3';
   if (!provider && seeded.has('e2e/matt.config.mjs')) provider = 'midscene';
   if (!provider && enabled) provider = 'midscene';
   let workflowChanged = migrated;
@@ -236,7 +250,8 @@ function sync(root, command, apply, keep, requestedE2e, requestedImpeccable, git
   console.log(`e2e.enabled=${enabled}（${enabled ? '开发 + E2E' : '仅开发'}） e2e.provider=${provider ?? '未选择'} frontendDesign.provider=${frontendDesign.provider}`);
   const files = {};
   let conflicts = 0;
-  for (const [name, src] of Object.entries({ ...managed, ...e2eManaged, ...blocks })) {
+  const hostFiles = t3 ? { 'AGENTS.md': 'templates/t3/instructions.md', '.matt/T3_CODE_SETUP.md': 'T3_CODE_SETUP.md' } : {};
+  for (const [name, src] of Object.entries({ ...managed, ...e2eManaged, ...blocks, ...hostFiles })) {
     if (!useMidscene && Object.hasOwn(e2eManaged, name)) {
       if (state.files[name]) files[name] = state.files[name];
       continue;
@@ -293,7 +308,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedImpeccable, git
     for (const change of removals) { changes.push(change); retired.delete(change.name); }
   }
   for (const name of retired) console.log(`retired (保留原文件，停止管理) ${name}`);
-  const projectSeeds = { ...seeds, ...(useMidscene ? e2eSeeds : {}), '.matt/workspace.json': null };
+  const projectSeeds = { ...(t3 ? { '.matt/t3-sessions.json': 'templates/t3/sessions.json' } : seeds), ...(useMidscene ? e2eSeeds : {}), '.matt/workspace.json': null };
   const localDocs = read(root, localChoice);
   const useLocalTemplates = seeded.has('.matt/spec-templates/shared.md') || localDocs !== null || existsSync(safePath(root, marker)) ||
     discover(root).candidates.some(({ repo }) => existsSync(join(root, repo, marker)));
@@ -312,7 +327,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedImpeccable, git
     }
     seeded.add(name);
   }
-  const manifest = encode({ format: 1, version, files, seeded: [...seeded] });
+  const manifest = encode({ format: 1, version, host: t3 ? host : undefined, files, seeded: [...seeded] });
   if (digest(previous) !== digest(manifest)) changes.push({ name: statePath, old: previous, next: manifest, action: 'manifest' });
   for (const change of changes) console.log(`${change.action} ${change.name}`);
   if (conflicts) throw new Error(`${conflicts} 处冲突，本次未应用；请对比模板或查看 AI_SETUP.md 的 --keep`);
@@ -339,7 +354,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedImpeccable, git
     else atomicWrite(root, name, next);
   }
   console.log(`${apply ? 'applied' : 'preview'} ${version} changes=${changes.length}`);
-  return { ...workflow.e2e, frontendDesign, impeccable: designState };
+  return { ...workflow.e2e, host, frontendDesign, impeccable: designState };
 }
 
 function installImpeccable(checkout) {
@@ -353,14 +368,16 @@ function installImpeccable(checkout) {
   } else execFileSync('npx', args, options);
 }
 
-export async function install(root, command, apply, keep, requestedE2e, requestedImpeccable, githubIssues) {
+export async function install(root, command, apply, keep, requestedE2e, requestedImpeccable, githubIssues, host, requestedProvider) {
+  if (host !== undefined && !['generic', 't3'].includes(host)) throw new Error('--host 仅支持 generic 或 t3');
+  validateProvider(requestedProvider);
   const fresh = !existsSync(safePath(root, statePath));
   if (fresh && discover(root).candidates.length < 2) throw new Error('首次安装需要在包含至少两个独立 Git 子仓库的共同父目录执行');
-  if (!apply) return sync(root, command, false, keep, requestedE2e, requestedImpeccable, githubIssues);
+  if (!apply) return sync(root, command, false, keep, requestedE2e, requestedImpeccable, githubIssues, host, requestedProvider);
   const hasWorkflow = existsSync(safePath(root, workflowPath));
-  if (fresh && command === 'init' && requestedE2e === undefined && !hasWorkflow) requestedE2e = await askE2e();
-  if (fresh && command === 'init' && requestedImpeccable === undefined && !hasWorkflow) requestedImpeccable = await askImpeccable();
-  return withInstallLock(root, () => sync(root, command, true, keep, requestedE2e, requestedImpeccable, githubIssues));
+  if (host !== 't3' && fresh && command === 'init' && requestedE2e === undefined && !hasWorkflow) requestedE2e = await askE2e();
+  if (host !== 't3' && fresh && command === 'init' && requestedImpeccable === undefined && !hasWorkflow) requestedImpeccable = await askImpeccable();
+  return withInstallLock(root, () => sync(root, command, true, keep, requestedE2e, requestedImpeccable, githubIssues, host, requestedProvider));
 }
 
 export function withInstallLock(root, operation) {

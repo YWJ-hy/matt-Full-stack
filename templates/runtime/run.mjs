@@ -73,6 +73,7 @@ async function main() {
     return 0;
   }
   if (!e2e.enabled) throw new Error('项目已关闭 E2E（仅开发），未运行命令。如需浏览器验收，请按 .matt/AI_SETUP.md 启用并初始化 E2E。');
+  if (provider === 't3') throw new Error('当前选择 T3 Code 浏览器，请在获准的需求会话按 references/acceptance.md 验收；此命令仅用于 Midscene。');
   if (command === 'selftest' || command === 'setup') {
     const ports = [selected, extra[0]];
     if (extra.length !== 1 || ports.some(port => !/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) || ports[0] === ports[1]) {

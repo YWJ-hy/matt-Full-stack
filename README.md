@@ -4,6 +4,10 @@
 
 按同一份需求和接口契约向两个独立项目派单，按项目选择是否做浏览器验收。工具装在**共同父目录**，不接管子仓。
 
+**T3 Code 2.5 接入**：在 T3 Code 打开业务双仓的共同父目录，按 [T3_CODE_SETUP.md](T3_CODE_SETUP.md) 预览。新装 `init --host t3`，迁移 `update --host t3`，确认后加 `--apply`。主会话按需委派，独立审查不省略。默认不开浏览器验收。见 [精简派单](templates/matt-full-stack/references/t3.md)。
+
+**T3 Code 和普通模式默认直接处理**：仅当用户调用 `$matt-full-stack` 或明确要求使用 matt-full-stack 工作流时才为本任务启用，同一任务的后续回答无需重复调用，新任务不继承。启用后，新功能按 `grill-with-docs` 指定的 `grilling` 和 `domain-modeling` 逐轮访谈，用户确认需求摘要后再按需询问交互稿采用方式。详见[完整访谈](templates/matt-full-stack/references/full.md#调查并澄清)和[访谈完成后的交互选择](templates/matt-full-stack/references/ux.md)。
+
 打开[工作流配置与文件位置](WORKFLOW_CONFIG.md)，可按要修改的事项查找配置文件、默认值、生效时机和 Git 归属。项目初始化或升级后，也可以直接打开父目录的 `.matt/WORKFLOW_CONFIG.md`。
 
 **阶段交付和续做**。同事无需使用本工具。直接说「体检登记做好了，哪些需求能继续？」或「检查所有外部依赖」。`discover` 只读查候选，核实实际版本并经你同意后才续做。按批准范围分阶段交付，`park` 和 `checkpoint` 存档后可释放 任务会话，不常驻等待。新会话用 `takeover` 分批接入，已交付只缺联调的不重做开发；替身通过不算验收。[检查点与续做规则](templates/matt-full-stack/references/issues.md#外部依赖与会话交接)
@@ -12,7 +16,7 @@
 
 **首次接入**：在前后端的共同父目录单开环境会话：「请按 [AI_SETUP.md](AI_SETUP.md) 初始化，仅开发。」`matt init` 安装派单工具；随后在**同一父目录**按提示显式运行一次 `$mattpocock-skills:setup-matt-pocock-skills`，确认两端共用的工单和领域文档约定。已有父层配置直接复用，不在子仓重复初始化。
 
-**可选 E2E**。启用后用 Midscene 执行 YAML 用例。选择保存在 `.matt/workflow.json`，可用 `update --e2e on|off --apply` 切换。
+**可选 E2E**。启用后用 Midscene 执行 YAML 用例，或在 T3 Code 中按用户授权使用原生浏览器。选择保存在 `.matt/workflow.json`，可用 `update --e2e on|off --apply` 切换。
 
 **按需 UX 评审**：新页面或交互未定稿时，接单者在开工确认主动给出「直接做，成品再看」和「先看关键交互方案，再开工」。只有选先看才派设计，由设计会话或前端只出方案。开发中默认不演示，成品照常验收。详见[开工前的交互选择](templates/matt-full-stack/references/ux.md)。
 
@@ -84,7 +88,7 @@
 |---|---|
 | `node <工具包>/bin/matt.mjs discover` | 只读识别候选项目、启动命令与健康地址 |
 | `node <工具包>/bin/matt.mjs init` / `update` | 默认预览；加 `--apply` 才写入。`--e2e off` 仅开发，`--e2e on` 启用 E2E |
-| `node .matt/runtime/run.mjs plan` | 显示验收开关和执行工具；启用时用 Midscene 执行[预先写好的用例](templates/matt-full-stack/references/acceptance.md) |
+| `node .matt/runtime/run.mjs plan` | 显示验收开关和执行工具；启用时按所选工具执行[预先写好的用例](templates/matt-full-stack/references/acceptance.md) |
 | `node .matt/runtime/run.mjs model-config` | 离线列出缺少的模型必填项，不显示已有值 |
 | `node .matt/runtime/run.mjs setup <前端端口> <后端端口>` | 初始化或升级：验证模型，再运行隔离夹具的浏览器自测；仅诊断链路可单独运行 `selftest` |
 | `node .matt/runtime/run.mjs doctor` / `test` | 业务验收：检查配置的服务地址或运行项目的 Midscene Test YAML |

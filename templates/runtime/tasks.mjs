@@ -23,11 +23,14 @@ import { verifyAnswer } from './design-answer.mjs';
 import { documentLocations, roleConstraints } from './docs.mjs';
 import { systemEnv } from './system-env.mjs';
 import { commandHelp, guideTask, leanOutput, taskView } from './task-cli.mjs';
-import { prepareTask } from './task-prepare.mjs';
+import { prepareTask, startReceipt, t3Handoff } from './task-prepare.mjs';
+import { isolatedRole, sessionPlan } from './sessions.mjs';
+import { isT3, resolveHost } from './t3.mjs';
+import { batchSummary, prepareBatch, recordCase } from './t3-e2e.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const approvalFlags = ['basis', 'return-to', 'needs', 'integration', 'at', 'tier', 'agent', 'review-extension', 'scope', 'defer'];
-const reviewFlags = ['dual', 'models'];
+const reviewFlags = ['dual', 'models', 'host', 'agent', 'model', 'effort'];
 const progressStages = ['implementation', 'test', 'review'];
 const taskStatuses = ['approved', 'claimed', 'sent', 'accepted', 'working', 'held', 'delivered', 'canceled'];
 const reportCommands = new Set(['finalize', 'checkpoint', 'resume']);
@@ -39,9 +42,9 @@ const commands = {
   discover: ['query'], park: ['at', 'actor', 'source', 'limits', 'evidence'], takeover: ['at', 'actor', 'basis', 'return-to', 'item', 'evidence'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
-  audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision'], migrate: [], approve: approvalFlags,
+  audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision', 'for'], migrate: [], approve: approvalFlags,
   prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', ...reviewFlags],
-  dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence'],
+  dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'resolved', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
@@ -207,17 +210,56 @@ function currentState(tasks, task, options, workflow, layout) {
   return { state, history, e2e };
 }
 
-function latestReceipts(history) {
+function latestReceipts(history, t3) {
   const receipt = history.findLast(event => event.evidence);
-  const start = history.findLast(event => ['start', 'approve'].includes(event.command));
+  const start = t3 ? history.findLast(event => ['transfer', 'park', 'takeover'].includes(event.command) || (event.command === 'start' && event.worker))
+    : history.findLast(event => ['start', 'approve'].includes(event.command));
   return { worker: start?.worker ?? null,
     lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null };
 }
 
+function executorMode(key, history) {
+  const previous = history.findLast(event => ['accept', 'start', 'transfer', 'park', 'takeover'].includes(event.command));
+  if (previous?.command === 'accept') return 'worker';
+  if (previous?.command === 'start') return previous.worker ? 'worker' : 'direct';
+  return sessionPlan([key.split('/')[0]]).implementationMode;
+}
+
+function checkExecutor(task, command, options) {
+  if (command === 'start' && task.status === 'accepted') throw new Error('已选择委派，请用 begin 登记实际 worker 和启动回执');
+  const mode = executorMode(task.key, task.history);
+  const { worker } = latestReceipts(task.history, true);
+  if (options.worker && options.worker === options.actor) throw new Error('实现 worker 必须独立于接单主会话');
+  if (worker) {
+    if (command === 'start' || options.worker !== undefined && options.worker !== worker) throw new Error('返修请用 begin 续接原 worker');
+  } else if (mode === 'worker' && command === 'start') {
+    throw new Error('本单必须委派实现 worker，请用 begin 接单，不可直接 start');
+  } else if (mode === 'direct' && command !== 'start') {
+    throw new Error('本单仅可由主会话直接 start，返修沿用原主会话，不可委派实现 worker');
+  }
+}
+
+function receivingStep(task, mode, worker) {
+  task.implementationMode = mode;
+  if (!['confirm-dispatch', 'begin'].includes(task.next.action)) return;
+  if (worker) task.next = { action: 'begin', hint: '续接原 worker 和原树，核实并登记续接回执，不另行开工' };
+  else if (mode === 'worker') task.next = { action: 'begin', hint: '接单后准备并启动实现 worker，核实并登记启动回执；主会话不代写' };
+  else task.next = { action: 'start', hint: mode === 'direct' ? '仅由本会话 start' : '默认本会话 start，开工前可改用 begin 委派并登记真实启动回执' };
+}
+
+function receivingContext(state, history, options) {
+  const receipts = latestReceipts(history, options.host === 't3');
+  if (options.host === 't3') {
+    options.implementationMode = executorMode(state.key, history);
+    receivingStep(state, options.implementationMode, receipts.worker);
+  }
+  return receipts;
+}
+
 function context(db, ref, options) {
   const { state, history, e2e } = taskState(db, ref, options);
-  const receipts = latestReceipts(history);
-  const sessions = options.view === 'verify' ? {} : taskSessions(state, options);
+  const receipts = receivingContext(state, history, options);
+  const sessions = options.view === 'verify' ? {} : taskSessions(state, options, receipts.worker);
   return { ...state, ...sessions, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...receipts };
 }
 
@@ -227,7 +269,7 @@ function intake(ref, options, lean) {
   if (ref !== undefined && !ref.startsWith(`${role}/`)) throw new Error('接单角色必须与任务责任端一致');
   if (!ref && options.revision !== undefined) throw new Error('交接修订需要已有任务键');
   if (options['if-pending'] !== undefined && (!session || !options.pending)) throw new Error('--if-pending 需要 --pending 和 --session');
-  if (!ref && (options.dual || options['target-branch'])) throw new Error('派审和目标分支选项需要已有任务键');
+  if (!ref && (options.dual || options.agent || options.model || options.effort || options['target-branch'])) throw new Error('派审和目标分支选项需要已有任务键');
   if (previous !== undefined || session !== undefined) required(session, '--session 当前会话标识');
   if (previous !== undefined && !/^[a-f0-9]{64}$/.test(previous)) throw new Error('--if-revision 需要上次的 environmentRevision');
   const manifest = json(root, '.matt/manifest.json');
@@ -240,16 +282,16 @@ function intake(ref, options, lean) {
   let task;
   if (ref !== undefined) {
     const { state, history } = taskState(db, ref, options, workflow, layout);
-    const receipts = latestReceipts(history);
+    const receipts = receivingContext(state, history, options);
     if (options.revision !== undefined) state.handoffRevision = handoff(state, options.revision).handoffRevision;
     const { roleConstraints: pinned, documents, ...live } = state;
     const claimed = history.some(event => event.command === 'claim');
     environment.roleConstraints = claimed ? pinned ?? null : roleConstraints(root, role, layout);
-    Object.assign(environment, taskSessions(state, options));
+    Object.assign(environment, taskSessions(state, options, receipts.worker));
     task = { ...live, documents: documents && { folder: documents.folder, files: documents.files }, ...receipts };
   } else {
     environment.roleConstraints = roleConstraints(root, role, layout);
-    if (['frontend', 'backend'].includes(role)) {
+    if (['frontend', 'backend'].includes(role) || options.host && ['architect', 'ux', 'quality'].includes(role)) {
       environment.session = implementationSession(role, options);
     }
   }
@@ -279,6 +321,11 @@ function handoff(task, revision) {
   return { ...packet, ...reference, readiness: task.readiness, returns: task.returns };
 }
 
+function verificationContext(key, branches) {
+  const { state, e2e } = taskState(loadLedger(), key, { 'target-branch': branches });
+  return { ...state, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) } };
+}
+
 function recordOutcome(tasks, task, command, options) {
   if (task.status !== 'delivered' || !options.actor || options.actor !== task.dispatcher) throw new Error('由本单派发会话在本端交付后登记实际结果');
   const evidence = required(options.evidence, '固定版本、结果及其回执引用');
@@ -288,8 +335,15 @@ function recordOutcome(tasks, task, command, options) {
   }
   const result = options.result;
   if (!['passed', 'failed', 'unverified', 'not-run'].includes(result)) throw new Error('验收结果使用 passed、failed、unverified 或 not-run');
+  if (result === 'passed' && task.tier !== 'fast' && isT3(root) && json(root, workflowPath).e2e.provider === 't3' && !options.run) {
+    throw new Error('T3 Code 普通及完整单验收通过须用 --run 关联本次 E2E 批次');
+  }
   const { candidate, targets, developmentBlockedBy, integrationBlockedBy, integrationIssue } = summary(tasks, task, targetReader(options['target-branch']));
   if (options.candidate !== candidate) throw new Error('请按实际受验版本核对组合，保留原回执并在换版后复验');
+  if (options.run !== undefined) {
+    const batch = batchSummary(root, options.run, verificationContext);
+    if (batch.key !== task.key || batch.candidate !== candidate || batch.result !== result) throw new Error('任务、候选或验收结果与 E2E 批次不符');
+  }
   if (result === 'passed' && integrationIssue) throw new Error(integrationIssue);
   if (result === 'passed' && (developmentBlockedBy.length || integrationBlockedBy.length)) throw new Error('依赖未就绪，无法登记组合验收通过');
   if (result === 'passed') acceptanceGate(root, tasks, task.key.split('/')[1]);
@@ -297,7 +351,7 @@ function recordOutcome(tasks, task, command, options) {
   if (result === 'passed' && Object.values(targets).some(target => !target?.sha || (target.upstream && !target.upstreamSha))) {
     throw new Error('无法核实合并目标或其上游提交，请核对目标分支后复验');
   }
-  task.verification = { result, evidence, candidate, targets };
+  task.verification = { result, evidence, candidate, targets, run: options.run };
 }
 
 function checkCycle(tasks, key, needs, visited = new Set()) {
@@ -389,7 +443,7 @@ function dispatch(tasks, task, command, options) {
       if (!allowed.includes(task.status) || options['claim-id'] !== task.claimId || (task.owner && task.owner !== actor)) throw new Error('请核对派单，续接原执行会话，勿重复开工');
       if (command === 'start' && task.status === 'accepted') required(options.evidence, 'worker 实际启动回执');
       const role = task.key.split('/', 1)[0];
-      const isolated = task.isolated ?? (json(root, '.matt/sessions.json').roles[role]?.worktree === true);
+      const isolated = task.isolated ?? isolatedRole(role);
       if (!isolated && tasks.some(other => other !== task && other.key.startsWith(role + '/') && other.isolated === false && other.owner && !['delivered', 'canceled'].includes(other.status))) {
         throw new Error('共享 checkout 仍有写入任务，请等待交接');
       }
@@ -665,7 +719,7 @@ function briefTask(task) {
   const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
     integrationIssue, acceptance, merge, next } = task;
   return { key, version, status, tier, claimId, dispatcher, owner, tree, review: task.review, stagePlan: task.stagePlan, parked: task.parked, developmentBlockedBy, integrationBlockedBy,
-    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, issueSync: task.issueSync };
+    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, implementationMode: task.implementationMode, issueSync: task.issueSync };
 }
 
 const issueEvents = ['approve', 'dispatch', 'start', 'begin', 'progress', 'hold', 'design-hold', 'design-answer', 'complete', 'deliver', 'verify', 'cancel'];
@@ -723,17 +777,25 @@ export function autoSync(id) {
 }
 
 function main() {
+  if (isT3(root)) {
+    commands['e2e-prepare'] = ['candidate', 'deployment', 'target-branch'];
+    commands['e2e-record'] = ['id', 'result', 'observed', 'real', 'evidence'];
+    commands['e2e-summary'] = ['cases'];
+    commands.verify.push('run');
+  }
   const [command, ...args] = process.argv.slice(2);
   if (command === '--help') return `tasks.mjs <命令> --help\n${Object.keys(commands).join(' ')}`;
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer', 'blocker', 'resolved', 'defer', 'item', 'agent'];
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
+  const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer', 'blocker', 'resolved', 'defer', 'item'];
+  if (!commands[command].includes('host')) multiple.push('agent');
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'real', 'cases', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (['progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'].includes(command)) flags.push(['issue-summary', { type: 'string' }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
   if (['intake', 'context', 'dispatch', 'claim', 'begin', 'start'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
   if (args.includes('--help')) return commandHelp(command, flags);
   const { positionals, values: { brief, lean, guide, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
+  if (commands[command].includes('host')) values.host = resolveHost(root, values.host);
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
   if (values['issue-summary'] !== undefined) values['issue-summary'] = issueText(values['issue-summary']);
@@ -750,6 +812,9 @@ function main() {
 }
 
 function execute(command, positionals, values, lean) {
+  if (command === 'e2e-prepare') return prepareBatch(root, positionals[0], values, verificationContext);
+  if (command === 'e2e-record') return withLock('tasks', () => recordCase(root, positionals[0], values, verificationContext));
+  if (command === 'e2e-summary') return batchSummary(root, positionals[0], verificationContext, values.cases);
   if (command === 'intake') return intake(positionals[0], values, lean);
   if (command === 'split') return splitReview(root, required(positionals[0], '需求 ID'), values);
   if (command === 'audit') return auditSpec(root, required(positionals[0], '需求 ID'), loadLedger().tasks);
@@ -766,18 +831,25 @@ function execute(command, positionals, values, lean) {
   }
   if (['context', 'prepare'].includes(command)) {
     const view = command === 'prepare' ? values.for : values.view;
-    if (view !== undefined && view !== 'review' && values.dual !== undefined) throw new Error('--dual 仅用于派审');
+    if (view !== undefined && view !== 'review' && ['agent', 'model', 'effort', 'dual'].some(flag => values[flag] !== undefined)) throw new Error('--agent、--model、--effort、--dual 仅用于派审');
   }
   if (command === 'context') {
     if (values.view !== undefined && !['verify', 'worker', 'review'].includes(values.view)) throw new Error('--view 使用 verify|worker|review');
     return context(loadLedger(), positionals[0], values);
   }
-  if (command === 'handoff') return handoff(taskState(loadLedger(), positionals[0], values).state, values.revision);
+  if (command === 'handoff') {
+    const { state } = taskState(loadLedger(), positionals[0], values);
+    const packet = handoff(state, values.revision);
+    if (values.for === undefined) return packet;
+    required(values.revision, '--revision 本次交接修订');
+    return { ...packet, ...t3Handoff(root, state, values.for) };
+  }
   if (command === 'prepare') {
     if (!['dispatch', 'worker', 'review'].includes(values.for)) throw new Error('--for 使用 dispatch|worker|review');
-    const { state } = taskState(loadLedger(), positionals[0], values);
+    const { state, history } = taskState(loadLedger(), positionals[0], values);
+    const { worker } = receivingContext(state, history, values);
     const packet = handoff(state, required(values.revision, '--revision 本次交接修订'));
-    return prepareTask(root, state, packet, values);
+    return prepareTask(root, state, worker, packet, values);
   }
   if (command === 'complete' && values['dry-run']) {
     const db = loadLedger();
@@ -827,12 +899,17 @@ function execute(command, positionals, values, lean) {
     const key = command === 'migrate' ? null : taskKey(ledger.tasks, positionals[0]);
     const db = migrateLedger(ledger);
     if (command === 'migrate') return { version: db.version, tasks: db.tasks.length };
-    let handoffRevision;
+    let handoffRevision, implementationMode;
+    const t3 = isT3(root);
     const changed = updateTask(db, key, tasks => {
       const current = tasks.find(task => task.key === key);
-      const result = advance(command, values, current,
+      const options = command === 'begin' && values.receipt !== undefined && current
+        ? startReceipt(root, current, latestReceipts(current.history, t3).worker, values) : values;
+      if (t3 && current && ['begin', 'accept', 'start'].includes(command)) checkExecutor(current, command, options);
+      const result = advance(command, options, current,
         (action, options) => transition(tasks, action, key, options, receipt));
       if (command === 'dispatch' || command === 'claim') {
+        if (t3) implementationMode = executorMode(key, result.history);
         const { state } = currentState(tasks, result, values);
         if (state.roleConstraints) handoffRevision = handoff(state).handoffRevision;
       }
@@ -841,6 +918,7 @@ function execute(command, positionals, values, lean) {
     const result = inspect(db.tasks, changed);
     if (['dispatch', 'claim', 'begin', 'start', 'complete', 'park', 'takeover'].includes(command) || command === 'progress' && values.blocker) {
       result.next = nextStep(result, { integrationIssue: integrationIssue(root, changed) });
+      if (implementationMode) receivingStep(result, implementationMode, latestReceipts(changed.history, t3).worker);
       if (handoffRevision) result.handoffRevision = handoffRevision;
       if (command !== 'start' && command !== 'claim') {
         delete result.history;

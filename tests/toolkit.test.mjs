@@ -790,6 +790,7 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   cli(work, ['init', '--apply', '--e2e', 'off']);
   const skills = '.agents/skills';
   const router = get(work, `${skills}/matt-full-stack/SKILL.md`);
+  const skillPolicy = get(work, `${skills}/matt-full-stack/agents/openai.yaml`);
   const prompts = get(work, `${skills}/matt-full-stack/references/dispatch.md`);
   const review = get(work, `${skills}/matt-full-stack/references/review.md`);
   const guide = name => get(work, `${skills}/matt-full-stack/references/${name}.md`);
@@ -797,8 +798,15 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
     assert.equal(guide(name), get(source, `templates/matt-full-stack/references/${name}.md`));
   }
   assert.match(router, /references\/full\.md/);
+  assert.match(router, /仅在用户主动调用 \$matt-full-stack 时使用/);
+  assert.match(router, /^disable-model-invocation: true$/m);
+  assert.match(skillPolicy, /^policy:\r?\n  allow_implicit_invocation: false$/m);
+  assert.match(get(work, 'AGENTS.md'), /明确调用 `\$matt-full-stack`.*未启用时不运行 `intake`.*新任务不继承[\s\S]*tasks\.mjs intake/);
   assert.match(router, /references\/diagnosis\.md/);
+  assert.match(router, /新功能需求[\s\S]*grilling[\s\S]*交互选择不能与访谈问题混在同一轮/);
   assert.match(guide('full'), /\(adr\.md\)/);
+  assert.match(guide('full'), /设计树和轮次[\s\S]*frontier 为空[\s\S]*访谈与交互稿必须分阶段/);
+  assert.match(guide('ux'), /本页不是需求访谈[\s\S]*用户确认规格摘要与共同理解/);
   assert.match(guide('claims'), /context <键> --brief/);
   assert.match(guide('claims'), /recovery\.md#验收与收尾/);
   assert.match(guide('recovery'), /## 验收与收尾/);

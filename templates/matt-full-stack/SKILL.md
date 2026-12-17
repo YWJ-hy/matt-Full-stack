@@ -1,7 +1,12 @@
 ---
 name: matt-full-stack
-description: 在独立前后端仓库的共同父目录协调排障、修复、功能开发和验收，维护团队角色约束，也可单独调研、做原型或审查改动。
+description: 仅在用户主动调用 $matt-full-stack 时使用，协调前后端需求、开发、排障和验收。普通编码请求不自动触发。
+disable-model-invocation: true
 ---
+
+T3 Code 和普通模式仅在用户为本任务明确调用 `$matt-full-stack` 或要求使用 matt-full-stack 工作流时启动。讨论、引用、配置或要求停用工作流不算调用。未启用时按普通请求处理，不执行下文。已启用任务的追问、续做和已派子任务无需重复调用；新任务不继承。
+
+T3 Code 工作区（父层指令或 `environment.session.host` 为 `t3`）按 [T3 精简派单](references/t3.md) 协调，复用本轮接单结果，不走 Orca Bot 通信。已收到同版任务的子 Agent 只执行交接职责。
 
 只读本角色当前阶段，不预读其他分支。从共同父目录直接调用 `.matt/runtime/`，不读工作流脚本源码猜参数或返回值。缺参只查 `node .matt/runtime/tasks.mjs <子命令> --help` 或相应工具帮助；失败先按错误恢复，仅工具维护或诊断仍无法定位时读相关实现。传给所有子会话。
 
@@ -27,13 +32,14 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 **外部依赖**：同事无需使用本工具。用户说「登记模块做好了」或要求盘点时，先只读 `discover --query 登记` 或 `discover`，核实真实版本再建议续做。按[阶段交接](references/issues.md#外部依赖与会话交接)批准延期范围，阶段交付后 `park`、存档、释放会话，不轮询。新会话按原键 `takeover`，只做已核实且获批的事项，不当作旧阶段返修。
 
 - 报障或排查：按[排障](references/diagnosis.md)用 `$mattpocock-skills:diagnosing-bugs` 先复现，不猜端、不先写功能规格。无修复授权只交证据。
-- 功能或小改：先读[风险分流](references/tasks.md#先按风险分流)。fast 用已授权卡，standard 用一张卡确认职责、行为、用例和适用的交互选择；只有 full 进[完整单评审](references/full.md)，用 `$mattpocock-skills:grilling` 和 `$mattpocock-skills:domain-modeling`。各档满足开工条件才进入实现。
+- 新功能需求（含单端小功能、旧模块新增行为）一律先按[完整访谈](references/full.md#调查并澄清)自动使用 `$mattpocock-skills:grilling` 和 `$mattpocock-skills:domain-modeling`，执行 `grill-with-docs` 的全部步骤。交互选择不能与访谈问题混在同一轮。用户确认需求摘要后按[风险分流](references/tasks.md#先按风险分流)准备任务卡或完整包，另行确认适用的交互稿与开工授权。
+- 修复、纯维护、独立调研、原型、审查和已批准需求的续做不自动升级为新功能访谈；其中修复仍按[排障](references/diagnosis.md)，其他任务按对应独立流程办理。历史任务沿用其原审批门槛，不回溯重问。
 - 只验收：启用 E2E 才按[验收指南](references/acceptance.md)执行，关闭则说明，不自行切换。只在获准修复时转排障。
 - 独立任务：调研 `$mattpocock-skills:research`、一次性原型 `$mattpocock-skills:prototype`、[审查改动](references/review.md)、PR 正文 `$mattpocock-skills:pr`。只委派本任务范围，交付即停，不套实现单，审查不授权修复。
 
 优先采用用户点名的方法。自动流程只调用宿主允许模型调用的技能。不可用时可按工具包 `vendor/mattpocock/<短名>/SKILL.md` 及引用执行并注明来源；都缺则报告并停在该步。
 
-> 手动入口：原版 `$mattpocock-skills:grill-with-docs` 或 `$mattpocock-skills:implement` 需请用户分别在父会话或本端会话亲自发送，待交付再继续。其他用户专用技能同理，子会话提示词和副本不算启动原版。
+> 手动入口：原版 `$mattpocock-skills:grill-with-docs` 和 `$mattpocock-skills:implement` 仅用户可启动。新功能已自动使用前者指定的两个技能，无需再发包装命令；用户已启动时复用本次访谈，不重复提问。
 
 ## 实现与交付
 

@@ -223,11 +223,13 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 字段 | 值、默认与生效范围 |
 |---|---|
 | `e2e.enabled` | 布尔值，开关参数 `--e2e on` 或 `--e2e off`。首次交互安装会询问；非交互安装请显式指定。关闭时完整功能单仍编写业务验收用例。 |
-| `e2e.provider` | 启用时使用 `midscene`；关闭且未选择时可省略。已有 YAML 保留。 |
+| `e2e.provider` | `t3` 使用 T3 Code 浏览器，`midscene` 使用 YAML。`--e2e-provider` 可在 E2E 关闭时预选。首次 T3 默认关闭并预选宿主浏览器；已有 Midscene 保留。通用工作区启用时默认 `midscene`。 |
 | `frontendDesign.provider`、`frontendDesign.choiceSource` | `provider` 为 `none`（默认）或 `impeccable`，通过 `--impeccable on` / `off` 设置。`choiceSource` 为 `explicit`、`default` 或 `unknown`。旧项目为 `unknown` 时用同一参数明确一次。 |
 | `frontendDesign.detect`、`frontendDesign.skillDigest`、`frontendDesign.hooks` | `detect` 为 `review`（默认）或 `off`，控制前端 reviewer 的候选版本扫描。可选 `skillDigest` 用 SHA-256 摘要（64 个小写十六进制字符）锁定项目 skill 内容。`hooks` 当前仅支持 `false`。 |
 
 ## 模型选型与配置
+
+**T3 Code** 独立使用 `.matt/t3-sessions.json`，由 `init|update --host t3` 启用。详见 `T3_CODE_SETUP.md`。主会话按需委派，默认 `auto`、继承模型、共享子仓 checkout，同仓写入串行。通用模式的 `.matt/sessions.json` 不参与 T3 调度。
 
 想降低日常成本，可以先让轻量模型批量执行步骤和预期都明确的验收用例，把用例设计、失败分析和跨仓决策留给推理能力强的模型。下表是选型建议，安装器不会按任务难度自动切换模型。
 

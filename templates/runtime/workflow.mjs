@@ -6,7 +6,7 @@ export { issueSettings };
 export const workflowPath = '.matt/workflow.json';
 
 export function validateProvider(value) {
-  if (value !== undefined && value !== 'midscene') throw new Error('e2e.provider 只接受 midscene');
+  if (value !== undefined && !['midscene', 't3'].includes(value)) throw new Error('e2e.provider（--e2e-provider）只接受 midscene 或 t3');
   return value;
 }
 
