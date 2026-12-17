@@ -3,7 +3,6 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { systemEnv } from './system-env.mjs';
-import { isRoomAddress, roomAnswer } from './orca-room.mjs';
 
 function selected(decision, text, event) {
   if (!decision.event) return decision.options.find(option => text?.trim() === `${decision.id} ${option}`);
@@ -37,22 +36,6 @@ function codexAnswer(decision) {
   return visit(dir, 3);
 }
 
-function orcaAnswer(decision) {
-  if (!/^orca_session_id:[\w-]+$/.test(decision.origin)) return;
-  const exe = process.env.ORCA_CLI_COMMAND || (process.env.ORCA_DEV_REPO_ROOT ? 'orca-dev' : process.platform === 'linux' ? 'orca-ide' : 'orca');
-  const result = spawnSync(exe, ['agent', 'read', decision.origin, '--limit', '100', '--environment', 'local', '--json'],
-    { encoding: 'utf8', env: systemEnv(), windowsHide: true, timeout: 30000 });
-  if (result.status !== 0) return;
-  const data = JSON.parse(result.stdout).result;
-  const rows = data?.entries ?? data?.messages;
-  if (!Array.isArray(rows)) return;
-  for (const row of [...rows].reverse()) {
-    if (row.role !== 'user' || row.fromItems || row.fromReports || row.mailFollowUp || row.automationRun || row.triggeredBy || row.requester || row.author?.kind === 'bot') continue;
-    const answer = selected(decision, row.text ?? row.content, row.id ?? row.timestamp);
-    if (answer) return { answer, source: `${decision.origin}/${row.id ?? row.timestamp ?? decision.id}` };
-  }
-}
-
 // The answer is entered by the person in a local desktop dialog. No answer flag/stdin fallback.
 function desktopAnswer(decision) {
   const text = [decision.revision, decision.question, ...decision.options, `建议：${decision.recommendation}`, `影响：${decision.impact}`].join('\n');
@@ -70,20 +53,16 @@ function desktopAnswer(decision) {
   if (result.status === 0 && decision.options.includes(answer)) return { answer, source: `desktop/${decision.id}` };
 }
 
-export function verifyAnswer(decision, via, root) {
-  const channel = { codex: codexAnswer, orca: orcaAnswer, desktop: desktopAnswer }[via];
-  if (typeof channel !== 'function' || !['codex','orca','desktop'].includes(via)) throw new Error('选择用户回复来源 --via codex|orca|desktop');
+export function verifyAnswer(decision, via) {
+  const channel = { codex: codexAnswer, desktop: desktopAnswer }[via];
+  if (typeof channel !== 'function' || !['codex','desktop'].includes(via)) throw new Error('选择用户回复来源 --via codex|desktop');
   let receipt;
-  if (via === 'orca' && process.env.ORCA_AGENT_SESSION_ID && decision.origin !== `orca_session_id:${process.env.ORCA_AGENT_SESSION_ID}`) throw new Error('请由原提问会话核实答复');
-  if (isRoomAddress(decision.origin)) {
-    if (via !== 'orca') throw new Error('群聊确认需要 --via orca，并由原话题用户答复');
-    receipt = roomAnswer(root, decision, selected);
-  } else try { receipt = channel(decision); } catch { /* An unavailable or unreadable host leaves the question pending. */ }
+  try { receipt = channel(decision); } catch { /* An unavailable or unreadable host leaves the question pending. */ }
   if (!receipt) throw new Error('待用户确认：尚无与当前问题匹配的用户答复，或宿主回执不可读');
   return receipt;
 }
 
-export function verifyPriorAnswer(decision, via, event, priorOptions, root) {
-  if (!event?.trim() || !['codex', 'orca'].includes(via)) throw new Error('已有选择需要原会话中的用户消息编号及 --via codex|orca');
-  return verifyAnswer({ ...decision, event, priorOptions }, via, root);
+export function verifyPriorAnswer(decision, via, event, priorOptions) {
+  if (!event?.trim() || via !== 'codex') throw new Error('已有选择需要原会话中的用户消息编号及 --via codex');
+  return verifyAnswer({ ...decision, event, priorOptions }, via);
 }

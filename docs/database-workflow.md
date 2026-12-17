@@ -5,12 +5,12 @@
 ## 1. 首次接入
 
 - **团队共用一个开发库**时，负责人选定一个 GitHub 仓库用于登记。共用该库的各业务仓填写相同的仓库地址和开发库别名。每个改库任务使用一条 `db-change` Issue，同一任务涉及多张表也集中在这一单。
-- **使用 Backend** 时，在前后端共同父目录的 `.matt/private/database.json` 配置 `developmentWriteConnectionString`，指向已确认的开发库。按安装指南同步 `matt_db_schema` 绑定并新开后端会话。需要调查现有表结构时，配置只读 `connectionString`，用 `list_tables` 和 `describe_table` 查表。登记和审批可在数据库离线时完成。[PostgreSQL 配置与权限](../ORCA_SETUP.md#postgresql-查表和开发库变更)
+- **使用 Backend** 时，在前后端共同父目录的 `.matt/private/database.json` 配置 `developmentWriteConnectionString`，指向已确认的开发库。如需通过 MCP 执行，在宿主配置 stdio 服务：以 `node` 运行父层 `.matt/runtime/database-mcp/server.mjs`，参数依次为共同父目录绝对路径和 `backend`。先安装该目录的锁定依赖，再开启后端会话。需要调查现有表结构时，配置只读 `connectionString`，用 `list_tables` 和 `describe_table` 查表。登记和审批可在数据库离线时完成。开发库写入连接须与生产库隔离。
 - **只使用 GitHub 登记的同事**可以单独安装 `github-db-changes`，通过已授权的 GitHub 连接器或已登录的 `gh` 分页读取、创建、修订和关闭任务 Issue。轮到自己的任务后，沿用所在项目的审批和执行方式。[独立 skill 安装入口](../README.md) · [登记格式与示例](../skills/github-db-changes/SKILL.md)
 
 ### 团队 GitHub 登记开关与仓库地址
 
-**Matt 和 Orca** 只用共同父目录 `.matt/workflow.json` 的 [issueTracker](../WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。新启用工单跟踪时默认同仓登记，`issueTracker.dbChanges.enabled: false` 可只关改库登记，关闭总开关则都关闭。本机登记、用户确认和 MCP 执行流程保留。
+**Matt** 只用共同父目录 `.matt/workflow.json` 的 [issueTracker](../WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。新启用工单跟踪时默认同仓登记，`issueTracker.dbChanges.enabled: false` 可只关改库登记，关闭总开关则都关闭。本机登记、用户确认和 MCP 执行流程保留。
 
 **不用 Matt 的独立 Skill** 才读取后端仓根目录 `.github/db-changes.json`，缺失时关闭。将下面的地址替换成实际登记仓库主页地址。[配置样例](../examples/backend/.github/db-changes.json)
 
@@ -23,13 +23,13 @@
 
 `database` 为可选的库别名，默认 `development`。例如两个独立开发库都在该仓登记，可分别使用 `orders-dev`、`payments-dev`。同一个共享开发库的所有成员要使用同一别名。首次登记会创建 `db-change` 标签，成员需要给 Issue 加标签的权限。团队在 GitHub 用 `is:issue is:open label:db-change` 查看进行中的任务，切换为 `is:closed` 查看结果。
 
-Orca 从绑定的后端仓定位，独立 Skill 从指定的 Git 仓定位。配置无效时先按报错路径修正。Matt 用相对 specs 的完整任务路径登记，本机与同库登记匹配后，进度同步在主需求列出改库单，并在本人登记的改库单评论中回链。根 `delivery.md` 仅保留工单入口，执行证据留在本地私有回执，脚本仍按任务包保存在 `delivery-sql/`。
+独立 Skill 从指定的 Git 仓定位。配置无效时先按报错路径修正。Matt 用相对 specs 的完整任务路径登记，本机与同库登记匹配后，进度同步在主需求列出改库单，并在本人登记的改库单评论中回链。根 `delivery.md` 仅保留工单入口，执行证据留在本地私有回执，脚本仍按任务包保存在 `delivery-sql/`。
 
 #### 升级旧工作区
 
 1. 先预览父层 `matt update`。从 2.4.0 起，安装器按旧优先级（已废弃的 `.matt/private/db-changes.json`、后端仓内配置、顶层 `dbChanges`）迁移原开关和库别名。旧项目只跟踪需求时，明确保留改库关闭。不同仓或只有登记仓时先核对历史，不自动换仓或启用需求同步。
-2. 确认预览后应用，再升级 Backend 的 Orca Skill。运行时不再读取旧登记文件；升级不删除旧文件和 `.matt/private/db-changes/` 本机任务记录。切换仓库、库别名或关闭前，先核对活动登记。
-3. 运行 `node "<skill>/scripts/check.mjs" config "<业务后端仓路径>"` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。Matt 的路径应指向 `.matt/workflow.json`。Orca 的 `plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示同一结果。
+2. 确认预览后应用。运行时不再读取旧登记文件；升级不删除旧文件和 `.matt/private/db-changes/` 本机任务记录。切换仓库、库别名或关闭前，先核对活动登记。
+3. 运行 `node "<skill>/scripts/check.mjs" config "<业务后端仓路径>"` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。Matt 的路径应指向 `.matt/workflow.json`。
 
 旧版启用的 `issueUrl` 会提示迁移。先清点原 Issue 的活动评论，办结或迁入新任务单，并补录需要参与查重的已交付表。保留原 Issue 链接供追溯，全员切换后再恢复写库。[旧登记迁移步骤](../skills/github-db-changes/SKILL.md#从单-issue-登记迁移)
 
@@ -97,7 +97,7 @@ Orca 从绑定的后端仓定位，独立 Skill 从指定的 Git 仓定位。配
 }
 ```
 
-冲突检查使用本机登记和 GitHub 任务 Issue，覆盖成员实际申报的对象与业务实体。MCP 的数据库写入权限由获批业务 SQL 决定。脚本内容、文件位置、目标连接或登记变化后，由 Backend 按当前版本重新发起确认。[Orca 团队执行协议](../templates/orca/protocol.md#开发库-sql)
+冲突检查使用本机登记和 GitHub 任务 Issue，覆盖成员实际申报的对象与业务实体。MCP 的数据库写入权限由获批业务 SQL 决定。脚本内容、文件位置、目标连接或登记变化后，由 Backend 按当前版本重新发起确认。
 
 ## 4. 执行中断、复用或撤回
 

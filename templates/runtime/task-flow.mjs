@@ -1,4 +1,4 @@
-import { configuredMode, directSession, sessionPlan } from './sessions.mjs';
+import { sessionPlan } from './sessions.mjs';
 import { pendingInput } from './task-coverage.mjs';
 import { needsImplementation } from './task-stages.mjs';
 
@@ -48,15 +48,11 @@ export function recordReview(task, event) {
   if (exhausted(task.review)) task.status = 'held';
 }
 
-function reviewPlan(task, { host, agent, model, effort, models, dual }) {
+function reviewPlan(task, { models, dual }) {
   const review = task.review;
   if (exhausted(review)) return { reviewers: [], reviewInstruction: '审查轮次已耗尽，暂停并请用户决策。' };
   const args = ['review', '--tier', task.tier ?? 'full'];
   if (dual) args.push('--dual');
-  if (host !== undefined) args.push('--host', host, '--repo', task.key.split('/')[0]);
-  if (agent !== undefined) args.push('--agent', agent);
-  if (model !== undefined) args.push('--model', model);
-  if (effort !== undefined) args.push('--effort', effort);
   if (models !== undefined) args.push('--models', models);
   const { reviewers, instruction } = sessionPlan(args);
   const retry = review ? `本轮 ${review.round + 1}/${review.limit}，上轮阻塞 ${review.blockers.join('、')}。核对随单 review 的版本、报告及返修差异，逐项给出关闭证据或保留原因。` : '';
@@ -66,27 +62,16 @@ function reviewPlan(task, { host, agent, model, effort, models, dual }) {
   return { reviewers, reviewInstruction: instruction + stage + database + retry };
 }
 
-export function implementationSession(role, options, task, worker) {
-  const orca = options.host === 'orca' && ['frontend', 'backend'].includes(role);
-  let implementationMode;
-  if (orca) {
-    if (worker) return { ...directSession(role, task.isolated), implementationMode: 'worker', mode: 'worker', resumeWorker: worker, workerArgs: [], workerModelArgs: [] };
-    implementationMode = task?.status === 'accepted' ? 'worker' : options.implementationMode ?? configuredMode(role);
-    if (implementationMode === 'direct' && options.view === 'worker') throw new Error('本单由主会话直接开发，不可派实现 worker');
-    if (implementationMode !== 'worker' && options.view !== 'worker') return { ...directSession(role, task?.isolated), implementationMode };
-  }
+export function implementationSession(role, options) {
   const args = [role];
-  if (options.host !== undefined) args.push('--host', options.host);
   if (options.models !== undefined) args.push('--models', options.models);
-  const session = sessionPlan(args, { implementationMode });
-  if (orca) session.mode = 'worker';
-  return session;
+  return sessionPlan(args);
 }
 
-export function taskSessions(task, options, worker) {
+export function taskSessions(task, options) {
   if (options.view === 'review') return reviewPlan(task, options);
   const role = task.key.split('/')[0];
-  const session = implementationSession(role, options, task, worker);
+  const session = implementationSession(role, options);
   return options.view === 'worker' ? { session } : { session, ...reviewPlan(task, options) };
 }
 
@@ -161,7 +146,7 @@ export function advance(command, options, task, step) {
     if (!task) throw new Error('缺少此任务的批准或明确修复授权记录');
     if (exhausted(task.review)) throw new Error('审查轮次已耗尽，须暂停并请用户决策');
     for (const name of ['revision', 'tests', 'standards', 'spec']) evidence(options[name], `--${name}`);
-    const { reviewer = [], models, model, agent, effort, host, ...delivery } = options;
+    const { reviewer = [], models, ...delivery } = options;
     const minimum = reviewPlan(task, options).reviewers.length;
     const identity = id => id?.replace(/^orca_session_id:/, '');
     const authors = new Set(task.history.filter(event => event.command === 'start').flatMap(event => [identity(event.actor), identity(event.worker)]));

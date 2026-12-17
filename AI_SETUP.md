@@ -2,13 +2,11 @@
 
 查配置项、文件位置和 Git 归属，见[工作流配置与文件位置](WORKFLOW_CONFIG.md)。
 
-首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `orca` 或 `midscene`；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前独立设计业务用例，轻量和普通单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。是否在开工前看交互方案由用户选择，见 `.agents/skills/matt-full-stack/references/ux.md`。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
+首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，启用后用 Midscene 执行；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前独立设计业务用例，轻量和普通单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。是否在开工前看交互方案由用户选择，见 `.agents/skills/matt-full-stack/references/ux.md`。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
 
-**体验项目：** 创建脚本只生成 `frontend/` 和 `backend/` 两个 Git 子仓，不安装工具或复制父目录文件。创建后从共同父目录按本手册第 1 节初始化；选择 Orca 时改用 [ORCA_SETUP.md](ORCA_SETUP.md)。需要客服工单场景时，再从工具包的 `examples/` 目录显式复制需求和验收资产。
+**体验项目：** 创建脚本只生成 `frontend/` 和 `backend/` 两个 Git 子仓，不安装工具或复制父目录文件。创建后从共同父目录按本手册第 1 节初始化。需要客服工单场景时，再从工具包的 `examples/` 目录显式复制需求和验收资产。
 
 ## 1. 确认边界，预览再安装
-
-Orca bot 团队按 [ORCA_SETUP.md](ORCA_SETUP.md) 的 `--host orca` 流程执行。该入口已指定首次安装默认值，项目约定可在同一会话补齐，父目录就绪后继续登记 bot。下文的首次模式选择适用于通用安装。
 
 全新工作区先确认两个独立选择：只做开发派单（推荐）还是同时启用浏览器 E2E，以及是否在前端子仓启用 Impeccable（默认关闭）。用户已说明的直接采用。交互终端会在首次 `init --apply` 询问缺少的选择。非交互安装必须显式传 `--e2e on` 或 `--e2e off`，省略 `--impeccable` 则默认关闭设计能力。已有工作区的升级见第 5 节。
 
@@ -24,9 +22,9 @@ node $matt discover
 
 `discover` 只看直接下属 Git 仓库（含 worktree）、根级包/锁/启动脚本及 README 的本地地址；输出是**候选**。只读核对技术栈和仓库指令，不搜索 `.env`、浏览器配置或历史凭据。`.matt/workspace.json` 的 URL 和启动命令留给业务验收，初始化时不访问、不执行，也不改写为夹具地址。已有两个空 Git 仓但技术栈尚未选定时，先请用户确认两端选型，不用示例栈代替。
 
-**安装前确定文档位置。** 前后端映射有歧义时，请用户确认两个直接子仓，以 `discover` 输出的 `config` 为基础补齐消费父目录的 `.matt/workspace.json`。然后运行 `node $matt docs`。结果为 `configured` 时复用输出路径。若为 `ambiguous`，请用户从列出的仓库中选一个，执行 `node $matt docs --owner <角色> --apply` 后再预览安装。`unconfigured` 时，按 Orca 手册第 1 节的文档发现表核对已有约定或选择新位置。[文档位置选择](ORCA_SETUP.md#1-准备与预览)
+**安装前确定文档位置。** 前后端映射有歧义时，请用户确认两个直接子仓，以 `discover` 输出的 `config` 为基础补齐消费父目录的 `.matt/workspace.json`。然后运行 `node $matt docs`。结果为 `configured` 时复用输出路径。若为 `ambiguous`，请用户从列出的仓库中选一个，执行 `node $matt docs --owner <角色> --apply` 后再预览安装。`unconfigured` 时，核对已有约定或通过 `docs --owner` 选择新位置。
 
-把用户的两项选择分别填入下例，使用同一组参数预览和应用。启用 E2E 时，普通工作区默认使用 Midscene。需要预设 Orca 原生浏览器时，在预览和应用命令中都加 `--e2e-provider orca`。
+把用户的两项选择分别填入下例，使用同一组参数预览和应用。启用 E2E 时使用 Midscene。
 
 ```powershell
 $e2e = 'off'        # 浏览器验收：on 或 off
@@ -64,7 +62,7 @@ node $matt init
 
 父目录没有 Git 仓库时，推荐使用父目录的本地 Markdown 工单（`.scratch/`），无需 `git init`。若选择 GitHub/GitLab，由用户确认用于全栈工单的远程仓库及必要的 Git/标签操作；不默认借用子仓 remote。工单可链接 `spec/<需求名>/shared.md`，两端以同一份公共契约为准。
 
-父目录约定齐备后，**仅开发在此结束**：报告「开发派单就绪」，不准备模型、浏览器或夹具。Midscene 继续第 2 节。Orca 直接按父层 `.agents/skills/matt-full-stack/references/acceptance.md` 开展用例设计与原生浏览器验收。
+父目录约定齐备后，**仅开发在此结束**：报告「开发派单就绪」，不准备模型、浏览器或夹具。启用 E2E 则继续第 2 节。
 
 ## 2. 准备 Midscene 运行环境
 
@@ -141,9 +139,7 @@ node .matt/runtime/sessions.mjs frontend --worktree-base
 
 命令输出可供任意会话工具读取的 JSON。`freshContext: true` 表示新派的实现或审查角色只接收本单，不复制父会话历史；可用 subagent 或新会话，与 `worktree` 是否隔离 checkout 无关。派发者使用宿主实际提供的模型选择、工作目录、工作树及权限机制，并按派单模板回报结果。只能手动开会话的工具也可以使用同一份输出开会话并粘贴派单。模型不可用或无法满足隔离时标记待派发，由使用者选择合适的工具或调整配置。
 
-Orca 派单追加 `--host orca`。指定 `standards` 或 `spec` 时还需传 `--repo frontend` 或 `--repo backend`，由对应 bot 启动审查 subagent。本次 `--model` 优先于角色模型。默认或旧 `inherit` 输出 `model: null`、`modelSource: bot-default`，启动 worker 时省略 `--model`，使用派审 bot 的默认模型。详见 [Orca 安装指南](ORCA_SETUP.md)。
-
-最后一条用于启用隔离的实现角色。`worktreeBase` 保留原 checkout、branch、sha 和 dirty，另给出实际起点 startSha、合回目标 targetBranch 和 targetSha。代码依赖用 `--requires-sha <已交付提交>`，多项可重复，指定组合起点用 `--start-sha`，另选已约定的本地目标用 `--target-branch`。由宿主创建任务树，Orca 继承仓库的 setup；连续阶段和返修在原树继续。
+最后一条用于启用隔离的实现角色。`worktreeBase` 保留原 checkout、branch、sha 和 dirty，另给出实际起点 startSha、合回目标 targetBranch 和 targetSha。代码依赖用 `--requires-sha <已交付提交>`，多项可重复，指定组合起点用 `--start-sha`，另选已约定的本地目标用 `--target-branch`。由宿主创建任务树并按仓库约定初始化；连续阶段和返修在原树继续。
 
 建树或续接后，接单方在实际任务树根目录执行同一结果中的 `worktreeSetup.argv`。已用 CodeGraph 的仓库会在该树建索引或同步变更，结果随建树回执登记。
 
@@ -151,7 +147,7 @@ Orca 派单追加 `--host orca`。指定 `standards` 或 `spec` 时还需传 `--
 
 ### 选择父会话工作流
 
-接单者按 `.agents/skills/matt-full-stack/references/tasks.md` 判断档位，不要求用户选择。单仓低风险用 `fast`；普通的兼容跨端调整用 `standard`，从 `standard.md` 模板生成一张 `task.md`，变化的接口另附 `api.md`。业务未定、权限、改库、并发等高风险用 `full`。`node .matt/runtime/sessions.mjs review --tier standard` 给出独立审查计划；缺省档位或追加 `--dual` 用双审。Orca 加 `--host orca --repo <责任端>`。
+接单者按 `.agents/skills/matt-full-stack/references/tasks.md` 判断档位，不要求用户选择。单仓低风险用 `fast`；普通的兼容跨端调整用 `standard`，从 `standard.md` 模板生成一张 `task.md`，变化的接口另附 `api.md`。业务未定、权限、改库、并发等高风险用 `full`。`node .matt/runtime/sessions.mjs review --tier standard` 给出独立审查计划；缺省档位或追加 `--dual` 用双审。
 
 在共同父目录调用 `$matt-full-stack`，说明需要什么交付物即可。例如：
 
@@ -161,19 +157,21 @@ Orca 派单追加 `--host orca`。指定 `standards` 或 `spec` 时还需传 `--
 - 「只审前端相对 main 的改动。」按工作区映射进前端仓解析 `main`。接单方从工单提炼相关行为预期，报告列出本地规格修订、对应场景和审查结果。修复或工单回写按各自授权执行。
 - 「只验收当前版本的领取工单场景。」启用 E2E 时核对版本、运行已有 case 并报告结果；失败也不自动派修复。仅开发项目说明当前设置，由用户决定是否切换。
 
-完整功能单自动使用 `grilling` 和 `domain-modeling`，不要求另行手动启动原版 `grill-with-docs`。Orca 架构师按业务结果拆包，为每个实际接单端编写实施说明。Quality 在每包编写 acceptance.md。架构师把共用规则、任务范围及用例一起请用户评审，按批准范围派发同版任务包。自动派单无需手动启动原版 `implement`。仅开发时按场景或修复单登记版本、测试与审查结果；修复还需重跑原复现。注明「按项目配置未执行 E2E」，不编写 YAML，不执行下节的组合验收。
+完整功能单自动使用 `grilling` 和 `domain-modeling`，不要求另行手动启动原版 `grill-with-docs`。架构师按业务结果拆包，为每个实际接单端编写实施说明。Quality 在每包编写 acceptance.md。架构师把共用规则、任务范围及用例一起请用户评审，按批准范围派发同版任务包。自动派单无需手动启动原版 `implement`。仅开发时按场景或修复单登记版本、测试与审查结果；修复还需重跑原复现。注明「按项目配置未执行 E2E」，不编写 YAML，不执行下节的组合验收。
 
 ### 执行验收（仅 E2E）
 
-先运行 `node .matt/runtime/run.mjs plan`。由验收方按父层 `references/acceptance.md` 执行事先确定的用例。Orca 使用原生浏览器，以下命令仅用于 Midscene。验收时核实 `.matt/workspace.json` 的业务测试地址与版本，启动授权的测试服务；`doctor` 检查这两个地址和 Chromium，`nodes` 生成编写 YAML 用的节点清单。单文件运行 `node .matt/runtime/run.mjs test e2e/cases/<场景>.yaml`，全量运行 `node .matt/runtime/run.mjs test`。以退出码、原生 summary/HTML、具体 case 与预期对应关系为证据。`.matt/reports/<运行ID>/receipt.json` 记录本地 checkout SHA 和 dirty 状态；**不是**已部署版本证明。核对服务构建标识或启动记录、真实账号/后端与合成数据；新功能记录在任务卡或 `delivery.md`，只验收或修复沿用已有依据。任何缺项标为未验证/阻塞。工具返回零不自动签收。注意数据清理、测试幂等和不同角色隔离。
+先运行 `node .matt/runtime/run.mjs plan`。由验收方按父层 `references/acceptance.md` 执行事先确定的用例。验收时核实 `.matt/workspace.json` 的业务测试地址与版本，启动授权的测试服务；`doctor` 检查这两个地址和 Chromium，`nodes` 生成编写 YAML 用的节点清单。单文件运行 `node .matt/runtime/run.mjs test e2e/cases/<场景>.yaml`，全量运行 `node .matt/runtime/run.mjs test`。以退出码、原生 summary/HTML、具体 case 与预期对应关系为证据。`.matt/reports/<运行ID>/receipt.json` 记录本地 checkout SHA 和 dirty 状态；**不是**已部署版本证明。核对服务构建标识或启动记录、真实账号/后端与合成数据；新功能记录在任务卡或 `delivery.md`，只验收或修复沿用已有依据。任何缺项标为未验证/阻塞。工具返回零不自动签收。注意数据清理、测试幂等和不同角色隔离。
 
 ## 5. 升级、切换模式与冲突
+
+**从旧 Orca 集成迁移。** 不再提供团队登记、原生浏览器或专属派单。升级预览标记 `remove-retired` 的文件只有在与旧清单一致时才会移除；本地改动、会话配置和任务账本保留。旧原生浏览器配置默认停用；确认要改用 Midscene 时显式加 `--e2e on`。在继续旧单前核对原任务状态和实际版本；原会话不可达时，先确认旧执行者停写，再按任务状态走交接或向用户重新确认，不把迁移当作批准。升级不操作已登记的外部团队。
 
 升级后按第 1 节检查父目录的 Matt 约定：旧项目缺失时补做一次，已有配置不因升级或切换 E2E 而重建。
 
 旧的 `spec/full-stack.md` 及已有单文件规格保留其批准记录。继续旧功能时，从原稿提取相应场景和本端行为。项目自有模板和工单约定由团队维护。升级后核对其中要求记录需求地址的栏目，改为记录业务决定、规格修订和场景 ID。已验收的规格若需校订，单独标明文档修订，保留验收当时的版本或文件摘要。
 
-升级保留项目的 `e2e.enabled`；1.6 及更早的工作区首次升级时沿用原行为（`true`）。要切换，在共同父目录运行 `node $matt update --e2e off` 预览，再加 `--apply`；启用用 `--e2e on`。这会保存选择并按需补齐工具文件，不用重建工作区。关闭不会删除已有用例、登录适配、凭据或报告；再次开启沿用已选工具。`--e2e-provider orca|midscene` 可单独预设或与开关一起使用。旧配置只有 `enabled: true` 的按 Midscene 升级并复用 YAML。若手工编辑 `.matt/workflow.json`，请再运行 `update --apply` 同步对应文件。
+已有 Midscene 项目升级保留 `e2e.enabled`；1.6 及更早的工作区首次升级时沿用原行为（`true`）。要切换，在共同父目录运行 `node $matt update --e2e off` 预览，再加 `--apply`；启用用 `--e2e on`。这会保存选择并按需补齐工具文件，不用重建工作区。关闭不会删除已有用例、登录适配、凭据或报告；再次开启继续使用 Midscene。旧配置只有 `enabled: true` 的按 Midscene 升级并复用 YAML。若手工编辑 `.matt/workflow.json`，请再运行 `update --apply` 同步对应文件。
 
 从 1.2 或更早版本升级时，`remove-duplicate` 标出与旧清单和上游原文均匹配的 mattpocock 文件。应用后宿主使用已安装的插件。检测到本地改动的 skill 会整体保留，用户可在核对差异后自行整理同名入口。
 
@@ -185,7 +183,7 @@ node $matt update --apply
 node $matt update
 ```
 
-清单 `.matt/manifest.json` 记录工具版本、受管目标和内容 SHA-256（统一换行）。`AGENTS.md` 与 `.gitignore` 仅管理标记段；项目 spec、YAML、workspace、适配和凭据不做版本替换。上游停止管理的文件留在原处。`init` 重跑同样比对，不是强制覆盖。冲突则整批不应用，列出文件、旧/本地/新版摘要和新版模板路径；用本地编辑器对比，或 `git diff --no-index -- <模板> <本地文件>`（有差异时返回 1；只在本地查看，不粘贴含敏感内容的差异）。
+清单 `.matt/manifest.json` 记录工具版本、受管目标和内容 SHA-256（统一换行）。`AGENTS.md` 与 `.gitignore` 仅管理标记段；项目 spec、YAML、workspace、适配和凭据不做版本替换。除明确标出的安全清理外，上游停止管理的文件留在原处。`init` 重跑同样比对，不是强制覆盖。冲突则整批不应用，列出文件、旧/本地/新版摘要和新版模板路径；用本地编辑器对比，或 `git diff --no-index -- <模板> <本地文件>`（有差异时返回 1；只在本地查看，不粘贴含敏感内容的差异）。
 
 - 接受上游：只将对应文件/标记段改成新版模板，再预览应用。保留本地或手工合并：用 `node $matt update --keep '<清单相对路径>'` 预览，然后同参数加 `--apply`。可重复 `--keep`；记录接受的本地摘要，上游再变会再次提示。`.gitignore` 的保护段必须恢复，额外规则可放段外。
 - 若进程中断，只在确认 `.matt/install.lock` 记录的安装进程已结束后移除该锁，重新预览；写入逐文件原子替换，清单最后更新。拒绝降级、未知清单格式、目标路径链接及子仓目录碰撞。切勿为消除冲突删除清单。

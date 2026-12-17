@@ -25,7 +25,7 @@ node <父目录>/.matt/runtime/design.mjs context --checkout <worker实际checko
 任务尚在需求访谈时，由原用户会话直接提问并等待，草案标出未决处。已登记的前端任务出现新决定时，使用以下流程。
 
 1. 从 `tasks.mjs list <键>` 取当前版本。用 `design-hold` 登记原问题、选项、推荐理由、受影响步骤及简报修订。任务变为 `held`。Frontend 在自己的提问会话展示实际方案和返回的 `designDecision.id`。用户可要求其他方案，更新问题或简报时重新 `design-hold`，使用新的 ID。
-2. 在本单最初的 `approve --return-to` 登记宿主用户会话（`codex:<会话UUID>` 或 `orca_session_id:<ID>`）。用户在该会话回复单独一行 `<问题ID> <选项原文>` 时，`design-answer --via codex|orca` 核对原会话中的用户消息。亦可由面向用户的会话用 `--via desktop` 将相同问题交给本人在本机对话框作答，适用于宿主回执不可读或其他宿主。请让用户亲自操作表单。取消、未答或核验失败时保留原问题。
+2. 在本单最初的 `approve --return-to` 登记宿主用户会话（Codex 用 `codex:<会话UUID>`）。用户在该会话回复单独一行 `<问题ID> <选项原文>` 时，`design-answer --via codex` 核对原会话中的用户消息。亦可由面向用户的会话用 `--via desktop` 将相同问题交给本人在本机对话框作答，适用于宿主回执不可读或其他宿主。请让用户亲自操作表单。取消、未答或核验失败时保留原问题。
 3. 成功时读回 `designDecisions` 中的修订、答复和来源，交给原执行者在原树续接。本流程只恢复受影响步骤。答复改变已批业务范围时，先走架构师的规格修订审批。
 
 ```sh

@@ -3,11 +3,11 @@ import { isUtf8 } from 'node:buffer';
 import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
-import { blocks, e2eManaged, e2eSeeds, managed, orcaManaged, seeds, source, specTemplates, version } from './release.mjs';
+import { blocks, e2eManaged, e2eSeeds, managed, seeds, source, specTemplates, version } from './release.mjs';
 import { discover } from './discover.mjs';
 import { skillSources } from './matt-skills.mjs';
 import { askE2e } from './e2e-option.mjs';
-import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider, validateProvider, workflowPath } from '../templates/runtime/workflow.mjs';
+import { issueSettings, parseWorkflow, savedFrontendDesign, savedProvider, workflowPath } from '../templates/runtime/workflow.mjs';
 import { documentLocations, localChoice, marker } from '../templates/runtime/docs.mjs';
 import { json } from '../templates/runtime/workspace-files.mjs';
 import { askImpeccable } from './frontend-design-option.mjs';
@@ -15,6 +15,11 @@ import { inspectImpeccable, impeccableVersion } from './impeccable.mjs';
 import { configFile, readConfigAt, standaloneConfig } from '../skills/github-db-changes/scripts/config.mjs';
 
 const statePath = '.matt/manifest.json';
+const retiredOrcaFiles = new Set([
+  '.matt/ORCA_SETUP.md', '.matt/sync-orca-models.cmd', '.matt/runtime/task-e2e.mjs',
+  ...['cli.mjs', 'bindings.mjs', 'launch.mjs', 'sync-models.mjs', 'team.json'].map(name => `.matt/orca/${name}`),
+  ...['room', 'access', 'chat'].map(name => `.matt/runtime/orca-${name}.mjs`),
+]);
 // Earlier manifests recorded seed paths only. Upgrade known stock copies, preserving project edits.
 const originalSpecSeeds = {
   'templates/spec/data-model.md': ['8b8e0683661d3bb4b5b7f4cda2bbcbc35c95589a3bbf150a196bd66bb0893bee'],
@@ -147,7 +152,7 @@ function migrateRegistry(root, backend, config, githubIssues) {
   console.log(`迁移 ${path} → issueTracker.dbChanges enabled=${dbChanges.enabled} database=${dbChanges.database}，保留旧文件和本机登记`);
 }
 
-function upgradedWorkflow(text, version, githubIssues, root, backend) {
+function upgradedWorkflow(text, version, githubIssues, root, backend, requestedE2e) {
   let config;
   try { config = JSON.parse(text.replace(/^\uFEFF/, '')); }
   catch { throw new Error(`${workflowPath} 需要有效的 JSON`); }
@@ -169,10 +174,16 @@ function upgradedWorkflow(text, version, githubIssues, root, backend) {
   if (config && (version.localeCompare('2.4.0', 'en', { numeric: true }) < 0 || config.dbChanges !== undefined)) {
     migrateRegistry(root, backend, config, githubIssues);
   }
-  return { workflow: parseWorkflow(encode(config)), migrated: tracker !== config?.issueTracker };
+  const oldProvider = config?.e2e?.provider === 'orca';
+  if (oldProvider) {
+    if (typeof config.e2e.enabled !== 'boolean') throw new Error(`${workflowPath} 的 e2e.enabled 必须为布尔值 true 或 false`);
+    config.e2e = { ...config.e2e, enabled: requestedE2e ?? false, provider: requestedE2e ? 'midscene' : undefined };
+    console.log(`原 Orca 验收配置已停用；${requestedE2e ? '按显式选择启用 Midscene' : '如需 Midscene，显式指定 --e2e on'}`);
+  }
+  return { workflow: parseWorkflow(encode(config)), migrated: oldProvider || tracker !== config?.issueTracker };
 }
 
-function sync(root, command, apply, keep, requestedE2e, requestedProvider, requestedImpeccable, host, githubIssues) {
+function sync(root, command, apply, keep, requestedE2e, requestedImpeccable, githubIssues) {
   const previous = read(root, statePath);
   const state = previous === null ? { format: 1, version: '0.0.0', files: {} } : JSON.parse(previous);
   if (state.format !== 1 || !state.files || !/^\d+\.\d+\.\d+$/.test(state.version)) throw new Error('无法识别清单，请先检查其版本或恢复清单');
@@ -184,12 +195,11 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   if (oldWorkflow === null && seeded.has(workflowPath) && requestedE2e === undefined) throw new Error(`缺少 ${workflowPath}，请恢复文件或用 --e2e on|off 明确选择模式`);
   const workspace = frontendWorkspace(root);
   const { workflow, migrated } = upgradedWorkflow(oldWorkflow ?? encode({ e2e: { enabled: previous !== null } }),
-    previous === null && oldWorkflow === null ? version : state.version, githubIssues, root, workspace.backend?.repo);
+    previous === null && oldWorkflow === null ? version : state.version, githubIssues, root, workspace.backend?.repo, requestedE2e);
   const enabled = requestedE2e ?? workflow.e2e.enabled;
-  let provider = requestedProvider ?? savedProvider(workflow.e2e);
+  let provider = savedProvider(workflow.e2e);
   if (!provider && seeded.has('e2e/matt.config.mjs')) provider = 'midscene';
-  if (!provider && host === 'orca') provider = 'orca';
-  if (!provider && enabled) provider = existsSync(safePath(root, '.matt/orca.json')) ? 'orca' : 'midscene';
+  if (!provider && enabled) provider = 'midscene';
   let workflowChanged = migrated;
   if (githubIssues !== undefined) {
     const tracker = githubIssues === 'off' ? { ...workflow.issueTracker, enabled: false }
@@ -226,8 +236,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   console.log(`e2e.enabled=${enabled}（${enabled ? '开发 + E2E' : '仅开发'}） e2e.provider=${provider ?? '未选择'} frontendDesign.provider=${frontendDesign.provider}`);
   const files = {};
   let conflicts = 0;
-  const useOrca = host === 'orca' || state.files['.matt/sync-orca-models.cmd'] || existsSync(safePath(root, '.matt/orca.json'));
-  for (const [name, src] of Object.entries({ ...managed, ...(useOrca ? orcaManaged : {}), ...e2eManaged, ...blocks })) {
+  for (const [name, src] of Object.entries({ ...managed, ...e2eManaged, ...blocks })) {
     if (!useMidscene && Object.hasOwn(e2eManaged, name)) {
       if (state.files[name]) files[name] = state.files[name];
       continue;
@@ -252,6 +261,14 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   }
   for (const name of keep) if (!Object.hasOwn(files, name) || name === '.gitignore') throw new Error(`无法保留此路径：${name}`);
   const retired = new Set(Object.keys(state.files).filter(name => !Object.hasOwn(files, name)));
+  for (const name of retiredOrcaFiles) {
+    if (!retired.has(name)) continue;
+    const old = read(root, name);
+    const base = state.files[name];
+    if (old !== null && (base.kept || digest(old) !== base.upstream)) continue;
+    if (old !== null) changes.push({ name, old, action: 'remove-retired' });
+    retired.delete(name);
+  }
   for (const [directory, resources] of Object.entries(skillSources)) {
     const skill = directory.split('/')[1];
     const prefix = `.agents/skills/${skill}/`;
@@ -278,8 +295,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   for (const name of retired) console.log(`retired (保留原文件，停止管理) ${name}`);
   const projectSeeds = { ...seeds, ...(useMidscene ? e2eSeeds : {}), '.matt/workspace.json': null };
   const localDocs = read(root, localChoice);
-  const useLocalTemplates = host === 'orca' || seeded.has('.matt/spec-templates/shared.md') || localDocs !== null ||
-    existsSync(safePath(root, '.matt/orca.json')) || existsSync(safePath(root, marker)) ||
+  const useLocalTemplates = seeded.has('.matt/spec-templates/shared.md') || localDocs !== null || existsSync(safePath(root, marker)) ||
     discover(root).candidates.some(({ repo }) => existsSync(join(root, repo, marker)));
   if (useLocalTemplates) {
     const docs = documentLocations(root, workspace);
@@ -288,7 +304,6 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   }
   const templates = useLocalTemplates ? '.matt/spec-templates' : 'spec/_templates';
   for (const name of specTemplates) projectSeeds[`${templates}/${name}`] = `templates/spec/${name}`;
-  if (host === 'orca') projectSeeds['.matt/sessions.json'] = 'templates/orca/sessions.json';
   for (const [name, src] of Object.entries(projectSeeds)) {
     if (!seeded.has(name) && !existsSync(safePath(root, name))) changes.push({ name, old: null, next: src ? template(src) : encode(workspace), action: 'seed' });
     if (seeded.has(name) && Object.hasOwn(originalSpecSeeds, src)) {
@@ -320,7 +335,7 @@ function sync(root, command, apply, keep, requestedE2e, requestedProvider, reque
   }
   if (apply) for (const { name, old, next, action } of changes) {
     if (read(root, name) !== old) throw new Error(`文件在预览后发生变化：${name}，请重新运行`);
-    if (action === 'remove-duplicate') unlinkSync(safePath(root, name));
+    if (action === 'remove-duplicate' || action === 'remove-retired') unlinkSync(safePath(root, name));
     else atomicWrite(root, name, next);
   }
   console.log(`${apply ? 'applied' : 'preview'} ${version} changes=${changes.length}`);
@@ -338,16 +353,14 @@ function installImpeccable(checkout) {
   } else execFileSync('npx', args, options);
 }
 
-export async function install(root, command, apply, keep, requestedE2e, requestedProvider, requestedImpeccable, host, githubIssues) {
-  if (host !== undefined && host !== 'orca') throw new Error('--host 仅支持 orca；其他宿主省略该参数');
-  validateProvider(requestedProvider);
+export async function install(root, command, apply, keep, requestedE2e, requestedImpeccable, githubIssues) {
   const fresh = !existsSync(safePath(root, statePath));
   if (fresh && discover(root).candidates.length < 2) throw new Error('首次安装需要在包含至少两个独立 Git 子仓库的共同父目录执行');
-  if (!apply) return sync(root, command, false, keep, requestedE2e, requestedProvider, requestedImpeccable, host, githubIssues);
+  if (!apply) return sync(root, command, false, keep, requestedE2e, requestedImpeccable, githubIssues);
   const hasWorkflow = existsSync(safePath(root, workflowPath));
-  if (host !== 'orca' && fresh && command === 'init' && requestedE2e === undefined && !hasWorkflow) requestedE2e = await askE2e();
-  if (host !== 'orca' && fresh && command === 'init' && requestedImpeccable === undefined && !hasWorkflow) requestedImpeccable = await askImpeccable();
-  return withInstallLock(root, () => sync(root, command, true, keep, requestedE2e, requestedProvider, requestedImpeccable, host, githubIssues));
+  if (fresh && command === 'init' && requestedE2e === undefined && !hasWorkflow) requestedE2e = await askE2e();
+  if (fresh && command === 'init' && requestedImpeccable === undefined && !hasWorkflow) requestedImpeccable = await askImpeccable();
+  return withInstallLock(root, () => sync(root, command, true, keep, requestedE2e, requestedImpeccable, githubIssues));
 }
 
 export function withInstallLock(root, operation) {

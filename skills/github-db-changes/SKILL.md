@@ -9,7 +9,7 @@ description: 用 GitHub 任务 Issue 协调共享开发库的建表、字段变�
 
 ## 选仓和开关
 
-独立成员传业务后端 Git 仓路径。Orca 的 Backend 从 `skills/matt-orca/project.json` 取 `repos.backend.checkout`，即使任务另开了 worktree 也传这个路径。先用 `config` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。
+独立成员传业务后端 Git 仓路径。即使任务另开了 worktree，也传原业务后端仓路径。先用 `config` 离线核对 `path`、`enabled`、`repositoryUrl` 和 `database`。
 
 ```sh
 node "<skill>/scripts/check.mjs" config "<业务仓路径>"

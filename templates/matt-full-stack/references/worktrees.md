@@ -4,9 +4,9 @@
 
 每项独立派发的实现任务在每个涉及的仓库各有一个写入方。角色启用 `worktree` 时，由宿主原生创建并绑定任务分支和工作树；共享 checkout 按[派单记录](claims.md)串行。跨端一项用两个仓各自的树，同仓两项独立任务各用一棵树，同一任务的阶段和返修复用原树。
 
-1. 从消费父目录运行 `node .matt/runtime/sessions.mjs <frontend|backend> --worktree-base`（Orca 追加 `--host orca`）。记录本端原 checkout、branch、sha、dirty 及最终目标 targetBranch、targetSha。默认目标是本端当前分支，指定其他已约定的本地目标用 `--target-branch <分支>`。本端处于 detached HEAD、尚无提交或目录无法核实时，须先确认基线。
+1. 从消费父目录运行 `node .matt/runtime/sessions.mjs <frontend|backend> --worktree-base`。记录本端原 checkout、branch、sha、dirty 及最终目标 targetBranch、targetSha。默认目标是本端当前分支，指定其他已约定的本地目标用 `--target-branch <分支>`。本端处于 detached HEAD、尚无提交或目录无法核实时，须先确认基线。
 2. 实际开工点为 startSha。独立任务默认从目标提交开始。依赖前序代码时追加 `--requires-sha <前序交付的本仓完整提交>`，多项可重复。需要组合起点时追加 `--start-sha <已核实提交>`，解析器核对它包含每项指定依赖。核对起点到目标的差异，排除无关的未合入工作。依赖只有补丁、未提交的本地改动或属于另一仓时，分别等待同仓提交或登记为跨仓交付条件。
-3. Orca 接单方按[派单记录](claims.md)和本单 `next` 先接单：委派用 `begin`，直接开发用 `start`。已有树只核对并续用；新树选择本仓，从 startSha 创建独立任务分支，使用 `--setup inherit`，由 Orca 执行仓库 `orca.yaml` 的策略。成功回执对应的一次初始化供所有阶段复用。创建结果不明时先用任务分支、工作树 ID 及原运行回执查找；钩子仍在运行则等待，失败则记录具体步骤。其他宿主优先复用成功的创建钩子，剩余初始化按仓库约定完成。
+3. 接单方按[派单记录](claims.md)和本单 `next` 先接单：委派用 `begin`，直接开发用 `start`。已有树只核对并续用；新树选择本仓，从 startSha 创建独立任务分支，由宿主按仓库约定初始化。成功回执对应的一次初始化供所有阶段复用。创建结果不明时先用任务分支、工作树 ID 及原运行回执查找；钩子仍在运行则等待，失败则记录具体步骤。优先复用成功的创建钩子，剩余初始化按仓库约定完成。
 4. 运行 `node .matt/runtime/review.mjs worktree <frontend|backend> --checkout <新树根> --base <startSha> --target <最终目标分支> --branch <任务分支>` 核对同仓、隔离、分支和 HEAD。对照实际建树及初始化回执；不能绑定则记为待派。保留他人工作区和未提交改动。
 5. 宿主 setup 完成后，接单方在实际任务树根目录执行第 1 步返回的 `worktreeSetup.argv`，把输出与工作树 ID 一起记入 `progress --tree <树ID> --evidence <回执>`。只有本单执行者在核实的任务树内开发，不在 bot home 或原 checkout 修改。委派时用 `begin --worker <ID> --evidence <回执>` 登记实际启动。返修或续接时核对原树和回执，在原树再次执行索引命令。
 
@@ -29,4 +29,4 @@
 
 清理前核对指定目录确实属于该任务、所需验证通过、改动已合入、树干净，以及 worker、下游和服务已释放。一般合并可用 `git merge-base --is-ancestor <任务SHA> <实际落地SHA>` 核实；squash、rebase 等路径核对实际 PR 的合入记录及最终内容。保留分支上的新提交、未提交改动及仍待返修的现场。
 
-确认清理授权和上述证据后，用 `tasks.mjs cleanup <键> --at <版本> --actor <清理会话> --evidence "<核对记录>"` 锁定收尾；已登记使用者会阻止此步。再次对照现场，Orca 用 `worktree rm --worktree <明确的工作树ID>`，依项目约定执行归档钩子。只在宿主支持保留任务分支时按此方式清理，删分支另需相应授权。成功后用同样的参数和最新版本执行 `removed` 登记回执；决定保留则用 `retain` 登记原因。回执不明先核对实际树和分支，再恢复记录。
+确认清理授权和上述证据后，用 `tasks.mjs cleanup <键> --at <版本> --actor <清理会话> --evidence "<核对记录>"` 锁定收尾；已登记使用者会阻止此步。再次对照现场，通过宿主按项目约定移除明确的工作树并执行归档钩子。只在宿主支持保留任务分支时按此方式清理，删分支另需相应授权。成功后用同样的参数和最新版本执行 `removed` 登记回执；决定保留则用 `retain` 登记原因。回执不明先核对实际树和分支，再恢复记录。

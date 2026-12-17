@@ -328,7 +328,7 @@ test('合并接单只复用同会话同角色同修订的环境，待办和任�
   const dual = call(...resume);
   assert.equal(dual.reused, false);
   assert.deepEqual(dual.environment.reviewers.map(item => item.axes), [['standards'], ['spec']]);
-  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'midscene' } });
   assert.equal(call(...args, key, '--if-revision', dual.environmentRevision).environment.plan.enabled, true);
   put(root, '.matt/workflow.json', { e2e: { enabled: 'bad' } });
   assert.match(denied(...resume), /e2e.enabled/);
@@ -733,7 +733,7 @@ test('外部能力区分开发、联调与验收，证据变化使通过记录�
   assert.equal(context().documents.files.architecture, join(path, 'architecture.md'));
   call('complete', key, '--actor', key, '--at', '3', ...reviews);
   assert.equal(context().next.action, 'wait-integration');
-  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'midscene' } });
   const verify = ['verify', key, ...dispatcher, '--at', '4', '--result', 'passed', '--evidence', 'actual pair', '--candidate'];
   assert.match(denied(...verify, context().candidate), /people/);
   update('verified', 'implemented');
@@ -930,7 +930,7 @@ test('阶段存档后按同事提供的能力查找待办，核实后分批接�
   call(...takeover('last', '10', 'D02'));
   start('last', call('claim', key, '--at', '11', '--actor', 'last'));
   complete('last', '13');
-  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'midscene' } });
   const verify = ['verify', key, '--actor', 'last', '--at', '14', '--result', 'passed', '--candidate', call('context', key).candidate, '--evidence', 'real'];
   assert.match(denied(...verify), /Pending/);
   notes('Integration: C1 | mock | 替身');
@@ -1007,7 +1007,7 @@ test('阶段交付保留原文，索引反查上游，只续接剩余任务，�
   assert.ok(call('pending').find(item => item.id === '排班').changed);
   assert.equal(call('checkpoint', '排班', '--apply').progress.phase, '已交付，E2E 未执行');
   assert.equal(get(path, 'delivery.md').match(/^- \d{4}-/gm).length, 2);
-  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'orca' } });
+  put(root, '.matt/workflow.json', { e2e: { enabled: true, provider: 'midscene' } });
   assert.equal(call('resume', '排班').steps[0].action, 'verify');
   assert.deepEqual(call('finalize', '名册').progress.reminders, []);
   put(path, 'delivery.md', saved.replace('<!-- /matt:progress -->', ''));

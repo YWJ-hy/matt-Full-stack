@@ -14,20 +14,14 @@ export const issueAssets = {
 };
 export const managed = {
   ...issueAssets,
-  ...runtimeFiles(['task-cli.mjs', 'task-prepare.mjs', 'task-stages.mjs', 'spec-audit.mjs', 'task-e2e.mjs', 'orca-room.mjs', 'orca-access.mjs', 'orca-chat.mjs', 'review.mjs']),
-  '.matt/orca/cli.mjs': 'templates/orca/cli.mjs',
+  ...runtimeFiles(['task-cli.mjs', 'task-prepare.mjs', 'task-stages.mjs', 'spec-audit.mjs', 'review.mjs']),
   ...runtimeFiles(['worktree-codegraph.mjs', 'launch.mjs', 'task-flow.mjs', 'task-spec.mjs', 'task-split.mjs', 'task-coverage.mjs', 'task-progress.mjs']),
   ...runtimeFiles(['database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),
   ...runtimeFiles(['run.mjs', 'workflow.mjs', 'frontend-design.mjs', 'design.mjs', 'design-answer.mjs', 'ux-review.mjs', 'system-env.mjs', 'sessions.mjs', 'task-store.mjs', 'tasks.mjs', 'workspace-files.mjs', 'docs.mjs', 'adr.mjs']),
   '.matt/AI_SETUP.md': 'AI_SETUP.md',
-  '.matt/ORCA_SETUP.md': 'ORCA_SETUP.md',
   '.matt/WORKFLOW_CONFIG.md': 'WORKFLOW_CONFIG.md',
   '.agents/skills/matt-full-stack/SKILL.md': 'templates/matt-full-stack/SKILL.md',
   ...Object.fromEntries(workflowGuides.map(path => [path, path.replace('.agents/skills/', 'templates/')])),
-};
-export const orcaManaged = {
-  '.matt/sync-orca-models.cmd': 'templates/orca/sync-orca-models.cmd',
-  ...Object.fromEntries(['bindings.mjs', 'launch.mjs', 'sync-models.mjs', 'team.json'].map(name => [`.matt/orca/${name}`, `templates/orca/${name}`])),
 };
 export const e2eManaged = {
   ...runtimeFiles(['package.json', 'package-lock.json', 'project.mjs', 'selftest/environment.yaml', 'selftest/config.mjs']),

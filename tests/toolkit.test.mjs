@@ -80,17 +80,17 @@ test('团队首次选择后端，新同事克隆后按相对路径复用文档�
   assert.equal(fresh.source, join(colleague, 'api', '.matt-docs.json'));
   assert.equal(fresh.specs, join(colleague, 'api', 'requirements'));
   assert.equal(fresh.agentDocs, join(colleague, 'api', 'handbook', 'agents'));
-  cli(colleague, ['init', '--host', 'orca', '--apply']);
+  cli(colleague, ['init', '--e2e', 'off', '--apply']);
   const instructions = get(colleague, 'AGENTS.md');
   assert.ok(instructions.includes('node .matt/runtime/docs.mjs'));
   assert.doesNotMatch(instructions, /docs\/agents\/|handbook\/agents\/|api\/requirements/);
-  assert.match(cli(colleague, ['update', '--host', 'orca']), /changes=0/);
+  assert.match(cli(colleague, ['update']), /changes=0/);
   const actual = JSON.parse(run(ui, process.execPath, [join(colleague, '.matt/runtime/docs.mjs')]));
   assert.equal(actual.agentDocs, fresh.agentDocs);
   assert.equal(actual.specs, fresh.specs);
   assert.equal(get(actual.fallbackTemplates, 'data-model.md'), get(source, 'templates/spec/data-model.md'));
   assert.ok(!existsSync(actual.specs));
-  cli(colleague, ['update', '--host', 'orca', '--apply']);
+  cli(colleague, ['update', '--apply']);
   const roleDoc = JSON.parse(run(ui, process.execPath, [join(colleague, '.matt/runtime/docs.mjs'), '--role', 'frontend']));
   assert.equal(roleDoc.path, join(fresh.agentDocs, 'roles', 'frontend.md'));
   assert.equal(roleDoc.content, '新增表单复用 FormField。');
@@ -116,7 +116,7 @@ test('文档配置有歧义时列出实际目录，本机选择可复用，旧�
   const conflict = JSON.parse(cli(work, ['docs'], 2));
   assert.equal(conflict.status, 'ambiguous');
   assert.deepEqual(conflict.candidates.map(item => item.specs), [join(ui, 'spec'), join(api, 'spec')]);
-  assert.match(cli(work, ['init', '--host', 'orca', '--apply'], 1), /多份文档配置/);
+  assert.match(cli(work, ['init', '--e2e', 'off', '--apply'], 1), /多份文档配置/);
   cli(work, ['docs', '--owner', 'backend', '--apply']);
   assert.equal(JSON.parse(cli(work, ['docs'])).specs, join(api, 'spec'));
   assert.deepEqual(JSON.parse(get(ui, '.matt-docs.json')), config);
@@ -194,31 +194,6 @@ test('仅开发：不安装 E2E 资产，仍可派单；预览和切换模式不
   for (const file of assets) assert.equal(get(work, file), `local: ${file}`);
   assert.equal(get(work, '.matt/sessions.json'), sessions);
   assert.equal(get(work, 'spec/ticket.md'), spec);
-});
-
-test('按 Orca 指南首次安装直接采用团队默认值，重复运行沿用项目选择', () => {
-  const work = temp('orca-onboarding-'); repo(work, 'ui', true); repo(work, 'api', false);
-  const init = ['init', '--host', 'orca'];
-  const plan = () => JSON.parse(run(work, process.execPath, ['.matt/runtime/run.mjs', 'plan']));
-  assert.match(cli(work, init), /e2e.enabled=false.*e2e.provider=orca/);
-  assert.ok(!existsSync(join(work, '.matt')));
-  cli(work, [...init, '--apply']);
-  assert.deepEqual(plan(), { enabled: false, provider: 'orca' });
-  const roles = JSON.parse(run(work, process.execPath, ['.matt/runtime/sessions.mjs', '--host', 'orca']));
-  for (const [role, settings] of Object.entries(roles)) {
-    assert.equal(settings.worktree, ['frontend', 'backend'].includes(role));
-    assert.equal(settings.implementationMode, settings.worktree ? 'worker' : undefined);
-    assert.equal(settings.modelSource, 'bot-default');
-    assert.equal(settings.model, null);
-  }
-  assert.match(cli(work, init), /changes=0/);
-  const sessions = '.matt/sessions.json';
-  put(work, sessions, { version: 1, roles: { frontend: { model: 'team-model', worktree: false } } });
-  const local = get(work, sessions);
-  cli(work, ['update', '--host', 'orca', '--e2e', 'on', '--e2e-provider', 'midscene', '--apply']);
-  assert.match(cli(work, [...init, '--apply']), /changes=0/);
-  assert.equal(get(work, sessions), local);
-  assert.deepEqual(plan(), { enabled: true, provider: 'midscene' });
 });
 
 test('Impeccable 可选择不安装；已有前端配置只检测复用且不启用 hook', () => {
@@ -423,39 +398,53 @@ test('设计扫描只读取固定提交或对应摘要的完整补丁，worker �
   assert.equal(JSON.parse(command(scan)).status,'skipped');
 });
 
-test('Orca 首次启用走原生浏览器；切换工具和开关互相独立，Midscene 资产可复用', () => {
-  const work = temp('orca-provider-'); repo(work, 'ui', true); repo(work, 'api', false);
+test('旧 Orca 工作区升级仅清理未改动的受管资产，不自动开启 Midscene', () => {
+  const work = temp('retired-orca-'); repo(work, 'ui', true); repo(work, 'api', false);
   cli(work, ['init', '--apply', '--e2e', 'off']);
-  put(work, '.matt/orca.json', { projectId: 'ticket' });
-  const plan = () => JSON.parse(run(work, process.execPath, ['.matt/runtime/run.mjs', 'plan']));
-  const midsceneConfig = 'e2e/matt.config.mjs';
-  assert.match(cli(work, ['update', '--e2e', 'on']), /e2e.provider=orca/);
-  assert.deepEqual(plan(), { enabled: false, provider: null });
-  cli(work, ['update', '--apply', '--e2e', 'on']);
-  assert.deepEqual(plan(), { enabled: true, provider: 'orca' });
-  for (const file of [midsceneConfig, '.matt/runtime/package.json', '.matt/model.env.example']) assert.ok(!existsSync(join(work, file)));
-  assert.ok(existsSync(join(work, '.agents/skills/matt-full-stack/references/acceptance.md')));
-  assert.match(run(work, process.execPath, ['.matt/runtime/run.mjs', 'test'], 1), /Orca 原生浏览器/);
-  assert.ok(!existsSync(join(work, '.matt/reports')));
-
-  cli(work, ['update', '--e2e-provider', 'midscene', '--apply']);
-  assert.deepEqual(plan(), { enabled: true, provider: 'midscene' });
-  assert.ok(existsSync(join(work, midsceneConfig)));
-  put(work, midsceneConfig, '// project settings');
-  cli(work, ['update', '--e2e-provider', 'orca', '--e2e', 'off', '--apply']);
-  assert.deepEqual(plan(), { enabled: false, provider: 'orca' });
-  cli(work, ['update', '--e2e', 'on', '--apply']);
-  assert.deepEqual(plan(), { enabled: true, provider: 'orca' });
-  cli(work, ['update', '--e2e-provider', 'midscene', '--apply']);
-  assert.equal(get(work, midsceneConfig), '// project settings');
+  const manifestPath = '.matt/manifest.json';
+  const workflowPath = '.matt/workflow.json';
+  const sessionsPath = '.matt/sessions.json';
+  const statePath = '.matt/private/orca-install.json';
+  const taskPath = '.matt/private/tasks.json';
+  const stock = '.matt/orca/cli.mjs';
+  const edited = '.matt/ORCA_SETUP.md';
+  const upstream = 'stock retired content\n';
+  const manifest = JSON.parse(get(work, manifestPath));
+  for (const file of [stock, edited]) manifest.files[file] = { upstream: createHash('sha256').update(upstream).digest('hex') };
+  put(work, manifestPath, manifest);
+  put(work, stock, upstream.replaceAll('\n', '\r\n'));
+  put(work, edited, 'project notes');
+  put(work, statePath, { bots: {} });
+  put(work, taskPath, { version: 1, tasks: [] });
+  put(work, workflowPath, { e2e: { enabled: true, provider: 'orca' } });
+  put(work, sessionsPath, { version: 1, roles: { architect: {}, quality: { e2e: { model: 'legacy' } }, frontend: { implementationMode: 'worker', worktree: true, model: 'bot-default' } } });
+  const originals = Object.fromEntries([statePath, taskPath, sessionsPath, edited].map(file => [file, get(work, file)]));
+  assert.match(cli(work, ['update']), /remove-retired \.matt\/orca\/cli\.mjs/);
+  assert.equal(JSON.parse(get(work, workflowPath)).e2e.provider, 'orca');
+  assert.ok(existsSync(join(work, stock)));
+  assert.match(cli(work, ['update', '--apply']), /原 Orca 验收配置已停用/);
+  assert.ok(!existsSync(join(work, stock)));
+  for (const [file, content] of Object.entries(originals)) assert.equal(get(work, file), content);
+  const runtime = (name, args, status) => run(work, process.execPath, [`.matt/runtime/${name}.mjs`, ...args], status);
+  assert.deepEqual(JSON.parse(runtime('run', ['plan'])), { enabled: false, provider: null });
+  assert.ok(!existsSync(join(work, 'e2e/matt.config.mjs')));
+  const session = JSON.parse(runtime('sessions', ['frontend']));
+  assert.equal(session.worktree, true);
+  assert.equal(session.model, 'inherit');
+  assert.match(runtime('sessions', ['frontend', '--host', 'orca'], 1), /--host/);
+  assert.doesNotMatch(runtime('tasks', ['--help']), /\b(?:notify|room|e2e-prepare)\b/);
   assert.match(cli(work, ['update']), /changes=0/);
+
+  put(work, workflowPath, { e2e: { enabled: true, provider: 'orca' } });
+  cli(work, ['update', '--e2e', 'on', '--apply']);
+  assert.deepEqual(JSON.parse(runtime('run', ['plan'])), { enabled: true, provider: 'midscene' });
+  assert.ok(existsSync(join(work, 'e2e/matt.config.mjs')));
 });
 
-test('Orca 团队中的旧 enabled:true 仍运行 Midscene，配置错误不触发其他工具', () => {
+test('旧 enabled:true 仍运行 Midscene，配置错误不触发其他工具', () => {
   const work = temp('legacy-provider-'); repo(work, 'ui', true); repo(work, 'api', false);
   cli(work, ['init', '--apply', '--e2e', 'on']);
   const path = '.matt/workflow.json';
-  put(work, '.matt/orca.json', { projectId: 'ticket' });
   put(work, path, { owner: 'project', e2e: { enabled: true } });
   const yaml = 'e2e/cases/legacy.yaml';
   put(work, yaml, 'cases: []');
@@ -465,10 +454,10 @@ test('Orca 团队中的旧 enabled:true 仍运行 Midscene，配置错误不触�
   const upgraded = get(work, path);
   assert.deepEqual(JSON.parse(upgraded), { owner: 'project', e2e: { enabled: true, provider: 'midscene' } });
   assert.match(run(work, process.execPath, ['.matt/runtime/run.mjs', 'test', yaml]), /ran legacy.yaml/);
-  assert.match(cli(work, ['update', '--apply', '--e2e-provider', 'other'], 1), /orca 或 midscene/);
+  assert.match(cli(work, ['update', '--apply', '--e2e-provider', 'other'], 1), /e2e-provider/);
   assert.equal(get(work, path), upgraded);
   put(work, path, { e2e: { enabled: true, provider: null } });
-  assert.match(run(work, process.execPath, ['.matt/runtime/run.mjs', 'test', yaml], 1), /orca 或 midscene/);
+  assert.match(run(work, process.execPath, ['.matt/runtime/run.mjs', 'test', yaml], 1), /只接受 midscene/);
 });
 
 test('分端规格模板可在仅开发模式使用；升级保留旧规格以及项目自己的模板和评审稿', () => {
@@ -501,7 +490,6 @@ test('需求模板要求本地 spec 自包含，并记录垂直任务和真实�
   const tasks = get(source, 'templates/spec/tasks.md');
   const acceptance = get(source, 'templates/spec/acceptance.md');
   const workflow = get(source, 'templates/matt-full-stack/references/tasks.md');
-  const architect = get(source, 'templates/orca/roles/architect.md');
   const model = get(source, 'templates/spec/data-model.md');
   assert.match(model, /设计概述[\s\S]*数据表及职责[\s\S]*实体关系[\s\S]*核心业务场景与数据变化[\s\S]*方案取舍[\s\S]*数据库变更概览[\s\S]*数据表结构设计/);
   assert.match(model, /单字段或索引可只写/);
@@ -525,31 +513,15 @@ test('需求模板要求本地 spec 自包含，并记录垂直任务和真实�
   for (const role of ['frontend', 'backend']) {
     const filename = `${role}.md`;
     assert.ok(dispatch.includes(filename));
-    assert.ok(get(source, `templates/orca/roles/${filename}`).includes(`本包 \`${filename}\``));
     const brief = get(source, `templates/spec/${filename}`);
     assert.match(brief, /调查线索（可选）.*调查 SHA.*未核实项/);
     assert.match(brief, /按场景 ID/);
     assert.ok(brief.includes('(acceptance.md)'));
   }
-  assert.match(architect, /按场景 ID 写明/);
-  const downstream = ['spec/delivery.md', 'matt-full-stack/references/dispatch.md', 'matt-full-stack/references/review.md', 'orca/protocol.md'];
+  const downstream = ['spec/delivery.md', 'matt-full-stack/references/dispatch.md', 'matt-full-stack/references/review.md'];
   for (const name of downstream) {
     assert.doesNotMatch(get(source, `templates/${name}`), /附完整引用|完整 URL 或父目录相对路径|工单完整引用|已核实的\[工单引用\]/, name);
   }
-});
-
-test('安装指南和 README 提供可直接交给 AI 的升级提示词', () => {
-  const setup = get(source, 'ORCA_SETUP.md');
-  const readme = get(source, 'README.md');
-  const prompt = '请读取 https://github.com/YWJ-hy/matt-Full-stack/blob/master/ORCA_SETUP.md，';
-  for (const document of [setup, readme]) {
-    assert.match(document, /AI 直接升级入口|已有工作区升级时/);
-    assert.ok(document.includes(prompt));
-    assert.match(document, /按照“升级与恢复”章节/);
-    assert.match(document, /目标父目录是：xxx/);
-  }
-  assert.match(setup, /matt\.mjs update/);
-  assert.match(setup, /运行 Orca 的 `plan`、`apply` 和 `doctor`/);
 });
 
 test('首次非交互安装需明确选择；非法配置和丢失选择不会静默开启模型', () => {
@@ -671,7 +643,7 @@ test('每个任务按仓库固定起点，依赖交付独立于最终目标，�
   for (const dir of [ui, api]) { snapshot(dir); git(dir, 'branch', '-M', 'target'); }
   cli(work, ['init', '--apply', '--e2e', 'off']);
   put(work, '.matt/sessions.json', { version: 1, roles: { frontend: { worktree: true }, backend: { worktree: true } } });
-  const probe = (role, args = [], status = 0) => run(work, process.execPath, ['.matt/runtime/sessions.mjs', role, '--host', 'orca', '--worktree-base', ...args], status);
+  const probe = (role, args = [], status = 0) => run(work, process.execPath, ['.matt/runtime/sessions.mjs', role, '--worktree-base', ...args], status);
   const base = role => JSON.parse(probe(role)).worktreeBase;
   const first = join(work, 'ui-T01'), second = join(work, 'ui-T02'), server = join(work, 'api-T01');
   // Git's checkout hook stands in for the host setup receipt in this isolated fixture.
@@ -987,7 +959,7 @@ test('发现与幂等初始化：不改子仓、不接管已有父工程', () =>
 
 test('旧版升级：预览无写入，冲突整批停止，保留合并和项目资产，再运行无变化', () => {
   const older = temp('old-tool-');
-  for (const entry of ['bin', 'src', 'vendor', 'templates', 'skills', 'AI_SETUP.md', 'ORCA_SETUP.md']) cpSync(join(source, entry), join(older, entry), { recursive: true, filter: path => basename(path) !== 'node_modules' });
+  for (const entry of ['bin', 'src', 'vendor', 'templates', 'skills', 'AI_SETUP.md']) cpSync(join(source, entry), join(older, entry), { recursive: true, filter: path => basename(path) !== 'node_modules' });
   put(older, 'package.json', { version: '0.9.0', type: 'module' });
   put(older, 'WORKFLOW_CONFIG.md', '旧配置手册');
   put(older, 'AI_SETUP.md', '旧手册'); put(older, 'templates/model.env.example', '旧模板');

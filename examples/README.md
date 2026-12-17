@@ -18,7 +18,6 @@ cd ../matt-ticket-demo
 选择与你使用的宿主匹配的手册，在共同父目录完成初始化。
 
 - 通用 AI 开发工具使用工具包根目录的 `AI_SETUP.md`。让环境会话读取该文件，按第 1 节完成 `discover`、预览和 `init --apply`，再配置父目录工程约定。
-- Orca 使用工具包根目录的 `ORCA_SETUP.md`。让环境会话读取该文件，按其中的 `plan`、`apply` 和 `doctor` 流程登记项目团队。
 
 两份手册都会识别 `frontend/` 和 `backend/` 两个子仓。初始化命令从共同父目录执行，父目录无需建立 Git 仓库。
 
@@ -36,8 +35,8 @@ Copy-Item examples/REQUIREMENT.md ../matt-ticket-demo/REQUIREMENT.md
 
 > `$matt-full-stack` 实现 `REQUIREMENT.md` 中的「客服领取工单」。
 
-Orca 项目按 `ORCA_SETUP.md` 约定，把需求和验收场景写入已配置的规格目录。若使用 Midscene，再按 `AI_SETUP.md` 的业务用例章节准备 `e2e/cases/` 和 `e2e/login.mjs`。工具包中的 `baseline.yaml` 和 `login.mjs` 只作为可选示例资产，不由创建脚本自动安装。
+把需求和验收场景写入已配置的规格目录。若使用 Midscene，再按 `AI_SETUP.md` 的业务用例章节准备 `e2e/cases/` 和 `e2e/login.mjs`。工具包中的 `baseline.yaml` 和 `login.mjs` 只作为可选示例资产，不由创建脚本自动安装。
 
 ## 4. 日常开发与验收
 
-前后端各自按子仓 README 安装依赖、启动服务和运行测试。工作流命令从共同父目录执行，具体的派单、规格、E2E 和交接步骤以初始化时采用的 `AI_SETUP.md` 或 `ORCA_SETUP.md` 为准。
+前后端各自按子仓 README 安装依赖、启动服务和运行测试。工作流命令从共同父目录执行，具体的派单、规格、E2E 和交接步骤以初始化时采用的 `AI_SETUP.md` 为准。
