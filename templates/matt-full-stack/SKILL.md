@@ -13,7 +13,7 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 
 ## 读取本单角色约束
 
-- 新任务运行 `node .matt/runtime/tasks.mjs intake --role <角色> --lean`，接需求加 `--pending`。需求与派单 `architect`、原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。Orca Bot 不兼任，复用本角色合并接单回执；架构师只向责任 Bot 派单，不代建树或启动 worker。其他宿主兼任时另取对应角色。
+- 新任务运行 `node .matt/runtime/tasks.mjs intake --role <角色> --lean`，接需求加 `--pending`。需求与派单 `architect`、原型 `ux`、前后端 `frontend` / `backend`、用例及验收 `quality`。兼任时另取对应角色的约束。
 - 实现或修复用 `intake <任务键> --lean`，有交接必加 `--revision <handoffRevision>` 并核对 `claimId`。遵循 `environment.roleConstraints` 固定正文，`content: null` 表示无附加约束，旧单缺快照沿用原交接。`relativeFiles` 相对 `specs`。权限冲突先澄清。worker / reviewer 按[同版交接](references/claims.md#同版交接)取固定输入。
 - 有稳定会话加 `--session <ID>`，仍持有完整环境才加 `--if-revision <environmentRevision>`。仅 `reused: true` 复用 `environment`，总是核对最新 `task` 和交接修订。[待办增量](references/issues.md)另用 `--if-pending`。
 - 用户明确要求长期改约束时，编辑指定角色返回的 `path`，按需新建，保留其他条目，交回可提交改动即停。单次要求只写入任务卡或规格。
@@ -38,6 +38,6 @@ description: 在独立前后端仓库的共同父目录协调排障、修复、�
 ## 实现与交付
 
 1. 用本次 `environment.plan` 核对排障、实现或验收的 E2E 开关与工具，缺少或配置可能变化时重查 `node .matt/runtime/run.mjs plan`。配置错误先修复。前端 UI 核对 `frontendDesign` 来源，`unknown` 先请维护者确认；启用按[前端设计指南](references/frontend-design.md)办理。
-2. Orca 前后端按 `environment.session.implementationMode` 执行：`worker` 必须委派，`direct` 只由主会话开发，`auto` 按需委派。启用 CodeGraph 的端优先按[派单模板](references/dispatch.md)查询，委派时将同段规则和索引回执交给 worker。隔离任务按[工作树指南](references/worktrees.md)固定起点和目标，每单一树，续接或返修复用原执行者和原树。
+2. 有委派需求时按任务回执安排独立执行会话。启用 CodeGraph 的端优先按[派单模板](references/dispatch.md)查询，委派时将同段规则和索引回执交给 worker。隔离任务按[工作树指南](references/worktrees.md)固定起点和目标，每单一树，续接或返修复用原执行者和原树。
 3. 跨端由 Backend 先交接口路径、修订并记录回执，通知 Frontend 核对同版契约。契约有效时双端独立开发、审查、返修和交付，不因对端暂停而停审；双端交付、真服务就绪后再联调验收。普通单无变化可引用现有契约，否则用 `api.md`。技术调整修订原文件并通知下游；行为或批准范围变化只暂停相关任务，发现方直接请用户确认，涉及范围或架构再请架构师修订。
 4. 各端自测后，有授权的独立任务分支先本地提交，否则固定补丁，再按[独立审查](references/review.md)首审全量、局部返修增量复审。只返修阻塞项，三轮仍阻塞暂停请用户决策。版本、测试、审查、未验证项写卡或 `delivery.md`。启用 E2E 按获批用例验收真实组合并留证；关闭时各端核实本端测试并注明 E2E 未执行，不另派 Quality。返修、合回、清理按授权办理。取消按[恢复指南](references/recovery.md)逐端核实进程、待执行与未启动项，登记回执和遗留事项。

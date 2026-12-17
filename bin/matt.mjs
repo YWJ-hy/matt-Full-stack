@@ -11,12 +11,12 @@ import { json } from '../templates/runtime/workspace-files.mjs';
 
 try {
   const { positionals, values } = parseArgs({ allowPositionals: true, options: {
-    workspace: { type: 'string', default: '.' }, apply: { type: 'boolean' }, keep: { type: 'string', multiple: true, default: [] }, host: { type: 'string' }, e2e: { type: 'string' }, 'e2e-provider': { type: 'string' }, impeccable: { type: 'string' }, help: { type: 'boolean' },
+    workspace: { type: 'string', default: '.' }, apply: { type: 'boolean' }, keep: { type: 'string', multiple: true, default: [] }, e2e: { type: 'string' }, impeccable: { type: 'string' }, help: { type: 'boolean' },
     owner: { type: 'string' }, local: { type: 'boolean' }, 'agent-docs': { type: 'string' }, specs: { type: 'string' }, 'github-issues': { type: 'string' },
   } });
   const [command] = positionals;
   const root = realpathSync(values.workspace);
-  if (values.help || !command) console.log(`matt-full-stack ${version}\nnode bin/matt.mjs discover|init|update [--workspace DIR] [--host orca] [--apply] [--keep PATH] [--e2e off|on] [--e2e-provider orca|midscene] [--impeccable off|on] [--github-issues off|OWNER/REPO]\nnode bin/matt.mjs docs [--workspace DIR] [--owner parent|frontend|backend [--agent-docs DIR] [--specs DIR] [--local] [--apply]]`);
+  if (values.help || !command) console.log(`matt-full-stack ${version}\nnode bin/matt.mjs discover|init|update [--workspace DIR] [--apply] [--keep PATH] [--e2e off|on] [--impeccable off|on] [--github-issues off|OWNER/REPO]\nnode bin/matt.mjs docs [--workspace DIR] [--owner parent|frontend|backend [--agent-docs DIR] [--specs DIR] [--local] [--apply]]`);
   else if (values['github-issues'] !== undefined && !['init', 'update'].includes(command)) throw new Error('--github-issues 仅用于 init 或 update');
   else if (positionals.length !== 1) throw new Error('命令仅接受一个操作');
   else if (command !== 'docs' && ['owner', 'local', 'agent-docs', 'specs'].some(key => values[key] !== undefined)) throw new Error('文档位置选项用于 docs 子命令');
@@ -34,12 +34,10 @@ try {
   }
   else if (['init', 'update'].includes(command)) {
     if (root === realpathSync(source)) throw new Error('请选择消费工作区的父目录');
-    const e2e = await install(root, command, !!values.apply, new Set(values.keep), parseE2eOption(values.e2e), values['e2e-provider'], parseImpeccableOption(values.impeccable), values.host, values['github-issues']);
+    const e2e = await install(root, command, !!values.apply, new Set(values.keep), parseE2eOption(values.e2e), parseImpeccableOption(values.impeccable), values['github-issues']);
     if (values.apply) {
-      if (values.host === 'orca') console.log('父目录工具已同步。按 .matt/ORCA_SETUP.md 核对项目约定、登记项目团队 bot，并汇报 doctor 检查结果。');
-      else console.log('工具文件已同步。请在共同父目录按 .matt/AI_SETUP.md 核对共享工程约定；已有配置直接复用，缺失时在环境会话中发送 $mattpocock-skills:setup-matt-pocock-skills。');
+      console.log('工具文件已同步。请在共同父目录按 .matt/AI_SETUP.md 核对共享工程约定；已有配置直接复用，缺失时在环境会话中发送 $mattpocock-skills:setup-matt-pocock-skills。');
       if (e2e.enabled && e2e.provider === 'midscene') console.log('父目录约定就绪后，补齐模型配置并运行 Midscene setup，验证模型和隔离链路。');
-      if (e2e.enabled && e2e.provider === 'orca') console.log('已选择 Orca 原生浏览器。按 .agents/skills/matt-full-stack/references/acceptance.md 准备用例并核验实际版本。');
       if (e2e.frontendDesign?.provider === 'impeccable') console.log(`Impeccable 前端设计能力（${e2e.impeccable.status}）。${e2e.impeccable.skill ? '已核实前端 skill。' : '请按前端设计指南核对缺少的 skill。'}`);
       if (e2e.frontendDesign?.provider === 'none') console.log('Matt 已关闭 Impeccable 调用。');
       if (e2e.frontendDesign?.choiceSource === 'unknown') console.log('原启用选择来源未知，使用前请通过 --impeccable on|off 确认一次。');

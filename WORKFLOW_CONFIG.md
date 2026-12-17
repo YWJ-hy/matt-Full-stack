@@ -1,6 +1,6 @@
 # Matt 工作流配置与文件位置
 
-想给团队加一条长期规则、换派单模型，或找出当前项目的验收用例，可以从下表直接定位。本文中的**父目录**指前端、后端两个 Git 仓库的共同父目录。以 `.matt/`、`.agents/`、`e2e/` 开头的路径均从这里算起；业务仓和 bot home 的路径另行标明。
+想给团队加一条长期规则、换派单模型，或找出当前项目的验收用例，可以从下表直接定位。本文中的**父目录**指前端、后端两个 Git 仓库的共同父目录。以 `.matt/`、`.agents/`、`e2e/` 开头的路径均从这里算起；业务仓路径另行标明。
 
 | 我想查或修改什么 | 从哪里开始 |
 |---|---|
@@ -9,12 +9,11 @@
 | 共享文档放在哪个仓、给某个角色加长期规则 | [共享文档与角色约束](#共享文档与角色约束) · `.matt-docs.json`、`<agentDocs>/roles/` |
 | 工单、术语、架构决策、某次需求及其模板 | [工程约定与需求规格](#工程约定与需求规格) · `<agentDocs>/`、`<specs>/` |
 | 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
-| 各角色推荐的模型、常驻 Bot 与新会话如何分别配置 | [模型选型与配置](#模型选型与配置) · `.matt/orca.json`、`.matt/sessions.json`、`.matt/private/models.json` |
+| 各角色推荐的模型和新会话配置 | [模型选型与配置](#模型选型与配置) · `.matt/sessions.json`、`.matt/private/models.json` |
 | Worker、Reviewer 的派单优先级、审查计划、独立工作树 | [会话与工作树](#会话与工作树) · `.matt/sessions.json` |
-| Orca 团队名称、仓库绑定、数据库权限 | [Orca 团队与数据库](#orca-团队与数据库) · `.matt/orca.json`、`.matt/private/database.json` |
 | 前端设计约定、扫描、代码索引 | [Impeccable 与 CodeGraph](#impeccable-与-codegraph) · 前端设计资产、各业务仓的索引配置 |
 | 浏览器用例、视觉模型、测试登录 | [浏览器验收](#浏览器验收) · `<任务包>/task.md`、`acceptance.md` 或父目录 `e2e/` |
-| 内置工作流说明、任务历史、报告、安装清单 | [工作流说明与运行记录](#工作流说明与运行记录) · 父目录、工具包及本机 bot home |
+| 内置工作流说明、任务历史、报告、安装清单 | [工作流说明与运行记录](#工作流说明与运行记录) · 父目录与工具包 |
 
 **查看本机实际设置。** 在已初始化的共同父目录运行以下只读命令。安装前可从工具包运行 `node bin/matt.mjs docs --workspace "<父目录>"` 查找文档配置。
 
@@ -22,7 +21,6 @@
 node .matt/runtime/docs.mjs                  # 约定、规格、后备模板的绝对路径
 node .matt/runtime/docs.mjs --role frontend  # 团队当前前端约束的路径、修订和正文
 node .matt/runtime/sessions.mjs              # 通用宿主的角色、模型和工作树设置
-node .matt/runtime/sessions.mjs --host orca  # Orca 派单设置，含架构师
 node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已探测的设计能力
 ```
 
@@ -36,14 +34,14 @@ node .matt/runtime/run.mjs plan              # E2E 开关、执行工具及已�
 
 `.matt/private/requirements.json` 存本地索引、随机标识和可选工单绑定。与 `tasks.json`、`task-history/` 一起私下备份恢复，不能提交。新聊天可用同一本机记录，不要把私有历史贴入共享规格。换机先恢复并核对账本，缺记录时以原文档查证，不重新创建或凭工单恢复写入权。`requirements.lock` 是阶段写入锁，确认进程已退出才处理残留锁。
 
-**可选跟踪只使用 GitHub.com 私有仓库。** 需求与改库登记共用工单仓，业务代码仍可留在原平台。新启用时默认包含改库登记。确认有权发送业务摘要、标签、进度评论和改库范围后，在工具包根目录运行以下命令。仅授权需求同步时，先在 `issueTracker` 中明确设置 `"dbChanges": { "enabled": false }`。通用宿主省略 `--host orca`，首次安装可把参数加到原 `init` 命令。
+**可选跟踪只使用 GitHub.com 私有仓库。** 需求与改库登记共用工单仓，业务代码仍可留在原平台。新启用时默认包含改库登记。确认有权发送业务摘要、标签、进度评论和改库范围后，在工具包根目录运行以下命令。仅授权需求同步时，先在 `issueTracker` 中明确设置 `"dbChanges": { "enabled": false }`。首次安装可把参数加到原 `init` 命令。
 
 ```powershell
-node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-issues OWNER/REPO
-node bin/matt.mjs update --workspace "<共同父目录>" --host orca --github-issues OWNER/REPO --apply
+node bin/matt.mjs update --workspace "<共同父目录>" --github-issues OWNER/REPO
+node bin/matt.mjs update --workspace "<共同父目录>" --github-issues OWNER/REPO --apply
 ```
 
-省略开关保留原值，无配置表示关闭；用 `--github-issues off` 预览并加 `--apply` 停用，不删除历史或远端单。配置保存在父目录 `.matt/workflow.json`，不要将个人仓名随项目分发。`run.mjs plan` 和 Orca 完整 `doctor` 仅检查本地配置，不代表 GitHub 已登录。启用示例：
+省略开关保留原值，无配置表示关闭；用 `--github-issues off` 预览并加 `--apply` 停用，不删除历史或远端单。配置保存在父目录 `.matt/workflow.json`，不要将个人仓名随项目分发。`run.mjs plan` 仅检查本地配置，不代表 GitHub 已登录。启用示例：
 
 ```json
 {
@@ -150,12 +148,12 @@ node .matt/runtime/tasks.mjs history orders --task frontend/orders --since-versi
 node .matt/runtime/tasks.mjs history orders --stage review
 ```
 
-- 新单指定 `--role`，已有实现单传本端任务键，使用首次认领的固定约束。旧单缺快照时 `roleConstraints` 为 `null`，按原交接核对。`environment` 含文档位置、角色约束、与 `run.mjs plan` 一致的项目计划和适用的执行与审查配置；`task` 是本轮任务状态及文件入口。`--pending` 另取实时待办。Orca 用 `doctor --quick --intake`，不能用普通 `intake` 代替身份检查。
+- 新单指定 `--role`，已有实现单传本端任务键，使用首次认领的固定约束。旧单缺快照时 `roleConstraints` 为 `null`，按原交接核对。`environment` 含文档位置、角色约束、与 `run.mjs plan` 一致的项目计划和适用的执行与审查配置；`task` 是本轮任务状态及文件入口。`--pending` 另取实时待办。
 - 只有同一会话仍持有上轮完整 `environment` 时，才在相同命令上带 `--session <同一会话ID> --if-revision <environmentRevision>`。使用宿主的非敏感会话标识。每次重新解析并核对环境，匹配时返回 `reused: true` 并省略环境正文，不在磁盘另存缓存。任务、授权、证据、文档正文和实际代码仍按本轮核实。身份、角色、配置或版本变化后按新回执处理。无稳定会话 ID、换会话或丢失上下文时不带旧修订。
 - `list` 的筛选条件取交集。`--active` 指实现未交付且未取消，包含暂停项，不代表需求是否已验收。`--status` 可选 `approved`、`claimed`、`sent`、`accepted`、`working`、`held`、`delivered`、`canceled`。新单查重仍覆盖全部记录；依赖校验不受筛选影响。
 - `history` 按原顺序返回事件。`--since-version N` 只返回每个任务键版本大于 N 的事件，不是全局游标。多端进度不同应分键传 `--task` 和已读版本。`--stage implementation|test|review` 只筛显式标记的事件，不能据此断言某阶段未执行。
 - `intake --role architect --pending --session <ID>` 读取全量 `pending` 和 `pendingRevision`。只在仍持有本会话完整列表时追加 `--if-pending <pendingRevision>`；按 ID 合并 `pendingDelta.added`、`updated`、`removed` 后用全表查重。若返回 `pending` 则整表替换。运行器每次查本机索引与任务版本；仅在指定会话时为每个角色保留一份 ID 与摘要（`.matt/private/pending-<角色>.json`），不保存会话 ID 或正文。环境、会话、基线不匹配或文件不可用时返回全量。丢失上下文时去掉条件参数；单独 `pending` 始终只读全量。
-- `dispatch`、`claim` 成功直接给出 `handoffRevision`，责任端用 `intake <键> --revision <handoffRevision>`，Orca 在 `doctor --quick --intake` 加 `--task <键> --revision <handoffRevision>`。无论环境是否复用，都校验当前交接，核对 `task.claimId` 和 `task.handoffRevision`，无需重复运行 `handoff`。独立 worker 和 reviewer 仍分别读取同版输入。
+- `dispatch`、`claim` 成功直接给出 `handoffRevision`，责任端用 `intake <键> --revision <handoffRevision>`。无论环境是否复用，都校验当前交接，核对 `task.claimId` 和 `task.handoffRevision`，无需重复运行 `handoff`。独立 worker 和 reviewer 仍分别读取同版输入。
 - `handoff` 只读取交接所需状态与固定输入，不解析模型配置。实际接单、派审和 `complete` 仍要核实执行与审查计划。可在本端说明中附调查 SHA、符号和证据，作为定位线索；实现者和独立审查者仍须核对当前源码。
 
 ### 精简回执与同版交接
@@ -163,9 +161,8 @@ node .matt/runtime/tasks.mjs history orders --stage review
 1.40 起无需新增配置，旧命令、默认输出、交接修订和已有账本继续有效。工具参数从对应子命令 `--help` 获取，日常不读 `.matt/runtime/` 的实现。以下简写从共同父目录运行，以 `node .matt/runtime/tasks.mjs` 开头。
 
 - `intake`、`handoff`、`check`、`context`、`summary` 可加 `--lean`。保留固定角色正文与业务依据；`relativeFiles` 相对 `specs`，`roleScenes` 按端列场景，`sceneCases` 按场景列用例，空依赖列表可能省略。精简和完整环境的复用修订分开。需要原字段时去掉开关，不与 `--brief` 混用。
-- Orca 前后端按[执行模式](#前后端执行模式)和本单 `next` 开工。`environment.session.mode: direct` 用 `start`，不返回实现 worker 启动参数；`mode: worker` 用 `begin`。返修已有 `resumeWorker` 时只续接原 worker。主会话和 worker 都按角色的 `worktree` 设置隔离，均须独立派审。
-- `context <键> --view worker|review|verify` 只查本步启动、派审或验收组合，Orca 派发加 `--host orca`。不代替接单或首次交接。`intake`、`context`、`dispatch`、`claim`、`start`、`begin` 可加 `--guide` 取 `next.args` 与 `next.requires`，用真实值补齐参数，版本冲突先重查，不自动执行或重试。
-- `prepare <键> --for dispatch|worker|review` 按父层 `references/claims.md` 准备同版材料，不派发。`begin --receipt` 校验已有 Orca 启动回执再登记；`complete --dry-run` 复用交付检查但不更新版本。检查不代表验收、批准或测试。
+- `context <键> --view worker|review|verify` 只查本步启动、派审或验收组合。不代替接单或首次交接。`intake`、`context`、`dispatch`、`claim`、`start`、`begin` 可加 `--guide` 取 `next.args` 与 `next.requires`，用真实值补齐参数，版本冲突先重查，不自动执行或重试。
+- `prepare <键> --for dispatch|worker|review` 按父层 `references/claims.md` 准备同版材料，不派发。`complete --dry-run` 复用交付检查但不更新版本。检查不代表验收、批准或测试。
 - 分档实现单按 `references/review.md` 合并同一候选的两轴报告。仍阻塞时用 `progress --stage review --revision <SHA或补丁摘要>`，重复 `--blocker <ID>` 列全阻塞，逐项 `--resolved <ID>` 关闭上轮问题。通过时直接 `complete` 并逐项 `--resolved`。`context <键> --view review` 可查上轮 `review` 的版本、证据、问题和轮次。三轮仍阻塞自动 `held`，用户明确同意后重新批准时加 `--review-extension <证据>` 仅续一轮。
 - 升级无需改配置。只登记 `--stage review` 不计轮，运行器不从旧的阶段或返修记录推算轮次。在途任务先人工核对已有报告和累计轮次，已到上限就暂停，不因升级重新获得三轮。
 - `node .matt/runtime/review.mjs <prepare|check|worktree|merge> --help` 分别给出补丁制备、同版复核、隔离树与合并预检入参。仅处理明确指定的文件，路径用仓内相对路径和 `/`，补丁留在 `.matt/private/reviews/`。合并检查依赖 Git 的 `merge-tree --write-tree`，不支持时使用隔离试合并。不合回、不清理用户工作树。
@@ -175,7 +172,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 - `finalize <需求ID> --brief` 和 `resume <需求ID> --brief` 查看各端状态、未验证项、阻塞、联调结果和提醒，续做另列 `steps`。`progress.unpassedScenes` 只列未通过的映射场景。摘要标记 `brief: true`，需要完整场景、候选 SHA、审查或验收证据时去掉 `--brief`；摘要本身不是交付凭据。
 - `checkpoint <需求ID> --brief` 同时预览各端汇总和将写入的阶段正文，无需另跑 `finalize`。确认后加 `--apply --if-revision <previewRevision>`，在锁内复核，变化则重新预览；成功读回交付文档和本地索引后返回 `readBack: true`，不重复打印正文。旧 `--apply` 仍兼容，但不比较前次预览。写入轻量或普通卡时，私有进度索引另存 `cardRevision`。只有卡片与该需求已保存快照及跟踪标识一致，交接才复用自动写入前的摘要。手改业务、授权、联调说明或进度块仍需核对，不按标题忽略整节。
 
-- `list --brief` 查重；`context <键> --brief` 看版本、负责人、阻塞与下一步。首次接单、恢复和派审配置用完整 `context`（Orca 加 `--host orca`）。`dispatch`、`begin`、`sent`、`progress`、`complete` 等写入可附 `--brief`，仅缩短回执，不跳过校验。审计仍用 `list <键>` 或 `history <需求ID>`。
+- `list --brief` 查重；`context <键> --brief` 看版本、负责人、阻塞与下一步。首次接单、恢复和派审配置用完整 `context`。`dispatch`、`begin`、`sent`、`progress`、`complete` 等写入可附 `--brief`，仅缩短回执，不跳过校验。审计仍用 `list <键>` 或 `history <需求ID>`。
 - 已认领、待派或执行中的实现单用 `handoff <键>` 取 `handoffRevision`。同角色接收方用 `handoff <键> --revision <交接修订>` 校验并取得首次认领的角色约束、批准依据和本端文档路径；已持有全文的会话复核可再加 `--brief`。只读计算，不另存规格副本。新认领或本端规格变化后旧引用失效，核对变化与批准范围后再交接。`version` 仍用于并发控制，交接修订不替代版本锁、代码或外部附件的修订。
 
 ## 工程约定与需求规格
@@ -221,12 +218,12 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | `baseUrl` | 业务测试服务的基础地址。Midscene 用 `frontend.baseUrl` 打开前端页面。 |
 | `healthUrl` | 该端的业务健康检查地址。Midscene 的 `doctor` 分别检查前端和后端。 |
 
-**`.matt/workflow.json`** 保存项目选择。切换 E2E 或设计能力时，从工具包运行 `node bin/matt.mjs update --workspace "<父目录>"` 并带上对应参数，先预览，再加 `--apply` 同步所需文件。Orca 工作区沿用 `--host orca`。
+**`.matt/workflow.json`** 保存项目选择。切换 E2E 或设计能力时，从工具包运行 `node bin/matt.mjs update --workspace "<父目录>"` 并带上对应参数，先预览，再加 `--apply` 同步所需文件。
 
 | 字段 | 值、默认与生效范围 |
 |---|---|
-| `e2e.enabled` | 布尔值，开关参数 `--e2e on` 或 `--e2e off`。通用首次交互安装会询问，非交互和首次 Orca 安装默认关闭。关闭时完整功能单仍编写业务验收用例。 |
-| `e2e.provider` | `orca` 使用 Orca 原生浏览器，`midscene` 使用 YAML。参数 `--e2e-provider` 可在 E2E 关闭时预选。首次 Orca 预设 `orca`。普通工作区启用 E2E 时默认 `midscene`；关闭且未选择时可无值。升级保留已保存的选择，旧版只有 `enabled: true` 时沿用 Midscene。 |
+| `e2e.enabled` | 布尔值，开关参数 `--e2e on` 或 `--e2e off`。首次交互安装会询问；非交互安装请显式指定。关闭时完整功能单仍编写业务验收用例。 |
+| `e2e.provider` | 启用时使用 `midscene`；关闭且未选择时可省略。已有 YAML 保留。 |
 | `frontendDesign.provider`、`frontendDesign.choiceSource` | `provider` 为 `none`（默认）或 `impeccable`，通过 `--impeccable on` / `off` 设置。`choiceSource` 为 `explicit`、`default` 或 `unknown`。旧项目为 `unknown` 时用同一参数明确一次。 |
 | `frontendDesign.detect`、`frontendDesign.skillDigest`、`frontendDesign.hooks` | `detect` 为 `review`（默认）或 `off`，控制前端 reviewer 的候选版本扫描。可选 `skillDigest` 用 SHA-256 摘要（64 个小写十六进制字符）锁定项目 skill 内容。`hooks` 当前仅支持 `false`。 |
 
@@ -241,105 +238,22 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 前端 `frontend` | 擅长 UI 实现的编程模型 | 对照原型还原页面时优先支持图像输入。简单文案和样式调整可用轻量编程模型。 |
 | 后端 `backend` | 擅长跨文件分析的编程模型 | 常规接口开发用编程模型。涉及事务、并发或数据迁移时，优先选强推理编程模型。 |
 | Quality `quality` | 强推理模型 | 设计边界用例、分析失败原因、判断联调证据是否充分。 |
-| Quality 执行 worker `quality.e2e` | 工具调用稳定的轻量模型 | 按既定步骤操作浏览器、记录观察结果。遇到预期不清或结果异常时交回 Quality 判断。 |
 | 规范审查 `standards` | 擅长代码审查的编程模型 | 核对团队约束、实现质量和测试。仅核对明确的规范条目时可用轻量编程模型。 |
 | 需求审查 `spec` | 长上下文、强推理模型 | 对照批准范围、业务场景和实际改动，检查遗漏和行为偏差。 |
 
-**先选配置位置。** Orca 常驻 Bot 的默认模型写在 `.matt/orca.json` 的 `botSettings.<角色>.model`。新派发的 Worker 和 Reviewer 用 `.matt/sessions.json` 的 `roles.<角色>.model`。例如 `botSettings.frontend.model` 管前端 Bot，`roles.frontend.model` 管它新建的实现会话。通用宿主只配置后者中的 `frontend`、`backend`、`standards`、`spec` 四个角色。
-
-**Windows 快捷入口。** 保持 Orca 运行，双击 `.matt/sync-orca-models.cmd`，每次都按项目配置重新下发常驻 Bot 的模型和推理强度并显示核验结果。即使上次回执相同，也会覆盖 Orca 中手动修改的受管默认值。从共同父目录运行 `node .matt/orca/sync-models.mjs` 可先只读预览。只改 Worker 或 Reviewer 配置时，新派单自动生效。[同步范围与说明](ORCA_SETUP.md#4-模型规则)
-
-### 前后端执行模式
-
-仅 Orca 使用。新装 Orca 的 `.matt/sessions.json` 为两端写入 `worker`。升级不会覆盖已有配置，缺省为 `auto`。可分别设置 `roles.frontend.implementationMode` 和 `roles.backend.implementationMode`：
-
-| 值 | 本端如何开发 |
-|---|---|
-| `worker` | 所有档位都用 `begin`。Bot 负责方案、协调与验收，Worker 写代码、自测和返修。启动失败先核实回执并报告，不改用 `start`。 |
-| `direct` | 主会话 `start` 并自测，禁止 `begin`、`accept` 和新实现 Worker。独立审查不变。 |
-| `auto` | 默认主会话 `start`，复杂或并行任务可在开工前改选 `begin`。 |
-
-**强模型决策、经济模型编码**：在 `.matt/private/models.json` 把 `lead`、`coder` 映射为各自工具可用的模型 ID。在 `.matt/orca.json` 中将 `botSettings.frontend.model` 和 `botSettings.backend.model` 设为 `@lead` 并同步 Bot。将下列字段合并进 `.matt/sessions.json`，保留原 `worktree`、`agent` 和审查设置：
-
-```json
-{
-  "roles": {
-    "frontend": { "implementationMode": "worker", "model": "@coder" },
-    "backend": { "implementationMode": "worker", "model": "@coder" }
-  }
-}
-```
-
-只开启委派不会自动降低模型成本；未指定 Worker 模型时可能继承 Bot 模型。在父目录运行 `node .matt/runtime/sessions.mjs frontend --host orca`（后端换为 `backend`）核对 `implementationMode` 和 `workerArgs`，再核对真实启动回执。`direct` 不解析闲置的实现模型。改 `sessions.json` 不需同步 Bot。
-
-已有任务以 `intake` 的 `environment.session.implementationMode`（本单有效策略）、`mode`（本次路径）和 `task.next` 为准。接单或开工后改配置不换执行者，返修沿用原会话、原树；确实无法续接时先核实停写、暂停并 `transfer`，再按新策略接单。运行器约束工作流命令，不是文件系统写入沙箱。
-
-### 示例：Quality 设计用例，轻量模型执行
-
-以下示例适用于 Orca。把字段合并到已有文件，保留其他角色、仓库和工作树设置。假设 Quality 和执行 worker 使用同一工具。
-
-1. 在本机 `.matt/private/models.json` 中定义两个别名。把尖括号内的占位符连同尖括号换成该工具可用的模型 ID。别名键不带 `@`，引用时加 `@`。
-
-   ```json
-   { "reasoning": "<强推理模型ID>", "light": "<轻量模型ID>" }
-   ```
-
-2. 在 `.matt/orca.json` 中设置常驻 Quality Bot 的默认模型。从工具包根目录运行 `node bin/matt-orca.mjs plan --workspace "<父目录>"` 预览，核对后将 `plan` 换成 `apply` 同步，再用 `doctor` 检查。
-
-   ```json
-   { "botSettings": { "quality": { "model": "@reasoning" } } }
-   ```
-
-3. 在 `.matt/sessions.json` 中给新建的 Quality worker 选强推理模型，单独给批量执行用的 `e2e` worker 选轻量模型。新派单时读取这些设置。
-
-   ```json
-   {
-     "roles": {
-       "quality": {
-         "model": "@reasoning",
-         "e2e": { "model": "@light" }
-       }
-     }
-   }
-   ```
-
-在共同父目录运行 `node .matt/runtime/sessions.mjs quality --host orca --e2e` 预览执行计划。`mode` 为 `worker` 时核对 `workerArgs` 中的模型 ID。`not-run` 表示 E2E 已关闭，`direct` 表示未单独配置执行 worker，由原负责人验收。分层执行只适用于普通单和完整单，轻量单仍由接单方验收。Midscene 的视觉模型在[浏览器验收](#浏览器验收)中单独配置。
+新会话的模型通过 `.matt/sessions.json` 配置；需求分析与验收使用宿主会话的设置。
 
 ## 会话与工作树
 
-`.matt/sessions.json` 由首次安装生成，`version` 为 `1`。在 `roles.<角色>` 下设置 `model` 和 `worktree`，新派单时读取。通用宿主支持 `frontend`、`backend`、`standards`（规范审查）、`spec`（需求审查）；Orca 还支持 `architect`、`ux` 和 `quality` 的会话设置，架构师不提供 worker 启动参数。两审查轴均使用被审端的团队约束。Orca 可在 `roles.frontend.reviewers` 或 `roles.backend.reviewers` 下按 `standards`、`spec` 覆盖共用设置，见[跨工具派单示例](ORCA_SETUP.md#4-模型规则)。
+`.matt/sessions.json` 由首次安装生成，`version` 为 `1`。在 `roles.frontend`、`roles.backend`、`roles.standards`、`roles.spec` 配置 `model` 和 `worktree`。任务和团队的角色约束仍从共享文档读取。
 
-| 设置 | 通用宿主 | Orca |
-|---|---|---|
-| `agent`、`effort` | 不传给通用宿主。 | 工具 ID 和推理强度。本次 `--agent`、`--effort` 优先；换工具不带入其他工具的模型和强度。Worker 强度需要可解析的模型。 |
-| `model` | 缺省为 `inherit`，也可填本工具的模型 ID 或 `@别名`。 | 本次 `--model` 优先于角色设置。缺省、`inherit` 或 `bot-default` 使用同工具接单 bot 上次同步的默认模型；无托管模型时省略模型参数。 |
-| `worktree` | 布尔值。首次模板四个角色均为 `false`。 | 首次 Orca 模板前后端为 `true`，审查为 `false`。已有会话文件由项目维护；省略字段时为 `false`。 |
-| 别名映射 | 两种宿主都从本机 `.matt/private/models.json` 查找，例如 `@review` 对应 JSON 中的 `review` 键，值填实际模型 ID。 | 可用 `--models <映射文件>` 临时改用另一份；相对路径从父目录解析。 |
-
-从父目录运行 `node .matt/runtime/sessions.mjs review --tier standard --host orca --repo backend` 查看后端两轴审查计划。`fast` 和 `standard` 在两轴配置兼容时合并为一位独立 reviewer；`full`、未指定档位、`--dual` 强制双审。通用宿主去掉 `--host orca --repo backend`。启用独立工作树时，用 `node .matt/runtime/sessions.mjs frontend --worktree-base` 查起点和合回目标。本次可指定 `--target-branch`、`--start-sha` 或可重复的 `--requires-sha`。工作树由宿主创建，任务阶段和返修续用原树。
-
-## Orca 团队与数据库
-
-| 位置 | 配置与使用方式 |
+| 设置 | 用法 |
 |---|---|
-| 父目录 `.matt/orca.json` | 首次 Orca `apply` 生成。`version: 1`，`projectId` 默认从父目录名和路径摘要生成。`bots` 将架构师、前端、后端和 Quality 映射到不同 bot 名；`bots.ux` 可选。自定义名字宜在创建前完成；项目 ID 最长 24、bot 名最长 40 字符，使用小写字母、数字和连字符。 |
-| 同文件 `botSettings.<角色>` | 可选 `agent`、`model`、`effort`。工具仅用于创建，已有工具不匹配时安装器提示并跳过该 bot 的模型同步；团队安装器在受管值变化时一起下发已配置的模型和强度，双击脚本每次重新下发。移除配置后停止管理，不重置 Orca。 |
-| 同文件 `repos.frontend`、`repos.backend` | 默认为 `null`，按 `workspace.json` 的仓路径发现。本机若有多个 Orca 项目指向同一仓，用 `orca repo list --json` 核实后填 `id:<项目ID>`。 |
-| 本机环境 `ORCA_CLI_COMMAND` | 指定 Orca 原生可执行文件。未指定时，如设置了 `ORCA_DEV_REPO_ROOT` 则用 `orca-dev`，其余环境中 Linux 用 `orca-ide`，其他平台用 `orca`。 |
-| 本机 `~/.orca/bots/<实际目录>/` | 实际 home 由登记或 `doctor --json` 给出。`.matt-orca.json` 记录身份；`skills/matt-orca/project.json` 记录本 bot 的角色、父目录、协作者、仓库和文档路径。未托管的默认值、个人记忆与连接由 Orca 管理。 |
-| Architect home 的 `.codex/hooks.json` 或 `.claude/settings.local.json` | 对应工具的 `PreToolUse` 调用 `skills/matt-orca/matt-guard.mjs`，阻止架构师直接启动 worker。只配置 Architect，升级后核对宿主信任，见[派单权限与命令拦截](ORCA_SETUP.md#派单权限与命令拦截)。 |
+| `model` | 默认 `inherit`，也可填宿主支持的模型 ID 或 `@别名`。 |
+| `worktree` | 布尔值，默认 `false`。 |
+| 别名映射 | `.matt/private/models.json` 中用不带 `@` 的键保存真实模型 ID；可用 `--models <映射文件>` 临时读取另一份。 |
 
-**GitHub 改库登记。** 只用[同仓配置](#自动同步业务摘要和同仓改库登记)，共用开发库的成员保持 `database` 别名一致（默认 `development`）。每次操作重新读取；`plan --json` 和完整 `doctor --json` 在 `database.githubRegistry` 显示生效路径和设置。报错时先修正，不回退到旧配置。
-
-**可选 PostgreSQL。** 首次 Orca `apply` 在父目录创建 `.matt/private/database.json`，`version` 为 `1`，以下三项初始都是空字符串。连接 URL 仅在本机填写。
-
-| 字段 | 使用者与用途 |
-|---|---|
-| `connectionString` | Backend 查询表与字段，使用只读账号。 |
-| `qualityTestConnectionString` | Quality 查询测试库结构，使用单独的测试库只读连接。 |
-| `developmentWriteConnectionString` | Backend 通过 `confirm_dev_sql` 发起人工确认，Backend 通过 `apply_dev_sql` 执行获准的开发 SQL。URL 需明确账号、主机、库名，可带端口和 `sslmode`。 |
-
-新增或清空连接后，在工具包运行 `node bin/matt-orca.mjs apply --workspace "<父目录>"` 同步 `matt_db_schema` 绑定，再用 `node bin/matt-orca.mjs doctor --workspace "<父目录>" --json` 查 `database` 和角色状态。单纯更换密码，下次工具调用读取新值。
+从父目录运行 `node .matt/runtime/sessions.mjs review --tier standard` 核对审查计划。`fast` 和 `standard` 在两轴配置兼容时合并为一位独立 reviewer；`full`、未指定档位或 `--dual` 使用双审。用 `node .matt/runtime/sessions.mjs frontend --worktree-base` 核对起点和目标，支持 `--target-branch`、`--start-sha` 和可重复的 `--requires-sha`。任务阶段和返修续用原树。
 
 ## Impeccable 与 CodeGraph
 
@@ -353,13 +267,9 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 `tasks.mjs prepare --for worker|review` 和指定角色的 `sessions.mjs` 在 `instruction` 中直接给出 CodeGraph 指令。复用接单或 `context` 时，执行方取 `session.instruction`，每位 reviewer 取 `reviewInstruction`。派发者把原文放进启动或续接消息，只传一次。架构调查和审查只查与目标版本一致的现成索引，不初始化或同步。未启用、索引不可用或结果不足时用 `rg` 和源码核实。
 
-已初始化的项目沿用原配置。更新父层运行器和 Orca 角色技能后，新派及返修消息会带上指令。升级不会自动启用 CodeGraph、修改已有索引或重启 worker。
+已初始化的项目沿用原配置。更新父层运行器后，新派及返修的交接正文会带上指令。升级不会自动启用 CodeGraph、修改已有索引或重启 worker。
 
 ## 浏览器验收
-
-**Orca 可选分层**：[配置 Quality 执行模型](ORCA_SETUP.md#可选quality-分层验收)后，Quality 负责设计、异常分析与复杂判断，新 worker 按包批量执行。未配置保持原流程。父目录 `node .matt/runtime/tasks.mjs e2e-prepare|e2e-record|e2e-summary --help` 分别查询用例提取、单例记录、报告汇总的入参。脚本只准备和核验记录，不启动浏览器、派发会话或替代业务判断；`--real` 是执行者对真实验证的确认，不是脚本自动验证了页面语义。执行细则见父层 `references/acceptance.md`。
-
-**Orca 原生浏览器**按档位取用例。轻量单由接单方按 `task.md` 执行，普通和完整单由 Quality 分别按 `task.md` 和 `acceptance.md` 执行。用例随 `<specs>` 所在仓提交，脱敏结论写入 `delivery.md` 或任务卡。
 
 **Midscene** 从共同父目录读取下表文件。任务包中用任务卡或 `acceptance.md` 的用例 ID 关联 YAML 和 case 名。即使 `specs` 设在后端仓，业务 YAML 的位置仍是父目录 `e2e/cases/`。
 
@@ -376,11 +286,10 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 | 想查看什么 | 安装后的位置 | 工具包中的来源或查询方式 |
 |---|---|---|
-| 配置手册、安装与升级步骤 | `.matt/WORKFLOW_CONFIG.md`、`.matt/AI_SETUP.md`、`.matt/ORCA_SETUP.md` | 工具包根目录的同名文件。参见[通用安装指南](AI_SETUP.md)和 [Orca 安装指南](ORCA_SETUP.md)。 |
+| 配置手册、安装与升级步骤 | `.matt/WORKFLOW_CONFIG.md`、`.matt/AI_SETUP.md` | 工具包根目录的同名文件。参见[通用安装指南](AI_SETUP.md)。 |
 | 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。按阶段读 `tasks.md` 分流、`full.md` 完整评审、`adr.md` 架构决策、`diagnosis.md` 排障、`issues.md` 工单、`dispatch.md` 派发、`claims.md` 认领与交接、`recovery.md` 恢复与收尾、`review.md` 审查、`worktrees.md` 合回、`acceptance.md` 验收、`ux.md` 交互选择、`frontend-design.md` 前端设计工具。 |
-| Orca 内置角色、协作协议及随包技能 | bot home 的 `SOUL.md` 中 `matt-orca` 标记段、`skills/matt-orca/{SKILL.md,role.md,references/protocol.md}`、`skills/<技能名>/` | `templates/orca/team.json` 的 `title` 用于创建卡片和简短定位，`purpose` 写入受管职责。旧模板迁移见[升级与恢复](ORCA_SETUP.md#5-升级与恢复)。`templates/orca/roles/` 定义职责，`templates/orca/protocol.md` 定义交接，随包技能来自 `vendor/mattpocock/`。团队长期附加规则写在 `<agentDocs>/roles/`。 |
-| 派单、返修、设计答复及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | `node .matt/runtime/tasks.mjs context <键>` 查本单和下一步（Orca 加 `--host orca`）。`list` 查重，`summary` 看进度，`history <需求ID>` 查时间线，`finalize <需求ID>` 只读汇总交付、验收、合回与已记录的阶段用时、Agent 和返修次数，统计口径见 `references/recovery.md`。团队通过 Git 共享规格和脱敏结论。 |
+| 派单、返修、设计答复及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | `node .matt/runtime/tasks.mjs context <键>` 查本单和下一步。`list` 查重，`summary` 看进度，`history <需求ID>` 查时间线，`finalize <需求ID>` 只读汇总交付、验收、合回与已记录的阶段用时、Agent 和返修次数，统计口径见 `references/recovery.md`。团队通过 Git 共享规格和脱敏结论。 |
 | 个人多任务改库登记 | `.matt/private/db-changes/<任务ID>.json` | 同一父工作区跨会话共享，保留在本机。子包或特殊任务名使用文件名摘要。`list_dev_changes` 可按原任务名查看。跨工作区在同一 GitHub 仓库按库别名跨任务 Issue 核对顺序和交付结果。 |
-| 委派记录、数据库确认、设计扫描证据 | `.matt/private/review-requests/`、`.matt/private/development-sql/`、`.matt/reports/design-*/` | 依次存储 Orca 评审前委派回执、开发 SQL 确认与执行回执、前端审查扫描证据。 |
-| 安装版本、升级冲突及本机绑定 | `.matt/manifest.json`、`.matt/private/orca-install.json` | 前者记录工具版本和受管文件摘要；后者记录本机 bot ID、实际 home、受管文件与卡片状态。通用 `update` 和 Orca `plan` 可预览差异。 |
-| 受管文件、忽略规则与锁 | `.matt/runtime/`、父层 `AGENTS.md` 和 `.gitignore` 的标记段；`.matt/install.lock`、`.matt/private/orca-install.lock`、`.matt/private/tasks.lock` | 工具包 `src/release.mjs` 定义安装清单，`templates/runtime/`、`templates/instructions.md`、`templates/ignores.txt` 提供对应内容。锁由运行时维护。父层忽略规则另覆盖运行依赖、`midscene_run/` 及生成的节点清单。 |
+| 数据库确认、设计扫描证据 | `.matt/private/development-sql/`、`.matt/reports/design-*/` | 保存开发 SQL 确认与执行回执、前端审查扫描证据。 |
+| 安装版本与升级冲突 | `.matt/manifest.json` | 记录工具版本和受管文件摘要；`update` 预览差异。 |
+| 受管文件、忽略规则与锁 | `.matt/runtime/`、父层 `AGENTS.md` 和 `.gitignore` 的标记段；`.matt/install.lock`、`.matt/private/tasks.lock` | 工具包 `src/release.mjs` 定义安装清单，`templates/runtime/`、`templates/instructions.md`、`templates/ignores.txt` 提供对应内容。锁由运行时维护。父层忽略规则另覆盖运行依赖、`midscene_run/` 及生成的节点清单。 |

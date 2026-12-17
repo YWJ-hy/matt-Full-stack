@@ -44,7 +44,7 @@ Dependency: backend acceptance audit
 
 同包双端默认由 Backend 先开工。后端在同包 `api.md` 写 `API-Revision: v1` 及操作定义，复用的本地契约和间接引用的文本文件逐个写独立行 `API-File: design/orders.yaml`（相对需求根，UTF-8）。更改定义时更新修订。运行器对入口正文和显式列出的文件计算摘要，不解析链接或猜测远端版本。
 
-1. Backend 从 `tasks context <后端键>` 取 `readiness.contract.digest`。核实内容后由持单会话在 `working` 状态运行 `tasks progress <后端键> --actor <持单会话> --at <任务版本> --contract <摘要> --evidence <交接证据>`，Orca 先核对 `notifications`，已发送不重复通知，受阻按交接协议复查。前端可先获批，发布前不能认领。
+1. Backend 从 `tasks context <后端键>` 取 `readiness.contract.digest`。核实内容后由持单会话在 `working` 状态运行 `tasks progress <后端键> --actor <持单会话> --at <任务版本> --contract <摘要> --evidence <交接证据>`。向受影响的前端会话交接同版契约。前端可先获批，发布前不能认领。
 2. Frontend 开工后先逐操作核对查询条件、展示来源、必填值取得方式、默认值、权限、分页、错误恢复和并发版本，再用同一命令换成自己的键、会话和版本登记同一摘要及核对证据。不符先退给后端，不填假值。契约摘要相同只证明读取的版本一致，不证明字段正确。
 3. **按契约并行，不等后端交付**。同包批准范围和契约摘要不变时，暂停（含审查轮次耗尽）、返修、复审、重新批准均保留发布和核对回执。前端按已确认版本独立开发、自测、提交、审查、复审和 `complete`，无需因后端暂停重审。仅需契约时不要给前端加指向后端的 `--needs`，真实开工依赖仍须满足。
 4. **失效与撤回**。正文、列明的附件或批准范围变化时，停下受影响工作，核实授权后由后端重发、前端重新核对；已交付端按原键返修。若原版不再可用但文件尚未变更，执行 `tasks hold <后端键> --at <版本> --withdraw-contract <后端 context 的 contract> --evidence <撤回原因>`，告知持单者；已暂停也可撤回。撤回后须重新发布，取消后端任务也会阻止沿用契约。

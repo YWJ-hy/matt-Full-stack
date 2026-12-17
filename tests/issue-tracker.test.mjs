@@ -171,11 +171,11 @@ test('工单集成默认关闭，安装预览不写入，升级保留配置，�
   const install = (args, code) => run(root, process.execPath, [join(source, 'bin/matt.mjs'), ...args], code);
   const tasks = (args, code) => run(root, process.execPath, ['.matt/runtime/tasks.mjs', ...args], code);
   const plan = () => JSON.parse(run(root, process.execPath, ['.matt/runtime/run.mjs', 'plan']));
-  install(['init', '--host', 'orca', '--apply']);
+  install(['init', '--e2e', 'off', '--apply']);
   assert.equal(plan().issueTracker, undefined);
   assert.match(tasks(['issue', 'internal'], 1), /未启用/);
   assert.ok(!existsSync(join(root, '.matt/private/requirements.json')));
-  const enable = ['update', '--host', 'orca', '--github-issues', 'Account/Private-Tasks'];
+  const enable = ['update', '--github-issues', 'Account/Private-Tasks'];
   assert.match(install(enable), /仅配置，不联网/);
   assert.equal(plan().issueTracker, undefined);
   install([...enable, '--apply']);
@@ -183,7 +183,7 @@ test('工单集成默认关闭，安装预览不写入，升级保留配置，�
   assert.equal(plan().issueTracker.autoSync, true);
   assert.equal(plan().issueTracker.progressComments, true);
   assert.equal('syncMode' in plan().issueTracker, false);
-  assert.match(install(['update', '--host', 'orca']), /changes=0/);
+  assert.match(install(['update']), /changes=0/);
   assert.match(install(['update', '--github-issues', 'https://github.com/a/b', '--apply'], 1), /owner\/repo/);
   assert.deepEqual(plan().issueTracker, issueSettings(settings));
   const workflow = JSON.parse(get(root, '.matt/workflow.json'));
@@ -201,7 +201,7 @@ test('工单集成默认关闭，安装预览不写入，升级保留配置，�
   assert.match(tasks(['resume', '#43'], 1), /唯一/);
   tasks(['approve', 'backend/internal', '--return-to', 'room', '--basis', '已确认']);
   assert.match(tasks(['issue', 'internal'], 1), /checkpoint/);
-  install(['update', '--host', 'orca', '--github-issues', 'off', '--apply']);
+  install(['update', '--github-issues', 'off', '--apply']);
   assert.deepEqual(plan().issueTracker, { enabled: false });
   assert.match(tasks(['resume', '#42'], 1), /未启用/);
   assert.match(tasks(['resume', '#42', '--brief'], 1), /未启用/);
@@ -337,7 +337,7 @@ test('安装后通过模拟 gh 走通建单、绑定、换会话续接、同版�
   const root = temp('issue-lifecycle-');
   snapshot(repo(root, 'ui', true));
   snapshot(repo(root, 'api', false));
-  run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'on', '--e2e-provider', 'orca', '--github-issues', repository]);
+  run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'on', '--github-issues', repository]);
   const workflow = JSON.parse(get(root, '.matt/workflow.json'));
   put(root, '.matt/workflow.json', { ...workflow, issueTracker: { ...settings, autoSync: false, progressComments: false } });
   put(root, 'spec/example/task.md', '# 本地专用说明\nIssue-Title: 客户服务\n');

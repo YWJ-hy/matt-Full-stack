@@ -1,14 +1,13 @@
 import { join } from 'node:path';
 import { checkoutInfo } from './review.mjs';
 import { taskSessions } from './task-flow.mjs';
-import { json } from './workspace-files.mjs';
 
 function required(value, label) {
   if (typeof value !== 'string' || !value.trim() || value.trim() !== value) throw new Error(`需要 ${label}`);
   return value;
 }
 
-export function prepareTask(root, state, worker, packet, options) {
+export function prepareTask(root, state, packet, options) {
   const target = options.for;
   const { key, claimId, owner, tree, basis, returns, status, dispatcher } = state;
   const role = key.split('/')[0];
@@ -24,10 +23,10 @@ export function prepareTask(root, state, worker, packet, options) {
     if (status !== 'claimed') throw new Error('仅为本次认领准备派单；已派任务先核对原消息');
     return { ...common, runtime, instruction: `接单时校验 claimId 和 --revision；先核对回执，不重复派发。${rule}` };
   }
-  if (target === 'worker' && status !== 'accepted' && !(status === 'working' && worker && options.host === 'orca')) {
+  if (target === 'worker' && status !== 'accepted') {
     throw new Error('委派须先 begin 接单；主会话已开工不得再派 worker');
   }
-  const plan = taskSessions(state, { ...options, view: target }, worker);
+  const plan = taskSessions(state, { ...options, view: target });
   if (target === 'review') {
     if (status !== 'working') throw new Error('实现开工后才准备本单派审');
     if (role === 'frontend' && state.readiness?.contract?.current === false) throw new Error('前端派审前请用 progress --contract 核对当前契约修订');
@@ -38,24 +37,7 @@ export function prepareTask(root, state, worker, packet, options) {
   }
   const { instruction, ...session } = plan.session;
   if (state.isolated !== info.isolated || state.isolated !== session.worktree) throw new Error('实际工作树、任务隔离方式与配置不一致');
-  if (!session.resumeWorker && info.isolated && info.head !== info.base) throw new Error('新工作树 HEAD 与起点不符');
+  if (info.isolated && info.head !== info.base) throw new Error('新工作树 HEAD 与起点不符');
   return { ...common, read, session, guide: join(root, '.agents/skills/matt-full-stack/references/dispatch.md'),
     instruction: `用 node 执行 read。${instruction}只读 guide 公共正文及本端适用段落，按本仓约定实现、测试并回报版本和证据。${rule}` };
-}
-
-export function startReceipt(root, task, worker, options) {
-  const { receipt, ...identity } = options;
-  if (options.worker !== undefined || options.evidence !== undefined) throw new Error('--receipt 不与 --worker 或 --evidence 混用');
-  const actual = json(root, required(receipt, '--receipt 父目录内相对路径'));
-  if (task.status !== 'accepted' || actual?.key !== task.key || actual.claimId !== task.claimId || actual.claimId !== options['claim-id']) {
-    throw new Error('启动回执与当前任务、认领或接单状态不符');
-  }
-  const { session } = taskSessions(task, { host: 'orca', view: 'worker' }, worker);
-  required(actual.agent, '实际启动工具 agent');
-  for (const name of ['agent', 'model', 'effort']) {
-    if (session[name] && session[name] !== actual[name]) throw new Error(`实际 ${name} 与本单配置不符，请核实启动回执`);
-  }
-  if (session.resumeWorker && session.resumeWorker !== actual.worker) throw new Error('返修请续接原 worker');
-  if (task.isolated && (!actual.tree || actual.tree !== (options.tree ?? task.tree))) throw new Error('实际启动目录与工作树 ID 不符');
-  return { ...identity, worker: required(actual.worker, '实际 worker ID'), evidence: required(actual.evidence, '真实启动回执引用') };
 }

@@ -1,6 +1,6 @@
 # 分步操作、恢复与收尾
 
-已有键在消费父目录运行 `node .matt/runtime/tasks.mjs context <键>`（Orca 加 `--host orca`），未知键才用 `list` 查重。`context` 只读返回批准、版本、认领与回报会话、工作树、最近证据、依赖、首次认领的角色约束、`documents.files` 路径、`session` 实现配置、`reviewers` 审查计划和 E2E 设置。核对文件与获批修订一致。`next.action` 和 `next.hint` 提示下一步，不代表已授权、已执行或可重发。
+已有键在消费父目录运行 `node .matt/runtime/tasks.mjs context <键>`，未知键才用 `list` 查重。`context` 只读返回批准、版本、认领与回报会话、工作树、最近证据、依赖、首次认领的角色约束、`documents.files` 路径、`session` 实现配置、`reviewers` 审查计划和 E2E 设置。核对文件与获批修订一致。`next.action` 和 `next.hint` 提示下一步，不代表已授权、已执行或可重发。
 
 责任端后的第一段是需求 ID。分包编号 `T1`、`T01` 和 `T001` 指同一任务；新单用 `T01`，旧单沿用原键。若旧账本已存在多个同编号记录，先用 `list` 和 `history <需求ID>` 核对，保留索引与历史备份，勿自动合并。
 
@@ -19,9 +19,9 @@
 需求级进度、`pending`、`checkpoint`、`resume` 和可选 GitHub 同步见[阶段交付与续做](issues.md)。这些操作不代替批准、认领、验收或合回。`finalize` 只读，结果中的 `progress` 不会自动落盘。
 
 1. **登记批准。** `approve <键> --tier <档位> --basis "<获批修订、场景和用户确认引用>" --return-to <原会话>`。只登记本批获批的端和任务。局部修复的 basis 可以是原症状、预期和用户明确修复的消息引用。重复 `--needs <责任端/任务键>` 表示开工需要相应交付，重复 `--integration <责任端/任务键>` 表示组合验收才需要它。可引用尚未登记的任务；确认批次缺少硬依赖时报告给用户。契约、阶段证据和测试环境等非派单条件由派发者核实并记录。
-2. **认领后派发。** 核对 `list [<键>]` 的批准来源与证据。派发者执行 `claim <键> --actor <派发会话> --at <版本>`；成功后才发送一次，附键、返回地址和结果中的 `claimId`。成功送达后用 `sent <键> --actor <派发会话> --claim-id <本次标识> --at <版本> --evidence <消息回执>` 标为已派发。结果不明时用 `receipt <键> --actor <派发会话> --claim-id <本次标识> --at <版本> --evidence "<消息 ID 或发送结果不明>"` 登记结果。遇到超时、发送后进程退出或只有认领记录时，先对照原消息和 Orca 状态；确认未送达才可重新安排。直收且亲自执行的任务可在同一会话认领、开工。
+2. **认领后派发。** 核对 `list [<键>]` 的批准来源与证据。派发者执行 `claim <键> --actor <派发会话> --at <版本>`；成功后才发送一次，附键、返回地址和结果中的 `claimId`。成功送达后用 `sent <键> --actor <派发会话> --claim-id <本次标识> --at <版本> --evidence <消息回执>` 标为已派发。结果不明时用 `receipt <键> --actor <派发会话> --claim-id <本次标识> --at <版本> --evidence "<消息 ID 或发送结果不明>"` 登记结果。遇到超时、发送后进程退出或只有认领记录时，先对照原消息和宿主回执；确认未送达才可重新安排。直收且亲自执行的任务可在同一会话认领、开工。
 3. **接单再建树。** 核对标识、批准依据和执行上下文，从已认领或已派发状态执行 `start <键> --actor <接单会话> --claim-id <随单标识> --at <版本>`，主会话进入 `working`；仅委派时改用 `begin` 进入 `accepted`。独立工作树创建或续接成功就执行 `progress <键> --actor <接单会话> --at <版本> --tree <宿主工作树标识> --evidence "<建树回执>"`，核实后才写入。委派时凭实际启动回执，以同一 actor、claimId 和最新版本执行 `begin` 并附 `--worker <ID> --evidence <启动回执>`。结果不明先查原任务，勿重复启动。后续阶段沿用唯一写入方及原树。共享 checkout 时串行，有未隔离的修改须先完成安全交接。
-4. **交付与解锁。** 分档任务一律用 `complete`；仅无档位旧单可用 `deliver <键> --actor <接单会话> --at <版本> --evidence "<固定版本、场景、测试和同版审查报告引用>"`。按 `developmentBlockedBy` 和 `integrationBlockedBy` 分别安排开工和验收。若 `integrationIssue` 提示旧卡缺职责或漏登对端，核对后用原键暂停、重新批准。前序换版时也需重新安排受影响的下游。同仓代码依赖还须核实实际提交。Orca 只通知受影响的专业端并直接答复用户，`returns` 是来源记录，不是广播名单。
+4. **交付与解锁。** 分档任务一律用 `complete`；仅无档位旧单可用 `deliver <键> --actor <接单会话> --at <版本> --evidence "<固定版本、场景、测试和同版审查报告引用>"`。按 `developmentBlockedBy` 和 `integrationBlockedBy` 分别安排开工和验收。若 `integrationIssue` 提示旧卡缺职责或漏登对端，核对后用原键暂停、重新批准。前序换版时也需重新安排受影响的下游。同仓代码依赖还须核实实际提交。只通知受影响的专业端并直接答复用户，`returns` 是来源记录，不是广播名单。
 5. **暂停与返修。** `hold <键> --at <版本> --evidence "<阻塞、返修或待确认的差异>"`，同时通知执行者停止受影响工作，核对依赖方。按原授权返修或取得新批准后，用原键和最新 `--at` 再执行 `approve`，重列当前依赖，续接原执行者及原树。旧派单标识失效。若原会话确实无法续接，确认原 worker 停止后在 held 状态执行 `transfer <键> --at <版本> --actor <接替会话> --evidence "<停写及交接证据>"`。已合回且已清理后的新缺陷，引用旧交付登记新的修复。 未决的 Impeccable 设计问题使用 [design-hold 与核实答复](frontend-design.md)，在初次派单时登记用户会话作为 `--return-to`。
 
 6. **取消。** 各端核对自己已批准的任务，包括已派发、已开工、暂停及未启动的项。先停止相应 worker 并核对回执，再逐项执行 `cancel <键> --at <最新版本> --evidence <退出或未启动的依据、待执行操作的实际状态>`。迟到的回执只作记录。将遗留事项和待处理操作写入交付记录，向原会话汇报。
@@ -30,9 +30,7 @@
 
 **读进度。** `summary [<键>]` 显示实现进度、负责派审的接单会话 `reviewRequester`、阻塞依赖、组合验收与合回结果。审查是否完成以同版报告为据。旧单缺验收或合回回执显示 `unrecorded`。`tasks.md` 只维护计划和依赖。查单个任务的回执用 `list <键>`。按时间查整个需求的派单、进展和交接用 `history <需求 ID>`，如 `history reschedule`。
 
-**登记收尾。** 验收前先按[工作树指南](worktrees.md)核对并抓取适用的上游，再从 `summary <键>` 固定 `candidate`，连同 `targets` 和实际候选 SHA、部署版本传给验收方。Orca 开启 E2E 的普通、完整单由 Quality 登记，轻量单和关闭 E2E 的任务由原责任端登记；其他宿主由派发会话登记。核实同版回执后执行 `verify <键> --at <版本> --actor <验收登记会话> --candidate <受验时的标识> --result passed|failed|unverified|not-run --evidence "<交付单或任务卡的结果引用、实际候选版本对>"`。跨端核对各端 `integration`，按端登记同一份组合证据。E2E 关闭填 `not-run`，环境缺失填 `unverified`。实际按授权合回后由本端执行 `merged <键> --at <版本> --actor <本端会话> --evidence "<合入回执与实际 SHA>"`。这两项登记都只记录已发生的动作。
-
-使用 Orca 分层执行的批次结论时，原键 `verify` 加 `--run <批次ID>` 核对候选、用例、证据和结果；同包另一端核对其自身候选，引用同份组合证据，不套用原键的标识。缺项或失败不得登记通过。Quality 接管复验须另附真实回执并保留原异常。
+**登记收尾。** 验收前先按[工作树指南](worktrees.md)核对并抓取适用的上游，再从 `summary <键>` 固定 `candidate`，连同 `targets` 和实际候选 SHA、部署版本传给验收方。验收方交回证据，由派发会话登记。核实同版回执后执行 `verify <键> --at <版本> --actor <验收登记会话> --candidate <受验时的标识> --result passed|failed|unverified|not-run --evidence "<交付单或任务卡的结果引用、实际候选版本对>"`。跨端核对各端 `integration`，按端登记同一份组合证据。E2E 关闭填 `not-run`，环境缺失填 `unverified`。实际按授权合回后由派发会话执行 `merged <键> --at <版本> --actor <派发会话> --evidence "<合入回执与实际 SHA>"`。这两项登记都只记录已发生的动作。
 
 `summary` 和 `verify` 默认沿用上次记录的合并目标，首次使用各端映射仓库的当前分支。实际目标不同时，两条命令都传相同的 `--target-branch backend=<分支名>` 或 `--target-branch frontend=<分支名>`（可分别指定两端）。`candidate` 绑定本地目标和已抓取的上游提交；命令不会自动 `fetch`。任一端目标或上游提交变化时，旧回执保留，当前验收显示 `stale`，须按新版本复验。升级前未绑定目标的通过记录也显示 `stale`。实际候选或部署版本变化时仍须按实际 SHA 复验，不以 `candidate` 代替版本核对。
 

@@ -20,7 +20,7 @@ function create() {
     git(['add', '--', '.']);
     git(['-c', 'user.name=Matt Demo', '-c', 'user.email=demo@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=.unused-hooks', 'commit', '-qm', 'Start ticket desk exercise']);
   }
-  console.log(`已在 ${workspace} 创建 frontend 和 backend 两个 Git 子仓。请按工具包中的 AI_SETUP.md 或 ORCA_SETUP.md，在共同父目录初始化当前工作流。`);
+  console.log(`已在 ${workspace} 创建 frontend 和 backend 两个 Git 子仓。请按工具包中的 AI_SETUP.md，在共同父目录初始化当前工作流。`);
 }
 
 try { create(); } catch (error) { console.error(error.message); process.exitCode = 1; }

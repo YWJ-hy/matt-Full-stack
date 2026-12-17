@@ -50,7 +50,7 @@
 ### 父目录、子仓与 manifest
 
 - Matt README 明确工具安装在前后端两个独立 Git 子仓的共同父目录，**不接管子仓**；首次 install 要求至少两个独立 Git 子仓（`README.md:3-9`; `src/install.mjs:193-200`）。`discover` 只枚举父目录直接下属、非点号目录且含 `.git` 的候选仓（`src/discover.mjs:34-43`）。
-- Matt `safePath` 拒绝符号链接、非目录/非文件类型，以及路径中含 `.git` 的子目录；因此其受管写入不会穿越子仓边界（`src/install.mjs:33-45`）。受管目标由 `src/release.mjs` 固定为 `.matt/runtime/*`、`.matt/AI_SETUP.md`、`.matt/ORCA_SETUP.md`、`.agents/skills/matt-full-stack/**` 和标记段 `AGENTS.md`/`.gitignore`（`src/release.mjs:7-31`）。Impeccable 的 `.agents/skills/impeccable/**` 不在其中，理论上可共存，但同一 `.agents` provider 目录会产生产品级命名/升级冲突风险。
+- Matt `safePath` 拒绝符号链接、非目录/非文件类型，以及路径中含 `.git` 的子目录；因此其受管写入不会穿越子仓边界（`src/install.mjs:33-45`）。受管目标由 `src/release.mjs` 固定为 `.matt/runtime/*`、`.matt/AI_SETUP.md`、`.agents/skills/matt-full-stack/**` 和标记段 `AGENTS.md`/`.gitignore`（`src/release.mjs:7-31`）。Impeccable 的 `.agents/skills/impeccable/**` 不在其中，理论上可共存，但同一 `.agents` provider 目录会产生产品级命名/升级冲突风险。
 - Matt 的 manifest 只记录自己受管文件的 SHA-256 和 seeded 文件，冲突时整批不应用；不应把 Impeccable skill、hooks、PRODUCT/DESIGN 或 `.impeccable` 文件塞进 `.matt/manifest.json`，否则 Matt update 会错误地承担第三方生命周期（`src/install.mjs:82-189`）。
 - 若在共同父目录直接 project-scope 安装 Impeccable，它的 `.agents/skills/impeccable` 和 `.codex/hooks.json` 会成为父层共享 harness；父层可能含两个业务仓，detector 可能扫描错误的 root，且 hook 命令的相对路径随会话 cwd 改变。更安全的是在前端子仓根安装，或使用用户级安装并在前端目标上显式运行。
 
@@ -67,7 +67,7 @@
 3. **上下文初始化。** 从前端子仓根运行 `$impeccable init`（仅在用户同意且缺失 PRODUCT.md 时）和 `$impeccable document`（已有 UI 需要记录 DESIGN.md 时）；把生成/更新的文件作为前端仓的普通提交，在 Matt task packet 中引用其路径和 SHA。不要在共同父目录或 backend 子仓运行。
 4. **实现阶段。** 前端 worker 先读取 Matt task/spec、项目 instructions，再按 Impeccable Setup 运行 context 并读取对应 playbook；仅修改批准范围。若 hook 已启用，接受其 post-edit findings，但不因 findings 自动派新任务或扩大 scope。
 5. **审查阶段。** 对固定前端 SHA 运行 `impeccable detect --json <target>` 或 `--sarif`，保存报告到 Matt 约定的 review evidence（不把其本地 `.impeccable` runtime 截图混入公共证据）。随后仍执行 Matt standards/spec review；detect 失败/退出 1 应标为工具失败，不等同于 clean。
-6. **验收与升级。** E2E 仍由 Matt configured Orca/Midscene 负责。Impeccable 升级由用户或单独维护流程执行；Matt `update` 只更新自己的 `.matt` 文件和 `matt-full-stack` skill，不自动更新/删除 Impeccable。
+6. **验收与升级。** E2E 仍由 Matt 配置的 Midscene 负责。Impeccable 升级由用户或单独维护流程执行；Matt `update` 只更新自己的 `.matt` 文件和 `matt-full-stack` skill，不自动更新/删除 Impeccable。
 
 ## 风险与缓解
 

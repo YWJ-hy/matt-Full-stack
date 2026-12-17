@@ -22,9 +22,9 @@
 - 开发端 `progress`、`hold`、`complete` 和验收端 `verify` 用 `--issue-summary` 描述已完成内容、测试结果、当前限制、谁来处理和恢复条件。私有证据只填 `--evidence` 或本机报告。`autoSync: true` 时，程序在状态变更后创建或更新同一张主单，不要自行再发。遇到 `issueSync.action: pending` 说明本地已记录，报告原因，核对后用 `checkpoint <需求ID> --apply` 补传。勿重复提交原任务操作。
 - 根 `delivery.md` 由程序写入链接，不在卡片或分包另写进度。私有证据与跟踪数据留在本地。`Pending:`、`Integration:`、`Provides:` 变更时先用 `resume` 取全量，在 `.matt/private/` 准备更新后的完整列表文件，使用 `checkpoint <需求ID> --notes-file <相对文件名>` 预览，再带同一文件及 `--apply --if-revision <previewRevision>` 保存。移除已解决条目前先核实证据。旧文档返回 `migrationRequired` 时保留原文，按 `WORKFLOW_CONFIG.md` 核实后迁移。
 
-以下 `tasks` 均指在共同父目录执行 `node .matt/runtime/tasks.mjs`。Orca 各端各自登记，由程序生成需求级进度，阶段存档由交付端按修订写入；非 Orca 宿主由派发会话负责。原始工单、需求跟踪和改库登记是三件事。无远端也要能交付和续做，不要求用户另建任务、提供技术设计或维护索引。
+以下 `tasks` 均指在共同父目录执行 `node .matt/runtime/tasks.mjs`。由派发会话核对并登记需求进度与阶段存档。原始工单、需求跟踪和改库登记是三件事。无远端也要能交付和续做，不要求用户另建任务、提供技术设计或维护索引。
 
-1. **接单先查重。** 用 `intake --role architect --pending --session <ID>`（Orca 用接单入口）返回的 `pending`。同会话仍持有完整列表才追加 `--if-pending <pendingRevision>`。若返回 `pendingDelta`，按 ID 增加 `added`、替换 `updated`、删除 `removed`，用合并后的全表查重；返回 `pending` 则整表替换。缺上下文、回执不全或有疑问用 `tasks pending` 重取全表。`changed` 仅反映本机快照和派单版本，不遍历规格或刷新基线。具体状态以 `tasks resume <需求ID>` 和现场为准。账本外的历史需求按用户给出的目录核对。
+1. **接单先查重。** 用 `intake --role architect --pending --session <ID>`返回的 `pending`。同会话仍持有完整列表才追加 `--if-pending <pendingRevision>`。若返回 `pendingDelta`，按 ID 增加 `added`、替换 `updated`、删除 `removed`，用合并后的全表查重；返回 `pending` 则整表替换。缺上下文、回执不全或有疑问用 `tasks pending` 重取全表。`changed` 仅反映本机快照和派单版本，不遍历规格或刷新基线。具体状态以 `tasks resume <需求ID>` 和现场为准。账本外的历史需求按用户给出的目录核对。
 2. **留下可恢复的信息。** 完整单在需求根 `delivery.md`，轻量或普通单在根 `task.md` 的「交付记录」下（已有 `delivery.md` 则沿用）。不在每个分包重复写总进度。给出可用与不可用范围、实际联调的版本和观察、哪些是替身、未验证/失败用例、遗留原因及责任端。每个未完业务事项在受管块外独立写一行，内容不用竖线。上游未知或非需求时填 `-`。有实际对外产物时用 `Provides:` 标识与消费端 `Dependency:` 相同的能力 ID，不把承诺当交付。
 
    ```text

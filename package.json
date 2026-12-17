@@ -4,5 +4,5 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=22.12.0" },
-  "scripts": { "test": "node --test tests/toolkit.test.mjs tests/orca.test.mjs tests/coverage.test.mjs tests/issue-tracker.test.mjs tests/ux-review.test.mjs tests/github-db-changes.test.mjs tests/benchmark.test.mjs", "benchmark": "node scripts/workflow-benchmark.mjs", "test:database": "node tests/database-postgres.mjs", "test:browser": "node tests/browser.mjs", "test:selftest": "node tests/selftest.mjs" }
+  "scripts": { "test": "node --test tests/toolkit.test.mjs tests/coverage.test.mjs tests/issue-tracker.test.mjs tests/ux-review.test.mjs tests/github-db-changes.test.mjs tests/benchmark.test.mjs", "benchmark": "node scripts/workflow-benchmark.mjs", "test:database": "node tests/database-postgres.mjs", "test:browser": "node tests/browser.mjs", "test:selftest": "node tests/selftest.mjs" }
 }
