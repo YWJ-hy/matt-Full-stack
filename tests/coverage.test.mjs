@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { source } from '../src/release.mjs';
+import { caseInputs } from '../templates/runtime/t3-e2e.mjs';
 import { applyDevelopmentSql, confirmDevelopmentSql } from '../templates/runtime/database-mcp/development.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
 
@@ -22,7 +23,12 @@ function fixture() {
   run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off']);
   const path = join(api, 'requirements', '排班');
   const entry = join(root, '.matt/runtime/tasks.mjs');
-  const template = (name, content) => get(root, `.matt/spec-templates/${name}.md`).replace('Database: pending', 'Database: none 复用现有结构').replace(/^(\|[-|]+\|)\r?$/m, `$1\n${content}`);
+  const template = (name, content) => get(root, `.matt/spec-templates/${name}.md`)
+    .replace('Coverage: v2', 'Coverage: v1').replace('Sources: pending\n', '')
+    .replace(' | 原始依据 | 补充决定 |\n|---|---|---|---|---|---|', ' |\n|---|---|---|---|')
+    .replace(' | 本端资料 | 本端实施说明 |\n|---|---|---|---|', ' | 本端实施说明 |\n|---|---|---|')
+    .replace(' | 需求依据 | 角色、前置状态和数据 | 操作 | 预期结果 |\n|---|---|---|---|---|---|', ' | 角色、前置状态和数据 | 操作 | 预期结果 |\n|---|---|---|---|---|')
+    .replace('Database: pending', 'Database: none 复用现有结构').replace(/^(\|[-|]+\|)\r?$/m, `$1\n${content}`);
   const call = (...args) => JSON.parse(run(ui, process.execPath, [entry, ...args]));
   const denied = (...args) => run(ui, process.execPath, [entry, ...args], 1);
   const shared = template('shared', '| S1 | 成员 | 领取 | 进入我的排班 |') + '\n沿用现有行为\n';
@@ -48,6 +54,197 @@ function databaseModel(root, code = 'root') {
     .replace(/^\|(?:---\|){6}\r?$/m, `$&\n${overview}`)
     .replace(/^\|(?:---\|){7}\r?$/m, `$&\n${detail}`);
 }
+
+test('混合基线：逐文件固定、历史还原、只读比对、稳定编号与快照校验', () => {
+  const { root, path, shared, call, denied } = fixture();
+  const ui = join(root, 'ui');
+  const base = ['sources', '排班'];
+  const input = [...base, '--input', 'ui/原型', '--input', '产品 规则.md'];
+  const apply = preview => call(...input, '--apply', '--if-revision', preview.previewRevision);
+  put(ui, '原型/index.html', '<img src="a.png">');
+  put(ui, '原型/staged.md', 'A');
+  put(ui, '原型/dirty.md', 'B');
+  put(ui, '.gitignore', '原型/ignore.txt');
+  snapshot(ui);
+  put(ui, '原型/staged.md', 'staged');
+  run(ui, 'git', ['add', '原型/staged.md']);
+  put(ui, '原型/dirty.md', 'dirty');
+  put(ui, '原型/ignore.txt', 'hidden');
+  put(root, '产品 规则.md', 'original');
+  const image = Buffer.from([0, 255, 16, 4]);
+  writeFileSync(join(ui, '原型/a.png'), image);
+  const preview = call(...input);
+  assert.equal(existsSync(join(path, 'sources')), false);
+  assert.deepEqual(preview.skipped, ['原型/ignore.txt']);
+  assert.equal(preview.files.filter(file => file.kind === 'snapshot').length, 4);
+  const html = preview.files.find(file => file.kind === 'git');
+  assert.deepEqual(html.resources, [preview.files.find(file => file.name.endsWith('/a.png')).id]);
+  assert.equal(html.path, '原型/index.html');
+  assert.equal(html.repository, 'ui');
+  assert.equal(html.commit, run(ui, 'git', ['rev-parse', 'HEAD']).trim());
+  put(root, '产品 规则.md', 'changed');
+  assert.match(denied(...input, '--apply', '--if-revision', preview.previewRevision), /预览/);
+  const first = apply(call(...input));
+  assert.equal(apply(call(...input)).reused, true);
+  assert.equal(first.baseline, 'v1');
+  assert.equal(get(path, 'sources/v1/manifest.json').includes(root), false);
+  assert.equal(existsSync(join(path, 'sources/v1/snapshots/原型/index.html')), false);
+  put(path, 'shared.md', `${shared}\n${first.marker}`);
+  assert.equal(call(...base, '--check').verified, true);
+  assert.equal(call(...base, '--diff').status, 'unchanged');
+  put(ui, '原型/index.html', 'new');
+  put(ui, '原型/00.md', 'added');
+  snapshot(ui);
+  assert.equal(call(...base, '--read', html.id).content, '<img src="a.png">');
+  const bundle = call(...base, '--materialize', html.id);
+  assert.deepEqual(readFileSync(join(bundle.folder, '原型/a.png')), image);
+  assert.equal(existsSync(join(bundle.folder, '原型/dirty.md')), false);
+  const dirty = first.files.find(file => file.name.endsWith('/dirty.md'));
+  const extended = call(...base, '--materialize', html.id, '--materialize', dirty.id);
+  assert.equal(get(extended.folder, '原型/dirty.md'), 'dirty');
+  assert.equal(call(...base, '--diff').status, 'changed');
+  const second = apply(call(...input));
+  assert.equal(second.baseline, 'v2');
+  assert.equal(call(...base, '--baseline', 'v2', '--read', html.id).content, 'new');
+  assert.equal(call(...base).baseline, 'v1');
+  unlinkSync(join(root, '产品 规则.md'));
+  assert.equal(call(...base, '--check').verified, true);
+  put(path, 'sources/v1/snapshots/产品 规则.md', 'tampered');
+  assert.match(denied(...base, '--check'), /不符/);
+  symlinkSync(join(ui, 'README.md'), join(ui, '原型/link.md'));
+  assert.match(denied(...input), /链接/);
+});
+
+test('独立资料仓换机映射、缺失提交与未建仓文件分开处理', () => {
+  const { root, path, call, denied } = fixture();
+  const outside = repo(temp('library-'), 'products', false);
+  put(outside, 'source.md', '已批准');
+  snapshot(outside);
+  const empty = repo(root, 'manual', false);
+  put(empty, 'supplement.md', '补充');
+  const args = ['sources', '排班', '--input', join(outside, 'source.md'), '--input', 'manual/supplement.md'];
+  const preview = call(...args);
+  const current = call(...args, '--apply', '--if-revision', preview.previewRevision);
+  const item = current.files.find(entry => entry.kind === 'git');
+  assert.equal(item.repository, '@products');
+  assert.equal(current.files.find(entry => entry.name === 'supplement.md').kind, 'snapshot');
+  assert.equal(get(path, 'sources/v1/manifest.json').includes(outside), false);
+  put(path, 'shared.md', current.marker);
+  const mapping = '.matt/private/source-repositories.json';
+  put(root, mapping, { '@products': empty });
+  assert.match(denied('sources', '排班', '--check'), /固定提交/);
+  put(root, mapping, { '@products': outside });
+  assert.equal(call('sources', '排班', '--read', item.id).content, '已批准');
+  put(outside, 'other.md', '另一个需求');
+  snapshot(outside);
+  assert.equal(call('sources', '排班', '--diff').status, 'unchanged');
+  assert.equal(call(...args).baseline, 'v1');
+});
+
+test('原型关联资源参与普通卡审批，不直接以最新工作树代替', () => {
+  const { root, call } = fixture();
+  const args = ['sources', 'demo', '--input', 'prototype'];
+  const capture = () => call(...args, '--apply', '--if-revision', call(...args).previewRevision);
+  put(root, 'prototype/index.html', '<link href="layout.css"><img src="missing.png">');
+  put(root, 'prototype/layout.css', 'body { background: url(icon.png) }');
+  put(root, 'prototype/icon.png', 'first');
+  const first = capture();
+  assert.equal(first.missing[0].target, 'missing.png');
+  const html = first.files.find(item => item.name.endsWith('html'));
+  const key = 'frontend/demo';
+  const card = marker => put(root, 'api/requirements/demo/task.md', `${marker}\nSource: ${html.id} 原型\nRead: frontend ${html.id}\n` +
+    '## 分端职责\n| 键 | 场景 |\n|---|---|\n| frontend/demo | S1 |');
+  card(first.marker);
+  const approved = call('approve', key, '--tier', 'standard', '--basis', 'approved', '--return-to', 'origin');
+  assert.equal(approved.readiness.sources.sources.length, 3);
+  assert.equal(call('finalize', 'demo').coverage, undefined);
+  put(root, 'prototype/icon.png', 'second');
+  assert.equal(call('context', key).next.action, 'claim');
+  card(capture().marker);
+  assert.equal(call('context', key).next.action, 'resolve-scope');
+});
+
+test('v2 分端同源：交接、契约、独立审查及新旧基线隔离', () => {
+  const { root, path, call, denied, start } = fixture();
+  const backend = 'backend/排班', frontend = 'frontend/排班';
+  const inputs = ['sources', '排班', '--input', '材料'];
+  const capture = () => call(...inputs, '--apply', '--if-revision', call(...inputs).previewRevision);
+  put(root, '材料/api.yaml', 'operationId: claim');
+  put(root, '材料/layout.md', '字段定义');
+  put(root, '材料/rules.md', '服务约束');
+  const first = capture();
+  const shared = `${first.marker}\nCoverage: v2\nSplit: v1\nSource: R1 接口\nSource: R2 页面\nSource: R3 业务规则\n` +
+    '## 用户场景\n| 场景 ID | 角色 | 操作 | 结果 | 原始依据 | 补充决定 |\n|---|---|---|---|---|---|\n| S1 | 成员 | 领取 | 可查 | R2 R3 | D1 |\n## 补充\n### D1：权限\n本人可见\n';
+  const card = '| 接单端 | 场景 ID | 本端资料 | 本端实施说明 |\n|---|---|---|---|\n| frontend | S1 | R1 R2 §1 | 前端 |\n| backend | S1 | R1 R3 | 后端 |';
+  const cases = '| 用例 ID | 场景 ID | 需求依据 | 角色、前置状态和数据 | 操作 | 预期结果 |\n|---|---|---|---|---|---|\n| C1 | S1 | D1 | 成员 | 查询 | 本人可见 |';
+  put(path, 'shared.md', shared);
+  put(path, 'task.md', card);
+  put(path, 'acceptance.md', cases);
+  put(path, 'frontend.md', 'S1 页面');
+  put(path, 'backend.md', 'S1 服务');
+  put(path, 'api.md', 'API-Revision: 1\nAPI-File: R1');
+  const quality = () => caseInputs({ specs: join(root, 'api/requirements'), folder: path, files: { shared: join(path, 'shared.md') } }, 'full');
+  const original = quality();
+  assert.equal(original.cases[0].expected, '本人可见');
+  put(path, 'shared.md', shared + '\n## 用户评审\n批准');
+  assert.equal(quality().revision, original.revision);
+  put(path, 'shared.md', shared);
+  assert.deepEqual(call('check', '排班').issues, []);
+  assert.deepEqual(call('audit', '排班').warnings, []);
+  put(path, 'acceptance.md', cases.replace('D1', '—'));
+  assert.match(denied('check', '排班'), /需求依据/);
+  put(path, 'acceptance.md', cases.replace('D1', 'D9'));
+  assert.match(denied('check', '排班'), /D9/);
+  put(path, 'acceptance.md', cases);
+  put(path, 'task.md', card.replace('R2', 'R9'));
+  assert.match(denied('check', '排班', '--draft'), /R9/);
+  put(path, 'task.md', card.replace('R1 R2 §1', 'R1'));
+  assert.match(denied('check', '排班', '--draft'), /未分配给责任端：R2/);
+  put(path, 'task.md', card.replace('R1 R2 §1', 'R2 §1'));
+  assert.match(denied('check', '排班'), /API-File: R1/);
+  put(path, 'task.md', card);
+  const contract = start(backend).readiness.contract.digest;
+  const confirm = key => call('progress', key, '--actor', key, '--at', '3', '--contract', contract, '--evidence', 'checked');
+  confirm(backend);
+  start(frontend);
+  confirm(frontend);
+  const packet = key => call('handoff', key, '--revision', call('handoff', key).handoffRevision, '--lean');
+  const before = packet(backend);
+  assert.deepEqual(before.readiness.sources.sources.map(item => item.id), ['R1', 'R3']);
+  assert.deepEqual(packet(frontend).readiness.sources.sources.map(item => item.id), ['R1', 'R2']);
+  assert.deepEqual(before.readiness.sources.decisions, ['D1']);
+  put(root, '材料/layout.md', '新版');
+  assert.equal(call('resume', '排班', '--brief').sourceNotice.status, 'changed');
+  const second = capture();
+  assert.equal(packet(backend).handoffRevision, before.handoffRevision);
+  put(path, 'shared.md', shared.replace(first.marker, second.marker));
+  assert.notEqual(quality().revision, original.revision);
+  assert.equal(call('context', frontend).next.action, 'resolve-scope');
+  assert.equal(call('context', backend).next.action, 'complete');
+  const complete = ['complete', backend, '--actor', backend, '--at', '4', ...reviews];
+  assert.match(denied(...complete, '--handoff', before.handoffRevision), /交接修订已变化/);
+  assert.match(denied('progress', backend, '--actor', backend, '--at', '4', '--stage', 'review', '--revision', 'old',
+    '--blocker', 'R01', '--evidence', 'old report', '--handoff', before.handoffRevision), /交接修订已变化/);
+  const current = packet(backend);
+  put(path, 'sources/v2/snapshots/材料/rules.md', 'corrupt');
+  assert.match(denied('handoff', backend), /不符/);
+  put(path, 'sources/v2/snapshots/材料/rules.md', '服务约束');
+  assert.equal(call(...complete, '--handoff', current.handoffRevision).status, 'delivered');
+});
+
+test('口述卡明确依据，正式决定变化需核实，依据阻塞不消耗返修轮次', () => {
+  const { root, call, denied } = fixture();
+  const key = 'backend/口述';
+  const card = 'Sources: oral 用户确认状态限制\nRead: backend D1\n### D1：限制\n仅未完成可领';
+  put(root, 'api/requirements/口述/task.md', card);
+  const claim = call('dispatch', key, ...dispatcher, '--tier', 'fast', '--basis', 'owner', '--return-to', 'origin');
+  assert.equal(claim.readiness.sources.baseline, 'oral');
+  put(root, 'api/requirements/口述/task.md', card.replace('未完成', '已完成'));
+  assert.match(denied('start', key, '--at', '2', '--actor', 'worker', '--claim-id', claim.claimId), /决定已变化/);
+  const held = call('hold', key, '--at', '2', '--reason', 'blocked', '--evidence', '依据冲突');
+  assert.equal(held.review, undefined);
+  assert.equal(call('finalize', '口述').metrics.reworks, 0);
+});
 
 test('改库设计先随开工评审，单字段修订后重新批准并单独确认 SQL', async () => {
   const { root, path, pack, shared, call, denied } = fixture();

@@ -1,5 +1,7 @@
 # T3 Code 接入与迁移
 
+新单按 `.agents/skills/matt-full-stack/references/sources.md` 固定资料。Quality 使用父项目的原文和明确决定独立设计用例；工程端与本端只读 Spec Reviewer 共用绑定的交接修订。依据冲突通知 Architect，不计实现返修。迁移不自动改写旧单或复制外部仓库。
+
 在 T3 Code 打开两个独立 Git 子仓的**共同父目录**，用 Codex 主会话协调。工具包单独存放，父目录可以不是 Git 仓。无需安装 Orca、创建 Bot、启动常驻服务或为每个角色开线程。要求 Node 22.12+、Git。下文的 `--host t3` 是 Matt 安装参数，不是 T3 CLI 命令。
 
 ## 首次安装、升级或从 Orca 切换

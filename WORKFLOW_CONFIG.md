@@ -187,6 +187,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 | 文件 | 记录什么 |
 |---|---|
+| 需求根的 `sources/vN/` | 固定原始资料，共用清单 `manifest.json` 和非 Git 或未提交内容的原样 `snapshots/`。不手改，不为每包复制。 |
 | 需求根的 `shared.md`、`tasks.md` | `shared.md` 记录共用规则、场景和批准范围；多任务或分阶段时，`tasks.md` 列包入口、依赖和获批批次。 |
 | 需求根的 `architecture.md`（按需） | 模块职责、协作、外部能力的版本和证据。`task.md` 按端和阶段引用；不是运行日志。 |
 | 需求根的 `data-model.md`、`design/` | 多包共用一份数据设计。先讲业务目的、表的职责与关系，多表协作或状态流转用实例解释变化和取舍。改库或迁移保留一张变更概览，明细可按表和对象类别分组，明细 ID 全需求唯一；旧单表格式仍有效。简单变更只需说明原因、差异与影响。架构师在 `shared.md` 登记修订，随开工评审确认。无改库时仅按需补实体关系或引用 `design/` 中同版 ER 图。 |
@@ -198,9 +199,17 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 **升级和历史。** `update` 仅更新可识别的原版模板，不重写历史需求或定制模板。交付单自动区更新当前汇总，只为交付数量变化、阶段交付和验收等重要结果记里程碑，保留已有历史。逐轮返修、审批与证据引用查 `tasks.mjs history <需求ID>`，详细报告存 `.matt/reports/`，消息临时文件存 `.matt/private/messages/`。不要在交付单粘贴私有路径、原始报告或再建 `stage-handoff.md`。
 
-新完整功能单在 `shared.md` 用 `Coverage: v1` 和 `Split: v1` 两行启用结构检查和拆分预审。多任务先写 `tasks.md` 的 `## 拆分预案`，用 `node .matt/runtime/tasks.mjs split <需求ID>` 查看状态和简介，按父层 `.agents/skills/matt-full-stack/references/tasks.md` 确认后再建包。回执在 `.matt/private/task-splits/`，不代替业务批准。无需新增项目配置。
+### 原始需求基线与同源实施
 
-升级不改已有需求和定制模板。使用自定义模板的新单也须加上述两行并按父层 `.agents/skills/matt-full-stack/references/coverage.md` 填三张表；旧单不补标记或重审。`node .matt/runtime/tasks.mjs check <需求ID>` 检查分配和用例，`context <任务键>` 查看当前摘要与未就绪能力，`finalize <需求ID>` 查看实际覆盖与未登记键。校验不替代业务确认或真实联调。
+共同父目录运行 `node .matt/runtime/tasks.mjs sources <需求ID> --input <文件或目录>`，可重复输入。确认预览、跳过项、敏感性和授权后，原参数加 `--apply --if-revision <previewRevision>` 保存候选。完整 `marker` 写入需求根规格才采用；仅口述写 `Sources: oral <确认原话和依据>`。命令不下载外部资料、不提交文件、不自动换版。完整格式、权限及外部仓库映射见安装后的 `.agents/skills/matt-full-stack/references/sources.md`。
+
+`sources <需求ID>` 看基线，`--read R1` 读文本，`--materialize R2` 还原指定文件及其关联资源（可重复指定），`--check` 校验固定文件，`--diff` 比较本机原始输入。指定候选或历史版加 `--baseline vN`。`sourceNotice` 提醒核实变化，不代表原批准失效。来源不可访问和固定基线损坏须分开处理，后者阻塞相关交接。跨机恢复时共享 `sources/` 并保证固定提交可用，私有输入路径不会写进清单。
+
+新完整单在 `shared.md` 用 `Sources:`、`Coverage: v2` 和 `Split: v1`。每份采用的原文写 `Source: R1 <用途和限制>`，每项补充决定写 `### D1：标题` 和确认依据。场景表末两列填原始依据和决定，任务表第三列填本端资料，验收表第三列填需求依据。轻量、普通卡在 `task.md` 写来源行及 `Read: backend R1 §2 D1` 等本端范围。`handoff` 和 `intake` 的 `readiness.sources` 给出本端正式依据。每端与对应 Spec Reviewer 用同一交接修订，`complete` 和 `progress --blocker` 追加 `--handoff <本轮派审修订>`；绑定团队沿用绑定修订。依据冲突用 `hold --reason blocked` 升级，不进入代码返修。
+
+多任务先写 `tasks.md` 的 `## 拆分预案`，用 `node .matt/runtime/tasks.mjs split <需求ID>` 查看状态和简介，按父层 `.agents/skills/matt-full-stack/references/tasks.md` 确认后再建包。回执在 `.matt/private/task-splits/`，不代替业务批准。
+
+升级不改已有需求和定制模板。自定义模板的新完整单按新版填写三张表；旧 `Coverage: v1` 和无标记旧卡不补标记或重审。`node .matt/runtime/tasks.mjs check <需求ID>` 检查分配和用例，`context <任务键>` 查看当前摘要与未就绪能力，`finalize <需求ID>` 查看实际覆盖与未登记键。校验不替代业务确认或真实联调。
 
 新完整单正式建包后，架构师用 `node .matt/runtime/tasks.mjs check <需求ID> --draft --lean` 核对场景总数 `totalScenes`、各端去重计数 `roleCounts`、分包映射 `roleScenes` 和依赖。草案检查跳过验收用例，不生成正式回执。遇到 `mappingIncomplete` 先处理未能解析的任务包，再核对数量。拆分预审阶段不用此命令。
 

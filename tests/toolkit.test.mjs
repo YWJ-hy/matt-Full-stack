@@ -318,7 +318,7 @@ test('分端规格模板可在仅开发模式使用；升级保留旧规格以�
   assert.match(cli(work, ['update']), /changes=0/);
 });
 
-test('需求模板要求本地 spec 自包含，并记录垂直任务和真实依赖', () => {
+test('需求模板保留固定原文，按端统一实施与审查范围，并记录垂直任务和真实依赖', () => {
   const shared = get(source, 'templates/spec/shared.md');
   const task = get(source, 'templates/spec/task.md');
   const tasks = get(source, 'templates/spec/tasks.md');
@@ -332,17 +332,18 @@ test('需求模板要求本地 spec 自包含，并记录垂直任务和真实�
   assert.match(shared, /用户场景/);
   assert.match(shared, /关键业务决定/);
   assert.match(shared, /范围外/);
-  assert.doesNotMatch(shared, /^## 需求来源/m);
+  assert.match(shared, /^## 需求来源/m);
+  assert.match(shared, /Sources: pending\nCoverage: v2/);
   assert.match(task, /独立交付边界/);
-  assert.match(task, /假设原需求已删除/);
+  assert.match(task, /实现者与 Spec Reviewer 使用同一交接修订/);
   assert.match(tasks, /垂直业务结果/);
   assert.match(tasks, /阻塞任务与依赖产物/);
   assert.match(tasks, /仓库内相对链接/);
-  assert.match(acceptance, /只依据当前需求目录内/);
-  assert.match(workflow, /任务包自包含检查/);
+  assert.match(acceptance, /独立阅读固定原文/);
+  assert.match(workflow, /正式依据完整性检查/);
   assert.match(workflow, /同一任务包.*`frontend\.md` 和 `backend\.md`/);
   assert.match(workflow, /单端完整单只写接单端.*轻量单只用 `task\.md`/);
-  assert.match(task, /接单端 \| 场景 ID \| 本端实施说明/);
+  assert.match(task, /接单端 \| 场景 ID \| 本端资料 \| 本端实施说明/);
   const dispatch = get(source, 'templates/matt-full-stack/references/dispatch.md');
   for (const role of ['frontend', 'backend']) {
     const filename = `${role}.md`;

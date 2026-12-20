@@ -45,6 +45,8 @@ node .matt/runtime/t3-team.mjs bind --frontend <前端键> --frontend-revision <
 
 ## 工程端：自测、审查与服务
 
+获批规格包括选用的[固定原文及明确决定](sources.md)。Quality 先独立读原文再核对场景。每端与本端 Spec Reviewer 共用绑定交接修订，不扩大业务范围。出现依据冲突或不可读时 `send_to_architect` 升级，不用 `review_blocked` 计入返修。绑定修订失效先停下核对，不以最新文件代替。
+
 仅 `working` 时按[实施](dispatch.md)修改本仓。自测后按[独立审查](review.md)固定候选，`tasks.mjs prepare <键> --for review` 沿用开工参数并加 `--input <固定版本和证据>`。工程端按[宿主工具](t3.md#宿主工具)为每个 job 发起新的只读 Reviewer，不能自审。阻塞用 `review_blocked` 带当前任务 version、候选 revision、blockers、evidence 及已解决的 resolved；保持原审查轮次限制。通过后将宿主真实回执整理为 `.matt/reports/<本轮>/reviews.json`，例如：
 
 ```json

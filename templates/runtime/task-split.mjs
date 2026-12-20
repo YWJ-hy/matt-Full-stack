@@ -29,8 +29,8 @@ function readSplit(root, id, { dir = specLocation(root, id).dir, shared = exists
   const record = json(root, file, null);
   const marks = shared?.match(/^Split:.*$/gm) ?? [];
   if (!marks.length && !record) return { status: 'legacy' };
-  if (marks.length !== 1 || marks[0].trim() !== 'Split: v1' || !/^Coverage: v1[ \t]*$/m.test(shared)) {
-    throw new Error('请在 shared.md 保留 Coverage: v1 和 Split: v1，已有拆分预审不能绕过');
+  if (marks.length !== 1 || marks[0].trim() !== 'Split: v1' || !/^Coverage: v[12][ \t]*$/m.test(shared)) {
+    throw new Error('请在 shared.md 保留 Coverage: v1 或 v2 和 Split: v1，已有拆分预审不能绕过');
   }
   const sections = (read(dir, 'tasks.md') ?? '').split(/^## 拆分预案[ \t]*\r?$/m);
   if (sections.length === 1 && !record && packageIds(dir).length < 2) return { status: 'single' };

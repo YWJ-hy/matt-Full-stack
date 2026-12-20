@@ -35,7 +35,19 @@ Copy-Item examples/REQUIREMENT.md ../matt-ticket-demo/REQUIREMENT.md
 
 > `$matt-full-stack` 实现 `REQUIREMENT.md` 中的「客服领取工单」。
 
-把需求和验收场景写入已配置的规格目录。若使用 Midscene，再按 `AI_SETUP.md` 的业务用例章节准备 `e2e/cases/` 和 `e2e/login.mjs`。工具包中的 `baseline.yaml` 和 `login.mjs` 只作为可选示例资产，不由创建脚本自动安装。
+也可在体验项目父目录手动试运行基线，不必开始开发：
+
+```sh
+node .matt/runtime/tasks.mjs sources claim --input REQUIREMENT.md
+node .matt/runtime/tasks.mjs sources claim --input REQUIREMENT.md --apply --if-revision <previewRevision>
+node .matt/runtime/tasks.mjs sources claim --baseline v1 --read R1
+node .matt/runtime/tasks.mjs sources claim --baseline v1 --check
+node .matt/runtime/tasks.mjs sources claim --baseline v1 --diff
+```
+
+将 `<previewRevision>` 换成首条输出值。确认后在 `shared.md` 写返回的 `marker` 和 `Source: R1 正式采用 CLAIM-01 至 CLAIM-04`。例如场景行 `| S1 | 客服已登录 | 领取 | 刷新后仍归本人 | R1 CLAIM-01、CLAIM-02 | — |`，接单行 `| frontend | S1 | R1 CLAIM-01、CLAIM-02 | [前端](frontend.md) |`。其余场景同样处理，原文不重抄。Quality 先独立识别并发领取和未登录路径，再核对场景，若 S1 是唯一场景，应反馈遗漏而非缩小验收。
+
+若使用 Midscene，再按 `AI_SETUP.md` 的业务用例章节准备 `e2e/cases/` 和 `e2e/login.mjs`。工具包中的 `baseline.yaml` 和 `login.mjs` 只作为可选示例资产，不由创建脚本自动安装。
 
 ## 4. 日常开发与验收
 

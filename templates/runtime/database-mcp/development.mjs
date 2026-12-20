@@ -26,10 +26,10 @@ function approvedScope(root, specs, [id, folder]) {
   const plan = taskPlan(root, key, true);
   if (!plan.databaseChanges) throw new Error('本包未申报改库，请先补充 data-model.md 并评审');
   const task = findTask(loadLedger(root).tasks, key);
-  if (task?.coverage !== plan.scope || ['held', 'canceled'].includes(task.status)) {
+  if (task?.coverage !== plan.scope || task.sourceScope !== plan.sources?.backend?.scope || ['held', 'canceled'].includes(task.status)) {
     throw new Error('请先核对本包 data-model.md 改库清单并取得当前版本的开工批准');
   }
-  return plan.scope;
+  return task.sourceScope ? sha256(encode([plan.scope, task.sourceScope])) : plan.scope;
 }
 
 function snapshot(root, requirement, file) {

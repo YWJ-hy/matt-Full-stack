@@ -145,7 +145,7 @@ function prepareQuality(options, architect) {
   if (session.worktree || acceptance.worktree) throw new Error('Quality 需要共同父项目根目录');
   const thread = { projectId: config.projects.architect, title: 'Quality · ' + scope,
     workspaceStrategy: { type: 'root' }, clientRequestId: `matt-quality-${digest(JSON.stringify([architect, approval.messageId, scope, tier]))}`,
-    message: `你是 ${scope} 的独立 Quality，父项目 ${config.roots.architect}，${tier} 规格目录 ${folder}。按 ${teamGuide} 核实架构师 ${architect} 中用户授权 ${approval.messageId}。首轮只读检查目录、指令、MCP 与缺项后结束。绑定通知后再写具名用例，禁止修改产品代码或管理服务，第二阶段授权前不验收或派修。` };
+    message: `你是 ${scope} 的独立 Quality，父项目 ${config.roots.architect}，${tier} 规格目录 ${folder}。按 ${teamGuide} 核实架构师 ${architect} 中用户授权 ${approval.messageId}。首轮只读检查目录、指令、MCP 与缺项后结束。绑定通知后先从固定原文和已确认决定独立识别验收点，再对照场景查遗漏和冲突并写具名用例，禁止修改产品代码或管理服务，第二阶段授权前不验收或派修。` };
   return { route: 't3_thread_launch', launch: thread, approval, session, acceptance };
 }
 

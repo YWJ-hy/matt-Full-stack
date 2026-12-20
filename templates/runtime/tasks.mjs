@@ -7,7 +7,8 @@ import { parseArgs } from 'node:util';
 import { digest, encode, json, read, safePath, write } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { advance, deliveryReport, extendReview, implementationSession, nextStep, recordReview, taskSessions } from './task-flow.mjs';
-import { assertNoBusinessBlock, canonicalKey, handoffInputs, integrationIssue, standardIntegration, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { assertNoBusinessBlock, canonicalKey, handoffInputs, integrationIssue, specLocation, standardIntegration, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { cardSources, sources, sourceNotice } from './spec-sources.mjs';
 import { auditSpec } from './spec-audit.mjs';
 import { splitReview } from './task-split.mjs';
 import { checkCoverage, checkStep, coverageReceipt, pendingInput, readiness, specificationSnapshot, taskPlan } from './task-coverage.mjs';
@@ -36,6 +37,7 @@ const reportCommands = new Set(['finalize', 'checkpoint', 'resume']);
 const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 'dispatch', 'begin', 'complete', 'approve', 'claim', 'sent', 'receipt',
   'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain', 'park', 'takeover']);
 const commands = {
+  sources: ['input', 'include-ignored', 'apply', 'if-revision', 'baseline', 'read', 'materialize', 'check', 'diff'],
   intake: ['role', 'session', 'if-revision', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
   pending: [], checkpoint: ['apply', 'if-revision', 'notes-file'], resume: [], issue: ['repo', 'apply', 'close', 'compact', 'if-revision'],
   discover: ['query'], park: ['at', 'actor', 'source', 'limits', 'evidence'], takeover: ['at', 'actor', 'basis', 'return-to', 'item', 'evidence'],
@@ -44,10 +46,10 @@ const commands = {
   audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision', 'for'], migrate: [], approve: approvalFlags,
   prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', 'approval', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
-  complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'resolved', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
+  complete: ['at', 'actor', 'evidence', 'revision', 'handoff', 'tests', 'standards', 'spec', 'reviewer', 'resolved', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
   accept: ['at', 'actor', 'claim-id'], start: ['at', 'actor', 'claim-id', 'evidence'], receipt: ['at', 'actor', 'claim-id', 'evidence'],
-  progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract', 'revision', 'blocker', 'resolved'], deliver: ['at', 'actor', 'evidence'],
+  progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract', 'revision', 'handoff', 'blocker', 'resolved'], deliver: ['at', 'actor', 'evidence'],
   verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch', 'agent'], merged: ['at', 'actor', 'evidence'],
   cancel: ['at', 'evidence'], hold: ['at', 'evidence', 'reason', 'withdraw-contract'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
   use: ['at', 'actor'], release: ['at', 'actor'],
@@ -159,9 +161,10 @@ function summary(tasks, task, targetsFor) {
   const pair = task.integration.map(key => [key, findTask(tasks, key)?.deliveryVersion ?? null]);
   const inputs = [task.key, task.deliveryVersion, pair, developmentBlockedBy, integrationBlockedBy];
   for (const member of [task, ...task.integration.map(key => findTask(tasks, key))]) {
-    if (!member?.coverage) continue;
+    if (!member?.coverage && !member?.sourceScope) continue;
     const checks = member === task ? state : readiness(root, tasks, member);
-    inputs.push([member.key, checks]);
+    const { sources: basis, ...conditions } = checks;
+    inputs.push([member.key, basis ? { ...conditions, sourceScope: basis.scope } : checks]);
     const missing = checks.dependencies.find(input => !input.ready);
     if (checks.issue) issue ??= `${member.key}：${checks.issue}`;
     if (missing) issue ??= `${member.key}：${missing.phase} 所需能力未就绪：${missing.name}`;
@@ -314,6 +317,10 @@ function intake(ref, options, lean) {
 function handoff(task, revision, delivered = false) {
   if (!task.claimId || !['claimed', 'sent', 'accepted', 'working'].includes(task.status) && !(delivered && task.status === 'delivered')) throw new Error('需要当前有效的认领，先用 context 核对状态');
   if (!task.roleConstraints) throw new Error('旧单缺少首次认领约束，沿用原交接约定');
+  if (task.sourceScope) {
+    const state = readiness(root, [task], task, true);
+    if (state.issue) throw new Error(state.issue);
+  }
   const [, id, code] = task.key.split('/');
   const cardRecord = !code && task.documents?.files.task && !task.documents.files.shared && !task.documents.files.delivery
     ? requirements(root).find(record => record.id === id) : undefined;
@@ -327,8 +334,18 @@ function handoff(task, revision, delivered = false) {
 }
 
 export function verificationContext(key, branches) {
-  const { state, e2e } = taskState(loadLedger(), key, { 'target-branch': branches });
+  const db = loadLedger();
+  const { state, e2e } = taskState(db, key, { 'target-branch': branches });
+  verifySources(db.tasks, state);
   return { ...state, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) } };
+}
+
+function verifySources(tasks, task) {
+  for (const member of [task, ...task.integration.map(key => findTask(tasks, key))]) {
+    if (!member?.sourceScope) continue;
+    const state = readiness(root, tasks, member, true);
+    if (state.issue) throw new Error(state.issue);
+  }
 }
 
 function recordOutcome(tasks, task, command, options) {
@@ -339,6 +356,7 @@ function recordOutcome(tasks, task, command, options) {
     return;
   }
   const result = options.result;
+  if (result === 'passed') verifySources(tasks, task);
   if (!['passed', 'failed', 'unverified', 'not-run'].includes(result)) throw new Error('验收结果使用 passed、failed、unverified 或 not-run');
   if (result === 'passed' && isT3(root) && teamApproval(task.basis)) {
     const team = json(root, '.matt/private/t3-team.json', null);
@@ -521,10 +539,19 @@ function transition(tasks, command, key, options) {
     const files = taskDocuments(root, key)?.files;
     const integration = tier === 'standard' && files?.task ? standardIntegration(readFileSync(files.task, 'utf8'), key) : [];
     const plan = taskPlan(root, key, Boolean(task?.coverage));
+    const [role, id] = key.split('/');
+    const basis = plan ? plan.sources?.[role] : files?.task && cardSources(root, specLocation(root, id).dir, role);
+    if (task?.sourceScope && !basis) throw new Error('已批准的资料依据不能移除，请核对 Sources:');
+    if (basis && !tier) throw new Error('有原始依据的任务需要 --tier fast|standard|full');
     if (plan && tier !== 'full') throw new Error('启用场景覆盖的任务需要 --tier full');
     if (plan) integration.push(...plan.keys.filter(other => other !== canonicalKey(key)));
     if (integration.length) options = { ...options, integration: [...new Set([...integration, ...(options.integration ?? [])])] };
     task = approve(tasks, task, key, options);
+    if (basis) {
+      if (basis.scope !== task.sourceScope) delete task.contract;
+      task.sourceScope = basis.scope;
+      options = { ...options, sourceScope: basis.scope, sourceBaseline: basis.baseline, sourceRevision: basis.revision };
+    }
     planStage(root, task, options, plan);
     if (plan) {
       if (task.coverage !== plan.scope) delete task.contract;
@@ -556,6 +583,10 @@ function transition(tasks, command, key, options) {
     task.owner = required(actor, '接替的执行会话');
   } else {
     if (command === 'deliver') checkStage(root, task, options.revision);
+    if (task.sourceScope && (command === 'deliver' || command === 'progress' && options.blocker)) {
+      const { state } = currentState(tasks, task, {});
+      handoff(state, required(options.handoff, '--handoff 本轮独立审查使用的交接修订'));
+    }
     if (['claim', 'accept', 'start', 'deliver'].includes(command) || options.contract !== undefined) {
       if (options.contract !== undefined && task.status !== 'working') throw new Error('开工后由执行方交接契约');
       checkStep(root, tasks, task, command, options);
@@ -575,9 +606,9 @@ function transition(tasks, command, key, options) {
 function requirementReport(db, id, records, document) {
   const targetsFor = targetReader();
   const report = deliveryReport(db.tasks, id, timeline(db, id), task => summary(db.tasks, task, targetsFor));
-  if (document?.covered || report.tasks.some(task => task.readiness)) {
+  if (document?.covered || db.tasks.some(task => task.coverage && task.key.split('/')[1] === id)) {
     try {
-      const coverage = checkCoverage(root, id);
+      const coverage = checkCoverage(root, id, { verifySources: false });
       const registered = new Set(report.tasks.map(task => canonicalKey(task.key)));
       report.coverage = { ...coverage, unregistered: coverage.packages.flatMap(plan => plan.keys).filter(key => !registered.has(key)) };
     } catch (error) { report.coverage = { issues: [error.message] }; }
@@ -693,6 +724,7 @@ function requirementAction(command, ref, values) {
   }
   if (command === 'resume') {
     if (!document && !report.tasks.length) throw new Error('找不到原需求，请核对需求 ID 和规格目录');
+    if (document) report.sourceNotice = sourceNotice(root, document.dir);
     const { e2e } = parseWorkflow(read(root, workflowPath));
     report.document = document && resolve(document.dir, document.name);
     report.steps = report.tasks.map(row => {
@@ -765,7 +797,7 @@ export function teamTransition(team, role, command, args) {
       return transition(tasks, 'start', task.key, { ...options, actor: team.architect, worker: actor, 'claim-id': task.claimId, defectId: args.defectId });
     }
     if (task.status !== 'working') throw new Error('仅在开发中可登记审查');
-    const review = { ...options, revision: args.revision, resolved: args.resolved, host: 't3' };
+    const review = { ...options, revision: args.revision, resolved: args.resolved, host: 't3', handoff: saved.revision };
     if (command === 'review_blocked') return transition(tasks, 'progress', task.key, { ...review, stage: 'review', blocker: args.blockers });
     if (command !== 'complete_review') throw new Error('未知团队台账动作');
     if (current.delivery?.revision === args.revision) throw new Error('返修后需要新候选及独立复审');
@@ -781,7 +813,7 @@ function briefTask(task) {
   const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
     integrationIssue, acceptance, merge, next } = task;
   return { key, version, status, tier, claimId, dispatcher, owner, tree, review: task.review, stagePlan: task.stagePlan, parked: task.parked, developmentBlockedBy, integrationBlockedBy,
-    scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, implementationMode: task.implementationMode, issueSync: task.issueSync };
+    scopeIssue: task.readiness?.issue, sourceNotice: task.sourceNotice, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, implementationMode: task.implementationMode, issueSync: task.issueSync };
 }
 
 const issueEvents = ['approve', 'dispatch', 'start', 'begin', 'progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'];
@@ -849,8 +881,9 @@ function main() {
   if (command === '--help') return `tasks.mjs <命令> --help\n${Object.keys(commands).join(' ')}`;
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
   const multiple = ['needs', 'integration', 'target-branch', 'reviewer', 'blocker', 'resolved', 'defer', 'item'];
+  if (command === 'sources') multiple.push('input', 'materialize');
   if (!commands[command].includes('host')) multiple.push('agent');
-  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'real', 'cases', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
+  const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'real', 'cases', 'draft', 'include-ignored', 'check', 'diff'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (['progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'].includes(command)) flags.push(['issue-summary', { type: 'string' }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
@@ -862,6 +895,7 @@ function main() {
   if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
   if (values['issue-summary'] !== undefined) values['issue-summary'] = issueText(values['issue-summary']);
   const result = execute(command, positionals, values, lean);
+  if (['approve', 'dispatch'].includes(command) && result.sourceScope) result.sourceNotice = sourceNotice(root, specLocation(root, result.key.split('/')[1]).dir);
   const teamRevocation = command === 'verify' ? revokeAcceptedTeam(loadLedger().tasks) : undefined;
   const output = value => teamRevocation ? { ...value, teamRevocation } : value;
   if (!values['dry-run'] && issueEvents.includes(command)) result.issueSync = autoSync(result.key.split('/')[1]);
@@ -876,6 +910,11 @@ function main() {
 }
 
 function execute(command, positionals, values, lean) {
+  if (command === 'sources') {
+    const { dir } = specLocation(root, positionals[0]);
+    const action = () => sources(root, dir, values);
+    return values.apply ? withLock('sources', action) : action();
+  }
   if (command === 'e2e-prepare') return prepareBatch(root, positionals[0], values, verificationContext);
   if (command === 'e2e-record') return withLock('tasks', () => recordCase(root, positionals[0], values, verificationContext));
   if (command === 'e2e-summary') return batchSummary(root, positionals[0], verificationContext, values.cases);

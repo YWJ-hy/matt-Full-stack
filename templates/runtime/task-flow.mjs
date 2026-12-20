@@ -68,7 +68,8 @@ export function reviewInstruction(task) {
   const stage = task.stagePlan ? '按 stagePlan.scope 与 pickup 审本阶段变更及回归。仅获批的 deferred 可延期，不因其未接入返修；核对隔离、权限、契约及替身边界，安全缺陷、虚假通过或本阶段遗漏仍阻塞。' : '';
   const changes = task.readiness?.databaseChanges;
   const database = changes ? `Spec 按 data-model.md 的 ${changes.join('、')} 核对审查范围内的业务示例、各表写入和读回结果与字段约束、实现及脚本是否一致。` : '';
-  return codegraphInstruction('review') + stage + database + retry;
+  const basis = task.sourceScope ? 'Spec 与本端实施者使用同一交接修订及 readiness.sources 范围，独立核对实现；依据冲突升级，不另审全局覆盖。' : '';
+  return codegraphInstruction('review') + basis + stage + database + retry;
 }
 
 export function implementationSession(role, options, task, worker) {

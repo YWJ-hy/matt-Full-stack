@@ -524,6 +524,33 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   assert.equal(call(...complete, 'review-1:standards,spec').status, 'delivered');
 });
 
+test('T3 实施与 Spec 派审沿用同一份分端交接，不另派原始资料', () => {
+  const { root, install, call, denied, key, claim, prepare } = fixture();
+  install([...init, '--apply']);
+  put(root, '.matt/t3-sessions.json', { version: 1, roles: { frontend: { implementationMode: 'worker' } } });
+  put(root, '资料/01.md', '筛选条件');
+  put(root, '资料/02.md', '后台任务');
+  const inputs = ['sources', 'filters', '--input', '资料'];
+  const baseline = call(...inputs, '--apply', '--if-revision', call(...inputs).previewRevision);
+  put(root, 'spec/filters/task.md', `${baseline.marker}\nSource: R1 筛选\nSource: R2 后台\nRead: frontend R1 §2\n沿用现有行为`);
+  const state = claim();
+  const identity = ['--claim-id', state.claimId, ...owner];
+  call('begin', key, '--at', '2', ...identity);
+  const handoff = packet => JSON.parse(run(root, process.execPath, packet.task.read));
+  const worker = handoff(call(...prepare(state), 'worker'));
+  call('begin', key, '--at', '3', ...identity, '--worker', 'worker-1', '--evidence', 'receipt');
+  const review = handoff(call(...prepare(state), 'review', '--input', 'patch'));
+  assert.equal(review.handoffRevision, worker.handoffRevision);
+  assert.deepEqual(review.roleConstraints, worker.roleConstraints);
+  assert.deepEqual(review.documents, worker.documents);
+  assert.deepEqual(review.readiness.sources, worker.readiness.sources);
+  assert.deepEqual(review.readiness.sources.sources.map(file => file.id), ['R1']);
+  assert.match(review.instruction, /不另审全局覆盖/);
+  const complete = ['complete', key, '--at', '4', ...owner, ...evidence, '--reviewer', 'review-1:standards,spec'];
+  assert.match(denied(...complete), /--handoff/);
+  assert.equal(call(...complete, '--handoff', review.handoffRevision).status, 'delivered');
+});
+
 test('T3 主会话直接开发并按真实候选分批验收，不调用 Midscene 或跳过证据', () => {
   const { root, install, invoke, call, denied, key, claim } = fixture();
   install([...init, '--e2e', 'on', '--apply']);

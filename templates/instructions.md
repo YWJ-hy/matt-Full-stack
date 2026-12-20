@@ -11,6 +11,6 @@
 - **工单约定**　接收或回写工单时，读 `agentDocs` 下的 `issue-tracker.md`，确认工单归属和所需授权。
 - **角色约束**　接单或续接时按 `.agents/skills/matt-full-stack/SKILL.md` 的「读取本单角色约束」取得团队在 `agentDocs/roles/` 维护的对应规则。
 - **领域文档**　按 `agentDocs` 下的 `domain.md` 定位团队术语和架构决策记录（ADR）。未明确指定 ADR 目录时，用 `environment.documents.defaultAdr`，即与规格目录同级的 `docs/adr/`。本次需求的业务决定见对应规格。
-- **需求规格**　在 `specs` 下按[风险分流](.agents/skills/matt-full-stack/references/tasks.md)维护可独立使用的规格。轻量和普通单用 `task.md`，普通单采用 `standard.md` 模板。完整单从 `shared.md` 和任务入口定位各端说明、用例及依赖。进度从 `tasks.mjs summary` 读取。原需求地址仅供接单分析，后续按本地规格修订和场景 ID 追溯。
+- **需求规格**　在 `specs` 下按[风险分流](.agents/skills/matt-full-stack/references/tasks.md)维护增量规格。轻量和普通单用 `task.md`，普通单采用 `standard.md` 模板。完整单从 `shared.md` 和任务入口定位各端说明、用例及依赖。按[原始资料基线](.agents/skills/matt-full-stack/references/sources.md)固定原文，仅补充差异和决定；各端与本端 Spec Reviewer 复用同一实施依据，Quality 独立核对需求覆盖。进度从 `tasks.mjs summary` 读取。
 
 切换 E2E 按环境手册操作。`.matt/workflow.json` 的 `e2e.enabled` 控制浏览器验收，启用后用 Midscene 执行开发前确定的用例。前端工具由前端仓库自行管理，不改变业务规格或验收权威。

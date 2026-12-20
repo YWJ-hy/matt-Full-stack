@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { packageId, specLocation } from './task-spec.mjs';
 import { read, safePath } from './workspace-files.mjs';
+import { sourceIndex } from './spec-sources.mjs';
 
 export const specTemplates = ['shared.md', 'architecture.md', 'frontend.md', 'backend.md', 'data-model.md', 'delivery.md', 'tasks.md', 'task.md', 'standard.md', 'api.md', 'acceptance.md'];
 
@@ -24,6 +25,9 @@ export function auditSpec(root, id, tasks) {
   const warnings = [];
   const paragraphs = new Map();
   const warn = (file, code, message, line) => warnings.push({ file, line, code, message });
+  let sources;
+  try { sources = sourceIndex(root, dir, read(dir, 'shared.md') ?? read(dir, 'task.md')); }
+  catch (error) { warn('sources', 'invalid-source', error.message); }
   function inspect(file, name, code) {
     const text = read(dir, file);
     const active = approved.some(task => !code || packageId(task.key.split('/')[2] ?? '') === code);
@@ -60,7 +64,13 @@ export function auditSpec(root, id, tasks) {
         else paragraphs.set(raw.trim(), `${file}:${line}`);
       }
       const targets = [...content.matchAll(/\]\((?:<([^>]+)>|([^\s)]+))(?:\s+"[^"]*")?\)/g)].map(match => match[1] ?? match[2]);
-      if (name === 'api.md' && content.startsWith('API-File:')) targets.push(content.slice(9).trim());
+      if (name === 'api.md' && content.startsWith('API-File:')) {
+        const target = content.slice(9).trim();
+        if (sources && /^R\d+$/.test(target)) {
+          try { sources.validate(target); }
+          catch (error) { warn(file, 'invalid-source', error.message, line); }
+        } else targets.push(target);
+      }
       for (const target of targets) {
         const base = content.startsWith('API-File:') ? 'api.md' : file;
         const issue = referenceIssue(dir, base, target);
@@ -75,7 +85,7 @@ export function auditSpec(root, id, tasks) {
       const file = folder ? `${folder}/${name}` : name;
       try {
         if (entry.isDirectory()) {
-          if (name === 'design' && !folder) continue;
+          if (['design', 'sources'].includes(name) && !folder) continue;
           if (name === 'delivery-sql' && !folder.endsWith('delivery-sql')) { scan(file, code); continue; }
           if (!folder && /^T\d+$/.test(packageId(name))) { scan(file, packageId(name)); continue; }
         } else if (entry.isFile()) {

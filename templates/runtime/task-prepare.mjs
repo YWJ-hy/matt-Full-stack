@@ -11,9 +11,9 @@ function required(value, label) {
   return value;
 }
 
-const rule = '只调用工作流命令；参数查子命令 --help，不读脚本源码。核实同版授权和相关文件；截断须继续检查，缺证据标未验证。';
+const rule = '只调用工作流命令；参数查子命令 --help，不读脚本源码。核实同版授权和相关文件；实施或负责 Spec 轴且有 readiness.sources 时按 read 范围核对适用决定和原文，文件用 sources <需求ID> --baseline vN --read R编号，核对交接摘要，不用当前文件代替。截断须继续检查，缺证据标未验证。';
 const workerRule = '只读 guide 公共正文及本端适用段落，按本仓约定实现、测试并回报版本和证据。';
-const reviewRule = '核对规范和规格，报告版本、证据、遗留项。';
+const reviewRule = '按分配轴核对，报告版本、证据、遗留项。Spec 只核本端同版实施依据，不扩展范围；依据冲突升级，不计代码返修。';
 
 export function t3Handoff(root, state, target) {
   if (!isT3(root) || !['worker', 'review'].includes(target)) throw new Error('T3 交接使用 --for worker|review');

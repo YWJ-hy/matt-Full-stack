@@ -241,7 +241,7 @@ export function briefReport(report) {
       integrationBlockedBy: integrationBlockedBy.length ? integrationBlockedBy : undefined,
       cleanup: cleanup !== 'unrecorded' ? cleanup : undefined, users: users.length ? users : undefined };
   });
-  return { brief: true, requirement, document, progress, tasks, steps, issueSync: report.issueSync, warnings: report.warnings,
+  return { brief: true, requirement, document, progress, tasks, steps, sourceNotice: report.sourceNotice, issueSync: report.issueSync, warnings: report.warnings,
     coverageIssues: coverage?.issues.length ? coverage.issues : undefined,
     applied, changed, current, previewRevision, readBack: applied || undefined, content: applied ? undefined : content };
 }

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { sessionPlan } from './sessions.mjs';
 import { rows } from './task-spec.mjs';
+import { sourceMarker } from './spec-sources.mjs';
 import { digest, encode, json, read, safePath, write } from './workspace-files.mjs';
 
 const full = ['用例 ID', '场景 ID', '角色、前置状态和数据', '操作', '预期结果'];
@@ -23,14 +24,19 @@ function scope(task, candidate, reviewing = false) {
   return caseInputs(task.documents, task.tier);
 }
 
-export function caseInputs({ specs, folder }, tier) {
+export function caseInputs({ specs, folder, files }, tier) {
   const name = tier === 'standard' ? 'task.md' : 'acceptance.md';
   const contents = folder && read(folder, name);
   if (!contents) throw new Error(`缺少 ${name}，交 Quality 核实用例`);
   const source = relative(specs, join(folder, name));
-  const columns = tier === 'standard' ? standard : full;
+  const columns = tier === 'standard' ? standard : /^\s*\|\s*用例 ID\s*\|\s*场景 ID\s*\|\s*需求依据\s*\|/m.test(contents)
+    ? full.toSpliced(2, 0, '需求依据') : full;
   const cases = [...rows(contents, columns[0], source, columns).values()].map(row => ({ id: row[0], inputs: row.slice(1, -1), expected: row.at(-1) }));
-  return { source, revision: digest(JSON.stringify({ source, columns, cases })), columns, cases };
+  const shared = files?.shared ? read(specs, relative(specs, files.shared)) : null;
+  const basis = shared ?? (tier === 'standard' ? contents : '');
+  const marker = sourceMarker(basis);
+  const requirements = marker && digest(basis.split(/^## (?:用户评审|交付记录)/m)[0].trim());
+  return { source, revision: digest(JSON.stringify({ source, columns, cases, requirements })), columns, cases };
 }
 
 export function prepareBatch(root, key, options, current) {

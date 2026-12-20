@@ -27,7 +27,9 @@ T3 Code 工作区（父层指令或 `environment.session.host` 为 `t3`）按 [T
 
 用 `environment.documents` 的 `agentDocs` 查工单与领域约定、`specs` 查规格。模板优先项目 `_templates`，缺项查 `fallbackTemplates`。旧布局读父目录 `CLAUDE.md` 或 `AGENTS.md` 的共享约定。缺项、歧义或升级交环境会话按 `.matt/AI_SETUP.md` 在父层解决，勿在子仓初始化。
 
-先核对 `pending`；续做用 `resume <需求ID> --brief` 或核实归属后用 `resume "#编号" --brief`。建档、受阻、阶段交付及复验后按[续做指南](references/issues.md)用 `checkpoint` 存档、回报并查提醒。工单仅按需分析和获准回写，下游按本地修订和场景交接。GitHub 镜像默认关闭。
+先核对 `pending`；续做用 `resume <需求ID> --brief` 或核实归属后用 `resume "#编号" --brief`。建档、受阻、阶段交付及复验后按[续做指南](references/issues.md)用 `checkpoint` 存档、回报并查提醒。GitHub 镜像默认关闭。
+
+新需求先按[原始资料基线](references/sources.md)固定输入，原文与明确决定共同生效，不用摘要代替。Quality 先独立读原文再核覆盖。实现与本端 Spec Reviewer 只使用同版 `readiness.sources` 和同组工程约束；依据冲突升级，不自行扩大范围。旧单沿原批准，不自动迁移。
 
 **外部依赖**：同事无需使用本工具。用户说「登记模块做好了」或要求盘点时，先只读 `discover --query 登记` 或 `discover`，核实真实版本再建议续做。按[阶段交接](references/issues.md#外部依赖与会话交接)批准延期范围，阶段交付后 `park`、存档、释放会话，不轮询。新会话按原键 `takeover`，只做已核实且获批的事项，不当作旧阶段返修。
 

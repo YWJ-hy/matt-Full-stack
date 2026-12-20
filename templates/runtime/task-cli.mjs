@@ -1,6 +1,7 @@
 import { relative } from 'node:path';
 
 const help = {
+  sources: ['查看已采用基线；用 --input 预览，核实后重复输入加 --apply --if-revision 建立候选，不改变批准'],
   intake: ['合并接单 → environment、task；无键须传 --role，有交接须传 --revision'],
   pending: ['查询待续需求'], checkpoint: ['预览进度 → previewRevision；确认存档用 --apply --if-revision'],
   discover: ['只读查找外部依赖及历史待办，不更新就绪状态或自动派单'],
@@ -33,6 +34,8 @@ const help = {
 };
 
 const descriptions = {
+  baseline: '指定资料基线 vN', read: '读取固定原文 R1', materialize: '还原指定文件及关联资源到同一私有目录',
+  'include-ignored': '已核实可共享 Git 忽略文件', check: '校验固定资料完整性', diff: '比较当前原始资料，不更新基线',
   query: '能力 ID、上游、提供方或遗留事项关键词', defer: '获批延期的扩展 Pending 编号，同时传 --scope',
   source: '可恢复的仓库、分支及提交或完整补丁位置', limits: '功能开放限制、SQL 状态和未验证范围', item: '已具备对接条件的本阶段 Pending 编号',
   'issue-summary': '工单可见的进展、阻塞及下一步，不含私有证据', 'notes-file': '相对 .matt/private 的完整结构化进度文件',
@@ -59,6 +62,7 @@ const descriptions = {
   for: 'dispatch|worker|review|thread',
   approval: 'T3 thread 专用：批准新建顶层会话和直接通信的用户消息 ID，须已记入 --basis',
   scope: '本次职责与范围', checkout: '实际工作树根路径', base: '起始完整 SHA', input: '固定待审 SHA 或补丁摘要及路径',
+  handoff: '有 Sources: 的任务须传本轮派审的 handoffRevision',
   receipt: 'T3 启动回执 JSON 相对路径：key、claimId、worker、evidence、agent；隔离时 tree，指定时 model、effort', 'dry-run': '仅预检，不写记录',
 };
 
@@ -66,8 +70,9 @@ export function commandHelp(command, flags) {
   const [purpose, required = ''] = help[command];
   const subject = ['e2e-record', 'e2e-summary'].includes(command) ? ' <run>' :
     ['pending', 'migrate', 'discover'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
-    ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'audit', 'finalize'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
+    ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'audit', 'sources', 'finalize'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
   const labels = { ...descriptions };
+  if (command === 'sources') Object.assign(labels, { input: '文件或目录，相对共同父目录或绝对路径', 'if-revision': '采集预览的 previewRevision' });
   if (command === 'e2e-record') Object.assign(labels, { id: '用例 ID', result: 'passed|failed|unverified|retry-read', evidence: '相对 .matt/reports/<run>/ 的文件路径，用 / 分隔；passed 必填' });
   if (flags.some(([name]) => name === 'host')) labels.agent = '工具名（派审覆盖）';
   if (command === 'complete') labels.revision = '交付 SHA 或补丁摘要';
@@ -105,6 +110,7 @@ export function guideTask(task, options) {
     case 'complete': {
       const { host, agent, model, effort, models, dual } = options;
       suggest('complete', { actor: owner, host, agent: host ? agent : undefined, model, effort, models, dual }, ['revision', 'tests', 'standards', 'spec', 'reviewer', 'evidence']);
+      if (task.sourceScope) next.requires.push('handoff');
       if (task.review) next.requires.push('resolved');
       return;
     }

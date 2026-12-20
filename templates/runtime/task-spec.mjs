@@ -150,5 +150,6 @@ export function handoffInputs(task, cardRecord) {
   }
   const packet = { key, claimId, tier, basis, inputs, integration, coverage, roleConstraints, stagePlan: task.stagePlan,
     documents: documents && { ...documents, files } };
+  if (task.sourceScope) revisions.implementation = digest(JSON.stringify([task.readiness?.sources, task.readiness?.contract?.digest]));
   return { packet, handoffRevision: digest(JSON.stringify({ packet, revisions })) };
 }
