@@ -11,7 +11,7 @@
 | 前后端仓、启动命令、业务地址、E2E 开关 | [项目映射与工作流开关](#项目映射与工作流开关) · `.matt/workspace.json`、`.matt/workflow.json` |
 | 各角色推荐的模型和新会话配置 | [模型选型与配置](#模型选型与配置) · `.matt/sessions.json`、`.matt/private/models.json` |
 | Worker、Reviewer 的派单优先级、审查计划、独立工作树 | [会话与工作树](#会话与工作树) · `.matt/sessions.json` |
-| 前端设计约定、扫描、代码索引 | [Impeccable 与 CodeGraph](#impeccable-与-codegraph) · 前端设计资产、各业务仓的索引配置 |
+| 代码索引 | [CodeGraph](#codegraph) · 各业务仓的索引配置 |
 | 浏览器用例、视觉模型、测试登录 | [浏览器验收](#浏览器验收) · `<任务包>/task.md`、`acceptance.md` 或父目录 `e2e/` |
 | 内置工作流说明、任务历史、报告、安装清单 | [工作流说明与运行记录](#工作流说明与运行记录) · 父目录与工具包 |
 
@@ -126,12 +126,11 @@ Issue-Feature: S2 | 编辑会员
 | 要约束的角色 | 在 `<agentDocs>/` 下编辑 | 适用工作 |
 |---|---|---|
 | 需求架构师 | `roles/architect.md` | 接收需求、调研、规格、拆分、首次派单与架构决定 |
-| UX | `roles/ux.md` | 整个需求的页面与交互原型，不写产品实现 |
 | 前端 | `roles/frontend.md` | 前端实现、返修及相应独立审查 |
 | 后端 | `roles/backend.md` | 契约、后端实现、返修及相应独立审查 |
 | Quality | `roles/quality.md` | 验收用例、执行与证据 |
 
-**怎么改、生效在哪一单。** 用 `docs.mjs --role frontend` 找到 `path`，在该 Markdown 增删长期条目并随所属仓提交。比如「新增表单统一复用 FormField」放入 `roles/frontend.md`；「这次把按钮改为保存」写入本单任务卡。五份角色文件按需创建，缺失时 `revision` 和 `content` 为 `null`，角色可以照常接单。
+**怎么改、生效在哪一单。** 用 `docs.mjs --role frontend` 找到 `path`，在该 Markdown 增删长期条目并随所属仓提交。比如「新增表单统一复用 FormField」放入 `roles/frontend.md`；「这次把按钮改为保存」写入本单任务卡。四份角色文件按需创建，缺失时 `revision` 和 `content` 为 `null`，角色可以照常接单。
 
 成员拉取后，新单读取当前正文。前后端实现单在**首次认领**时把 `roleConstraints` 存入本机任务历史。用 `node .matt/runtime/tasks.mjs list <任务键>` 可查该单实际采用的修订和全文，返修和独立审查沿用这一版。升级前已经认领的旧单沿用原交接约定。其他角色把修订和正文保留在接单记录或原会话，派给 worker 时一同传递。独立发起的只审查请求读取目标仓当前角色约束。
 
@@ -191,11 +190,11 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 需求根的 `shared.md`、`tasks.md` | `shared.md` 记录共用规则、场景和批准范围；多任务或分阶段时，`tasks.md` 列包入口、依赖和获批批次。 |
 | 需求根的 `architecture.md`（按需） | 模块职责、协作、外部能力的版本和证据。`task.md` 按端和阶段引用；不是运行日志。 |
 | 需求根的 `data-model.md`、`design/` | 多包共用一份数据设计。先讲业务目的、表的职责与关系，多表协作或状态流转用实例解释变化和取舍。改库或迁移保留一张变更概览，明细可按表和对象类别分组，明细 ID 全需求唯一；旧单表格式仍有效。简单变更只需说明原因、差异与影响。架构师在 `shared.md` 登记修订，随开工评审确认。无改库时仅按需补实体关系或引用 `design/` 中同版 ER 图。 |
-| 包内 `task.md`、`frontend.md`、`backend.md` | 轻量卡记录原行为、目标和验收预期。普通单用 `standard.md` 模板写一张 `task.md`，含分端职责、业务用例、UX 判定和交付记录。完整单从 `task.md` 链接到每个接单端的实施说明。 |
+| 包内 `task.md`、`frontend.md`、`backend.md` | 轻量卡记录原行为、目标和验收预期。普通单用 `standard.md` 模板写一张 `task.md`，含分端职责、业务用例和交付记录。完整单从 `task.md` 链接到每个接单端的实施说明。 |
 | 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护接口契约。完整单由 Quality 在评审前维护验收预期，交付时只更新当前版本、测试与审查结论、未解风险和恢复条件。普通单可按需另用 `delivery.md`。 |
 | `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |
 
-**只读规格检查。** 用 `node .matt/runtime/tasks.mjs audit <需求ID>` 检查任意档位。正式 `check` 和 `checkpoint` 预览也会在发现问题时返回 `warnings`，不阻塞已有派单或删除文件；`check --draft` 不检查尚未完成的文档。检查覆盖内置模板名、正式分包、需求根 `ux/` 与 `design/` 附件目录、本包 `delivery-sql/*.sql`。只检查正式文档的本地文件引用、重复记录与相同长段落、已登记任务的疑似过期草案、交付单过程标题；附件内容、语义冲突和审批证据须人工核实。项目定制文件逐项确认，不自动清理。
+**只读规格检查。** 用 `node .matt/runtime/tasks.mjs audit <需求ID>` 检查任意档位。正式 `check` 和 `checkpoint` 预览也会在发现问题时返回 `warnings`，不阻塞已有派单或删除文件；`check --draft` 不检查尚未完成的文档。检查覆盖内置模板名、正式分包、需求根 `design/` 附件目录、本包 `delivery-sql/*.sql`。只检查正式文档的本地文件引用、重复记录与相同长段落、已登记任务的疑似过期草案、交付单过程标题；附件内容、语义冲突和审批证据须人工核实。项目定制文件逐项确认，不自动清理。
 
 **升级和历史。** `update` 仅更新可识别的原版模板，不重写历史需求或定制模板。交付单自动区更新当前汇总，只为交付数量变化、阶段交付和验收等重要结果记里程碑，保留已有历史。逐轮返修、审批与证据引用查 `tasks.mjs history <需求ID>`，详细报告存 `.matt/reports/`，消息临时文件存 `.matt/private/messages/`。不要在交付单粘贴私有路径、原始报告或再建 `stage-handoff.md`。
 
@@ -218,26 +217,25 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | `baseUrl` | 业务测试服务的基础地址。Midscene 用 `frontend.baseUrl` 打开前端页面。 |
 | `healthUrl` | 该端的业务健康检查地址。Midscene 的 `doctor` 分别检查前端和后端。 |
 
-**`.matt/workflow.json`** 保存项目选择。切换 E2E 或设计能力时，从工具包运行 `node bin/matt.mjs update --workspace "<父目录>"` 并带上对应参数，先预览，再加 `--apply` 同步所需文件。
+**`.matt/workflow.json`** 保存项目选择。切换 E2E 时，从工具包运行 `node bin/matt.mjs update --workspace "<父目录>" --e2e on|off`，先预览，再加 `--apply` 同步所需文件。
 
 | 字段 | 值、默认与生效范围 |
 |---|---|
 | `e2e.enabled` | 布尔值，开关参数 `--e2e on` 或 `--e2e off`。首次交互安装会询问；非交互安装请显式指定。关闭时完整功能单仍编写业务验收用例。 |
 | `e2e.provider` | `t3` 使用 T3 Code 浏览器，`midscene` 使用 YAML。`--e2e-provider` 可在 E2E 关闭时预选。首次 T3 默认关闭并预选宿主浏览器；已有 Midscene 保留。通用工作区启用时默认 `midscene`。 |
-| `frontendDesign.provider`、`frontendDesign.choiceSource` | `provider` 为 `none`（默认）或 `impeccable`，通过 `--impeccable on` / `off` 设置。`choiceSource` 为 `explicit`、`default` 或 `unknown`。旧项目为 `unknown` 时用同一参数明确一次。 |
-| `frontendDesign.detect`、`frontendDesign.skillDigest`、`frontendDesign.hooks` | `detect` 为 `review`（默认）或 `off`，控制前端 reviewer 的候选版本扫描。可选 `skillDigest` 用 SHA-256 摘要（64 个小写十六进制字符）锁定项目 skill 内容。`hooks` 当前仅支持 `false`。 |
 
 ## 模型选型与配置
 
 **T3 Code** 独立使用 `.matt/t3-sessions.json`，由 `init|update --host t3` 启用。详见 `T3_CODE_SETUP.md`。主会话按需委派，默认 `auto`、继承模型、共享子仓 checkout，同仓写入串行。通用模式的 `.matt/sessions.json` 不参与 T3 调度。
+
+独立工程会话使用 `auto` 或 `worker`、`worktree: false`。父项目和两个子仓共三处 MCP，父项目按线程区分 Architect 与 Quality。项目映射 `.matt/private/t3-projects.json`、当前绑定及事件 `.matt/private/t3-team.json`、归档 `.matt/private/teams/` 和消息 `.matt/private/messages/` 只在本机保存。安装映射不代表授权。按 [团队派单](templates/matt-full-stack/references/t3-team.md) 分阶段授权；绑定参数 `--reviews`、`--environment`、`--repairs` 和 `--max-repairs`（默认 2）只适用于本单，不代替全局 E2E 开关。
 
 想降低日常成本，可以先让轻量模型批量执行步骤和预期都明确的验收用例，把用例设计、失败分析和跨仓决策留给推理能力强的模型。下表是选型建议，安装器不会按任务难度自动切换模型。
 
 | 角色与配置键 | 推荐模型类型 | 适用场景与调整时机 |
 |---|---|---|
 | 需求架构师 `architect` | 支持长上下文的强推理模型 | 对照两端代码和业务约束，拆分任务、设计数据模型、权衡架构方案。 |
-| UX `ux` | 擅长交互设计的多模态模型 | 对照截图和设计稿制作原型。只整理文字流程时可用通用模型。 |
-| 前端 `frontend` | 擅长 UI 实现的编程模型 | 对照原型还原页面时优先支持图像输入。简单文案和样式调整可用轻量编程模型。 |
+| 前端 `frontend` | 擅长 UI 实现的编程模型 | 需要图像输入的页面实现优先选多模态模型。简单文案和样式调整可用轻量编程模型。 |
 | 后端 `backend` | 擅长跨文件分析的编程模型 | 常规接口开发用编程模型。涉及事务、并发或数据迁移时，优先选强推理编程模型。 |
 | Quality `quality` | 强推理模型 | 设计边界用例、分析失败原因、判断联调证据是否充分。 |
 | 规范审查 `standards` | 擅长代码审查的编程模型 | 核对团队约束、实现质量和测试。仅核对明确的规范条目时可用轻量编程模型。 |
@@ -257,13 +255,10 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 从父目录运行 `node .matt/runtime/sessions.mjs review --tier standard` 核对审查计划。`fast` 和 `standard` 在两轴配置兼容时合并为一位独立 reviewer；`full`、未指定档位或 `--dual` 使用双审。用 `node .matt/runtime/sessions.mjs frontend --worktree-base` 核对起点和目标，支持 `--target-branch`、`--start-sha` 和可重复的 `--requires-sha`。任务阶段和返修续用原树。
 
-## Impeccable 与 CodeGraph
+## CodeGraph
 
 | 位置 | 作用与维护方式 |
 |---|---|
-| 前端仓 `.agents/skills/impeccable/` | 明确启用时复用已有 skill，缺少则用固定版本的安装 CLI 补装。`run.mjs plan` 可查看实际路径、版本和目录摘要；worker 在本任务工作树读取上下文。 |
-| 前端仓 `PRODUCT.md`、`DESIGN.md`、`.impeccable/design.json` | 产品和视觉规范由前端项目维护。静态探测依次检查仓根、`.agents/context/`、`docs/`，采用首个包含产品或设计文档的目录；实际任务按目标页面解析。 |
-| 前端仓 `.impeccable/config.json`、`.impeccable/config.local.json`、`.codex/hooks.json` | 前者存项目设计偏好，例如明确要求保存的 `comp-first` / `code-first`。本地配置和已有 hook 由前端项目及宿主管理。Matt 记录候选版本的设计配置摘要，安装时使用 `--no-hooks`。 |
 | 前端仓或后端仓 `codegraph.json`、`.codegraph/` | CodeGraph 按仓启用。各仓分别执行 `codegraph status --json .` 查看状态，选中的新仓在仓根用 `codegraph init --yes .` 建索引。在独立工作树内按 `sessions.mjs` 输出的 `worktreeSetup.argv` 初始化或同步本树索引。 |
 | 本机环境 `CODEGRAPH_DIR` | 覆盖默认索引目录名 `.codegraph`，工作树脚本要求本地单层目录名。脚本也向 CLI 传递已设置的 `CODEGRAPH_TELEMETRY`、`DO_NOT_TRACK`、`CODEGRAPH_NO_DAEMON`。团队可共享仓内配置，索引在各 checkout 本地生成。 |
 
@@ -289,9 +284,9 @@ node .matt/runtime/tasks.mjs history orders --stage review
 | 想查看什么 | 安装后的位置 | 工具包中的来源或查询方式 |
 |---|---|---|
 | 配置手册、安装与升级步骤 | `.matt/WORKFLOW_CONFIG.md`、`.matt/AI_SETUP.md` | 工具包根目录的同名文件。参见[通用安装指南](AI_SETUP.md)。 |
-| 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。按阶段读 `tasks.md` 分流、`full.md` 完整评审、`adr.md` 架构决策、`diagnosis.md` 排障、`issues.md` 工单、`dispatch.md` 派发、`claims.md` 认领与交接、`recovery.md` 恢复与收尾、`review.md` 审查、`worktrees.md` 合回、`acceptance.md` 验收、`ux.md` 交互选择、`frontend-design.md` 前端设计工具。 |
-| 派单、返修、设计答复及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | `node .matt/runtime/tasks.mjs context <键>` 查本单和下一步。`list` 查重，`summary` 看进度，`history <需求ID>` 查时间线，`finalize <需求ID>` 只读汇总交付、验收、合回与已记录的阶段用时、Agent 和返修次数，统计口径见 `references/recovery.md`。团队通过 Git 共享规格和脱敏结论。 |
+| 父会话职责与派单说明 | `.agents/skills/matt-full-stack/SKILL.md` 及同目录 `references/` | `templates/matt-full-stack/`。按阶段读 `tasks.md` 分流、`full.md` 完整评审、`adr.md` 架构决策、`diagnosis.md` 排障、`issues.md` 工单、`dispatch.md` 派发、`claims.md` 认领与交接、`recovery.md` 恢复与收尾、`review.md` 审查、`worktrees.md` 合回、`acceptance.md` 验收。 |
+| 派单、返修及需求时间线 | `.matt/private/tasks.json` 为索引，`.matt/private/task-history/` 为按需求分开的历史 | `node .matt/runtime/tasks.mjs context <键>` 查本单和下一步。`list` 查重，`summary` 看进度，`history <需求ID>` 查时间线，`finalize <需求ID>` 只读汇总交付、验收、合回与已记录的阶段用时、Agent 和返修次数，统计口径见 `references/recovery.md`。团队通过 Git 共享规格和脱敏结论。 |
 | 个人多任务改库登记 | `.matt/private/db-changes/<任务ID>.json` | 同一父工作区跨会话共享，保留在本机。子包或特殊任务名使用文件名摘要。`list_dev_changes` 可按原任务名查看。跨工作区在同一 GitHub 仓库按库别名跨任务 Issue 核对顺序和交付结果。 |
-| 数据库确认、设计扫描证据 | `.matt/private/development-sql/`、`.matt/reports/design-*/` | 保存开发 SQL 确认与执行回执、前端审查扫描证据。 |
+| 数据库确认和执行证据 | `.matt/private/development-sql/` | 保存开发 SQL 确认与执行回执。 |
 | 安装版本与升级冲突 | `.matt/manifest.json` | 记录工具版本和受管文件摘要；`update` 预览差异。 |
 | 受管文件、忽略规则与锁 | `.matt/runtime/`、父层 `AGENTS.md` 和 `.gitignore` 的标记段；`.matt/install.lock`、`.matt/private/tasks.lock` | 工具包 `src/release.mjs` 定义安装清单，`templates/runtime/`、`templates/instructions.md`、`templates/ignores.txt` 提供对应内容。锁由运行时维护。父层忽略规则另覆盖运行依赖、`midscene_run/` 及生成的节点清单。 |

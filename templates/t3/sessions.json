@@ -6,7 +6,6 @@
     "backend": { "implementationMode": "auto", "worktree": false },
     "standards": {},
     "spec": {},
-    "ux": {},
     "quality": {}
   }
 }

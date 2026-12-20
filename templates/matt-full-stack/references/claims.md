@@ -18,7 +18,7 @@ prepare <键> --for dispatch|worker|review --revision <交接修订> --checkout 
 
 - 责任端 `intake <键> --revision <交接修订> --lean`。核对 `claimId`、授权、依赖、证据、`session` 和 `reviewers`。仅补配置用 `context <键> --view worker` 或 `--view review`。
 - 同角色新 worker / reviewer 各运行一次 `node "<tasks.mjs 绝对路径>" handoff <键> --revision <交接修订> --lean`，取得首次认领的 `roleConstraints` 全文（`content: null` 无附加约束），按 `documents.specs` 打开 `relativeFiles` 及引用。已持有同版全文复核时用 `--brief` 替代 `--lean`。
-- 修订绑定认领、批准依据、约束及本端规格路径与内容（不含 `delivery.md`）；附件、外部契约、原型和代码另核实。失效先停，核对变更、授权及复验范围，不自动换版。旧单沿用原约定；无法访问时由派发者核实后附同版全文和资源。
+- 修订绑定认领、批准依据、约束及本端规格路径与内容（不含 `delivery.md`）；附件、外部契约和代码另核实。失效先停，核对变更、授权及复验范围，不自动换版。旧单沿用原约定；无法访问时由派发者核实后附同版全文和资源。
 
 ## 日常派单
 

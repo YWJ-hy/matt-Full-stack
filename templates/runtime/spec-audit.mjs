@@ -75,7 +75,7 @@ export function auditSpec(root, id, tasks) {
       const file = folder ? `${folder}/${name}` : name;
       try {
         if (entry.isDirectory()) {
-          if (['design', 'ux'].includes(name) && !folder) continue;
+          if (name === 'design' && !folder) continue;
           if (name === 'delivery-sql' && !folder.endsWith('delivery-sql')) { scan(file, code); continue; }
           if (!folder && /^T\d+$/.test(packageId(name))) { scan(file, packageId(name)); continue; }
         } else if (entry.isFile()) {

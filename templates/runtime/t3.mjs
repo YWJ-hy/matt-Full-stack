@@ -16,7 +16,7 @@ export function resolveHost(root, requested) {
 
 export function t3Session(result, settings, override, values, loadAliases, implementationMode) {
   const { role, worktree } = result;
-  const access = { architect: 'specification', ux: 'prototype', quality: 'verification' }[role];
+  const access = { architect: 'specification', quality: 'verification' }[role];
   const choices = { ...settings, ...override, ...values };
   const model = resolveModel(choices.model ?? 'inherit', role, loadAliases);
   if (model === 'bot-default') throw new Error('T3 Code 使用 inherit，不读取 Bot 模型');

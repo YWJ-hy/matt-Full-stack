@@ -1,4 +1,3 @@
-import { inspectImpeccable } from './frontend-design.mjs';
 import { issueSettings } from './registry/config.mjs';
 
 export { issueSettings };
@@ -10,24 +9,13 @@ export function validateProvider(value) {
   return value;
 }
 
-export function validateFrontendDesign(value) {
-  if (value === undefined) return value;
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('frontendDesign 需要对象');
-  if (value.provider !== undefined && !['none', 'impeccable'].includes(value.provider)) throw new Error('frontendDesign.provider 只接受 none 或 impeccable');
-  if (value.choiceSource !== undefined && !['explicit', 'default', 'unknown'].includes(value.choiceSource)) throw new Error('frontendDesign.choiceSource 无效');
-  if (value.skillDigest !== undefined && !/^[a-f0-9]{64}$/.test(value.skillDigest)) throw new Error('frontendDesign.skillDigest 需要 SHA-256');
-  if (value.detect !== undefined && !['review', 'off'].includes(value.detect)) throw new Error('frontendDesign.detect 只接受 review 或 off');
-  if (value.hooks !== undefined && value.hooks !== false) throw new Error('frontendDesign.hooks 当前只能为 false；impeccable-hook 尚未接入');
-  return value;
-}
-
 export function parseWorkflow(text) {
   let config;
   try { config = JSON.parse(text.replace(/^\uFEFF/, '')); }
   catch { throw new Error(`${workflowPath} 需要有效的 JSON`); }
   if (typeof config?.e2e?.enabled !== 'boolean') throw new Error(`${workflowPath} 的 e2e.enabled 必须为布尔值 true 或 false`);
   validateProvider(config.e2e.provider);
-  validateFrontendDesign(config.frontendDesign);
+  if (config.frontendDesign !== undefined) delete config.frontendDesign;
   issueSettings(config.issueTracker);
   if (config.dbChanges !== undefined) throw new Error('顶层 dbChanges 已废弃，请运行 matt update 迁移至 issueTracker.dbChanges');
   return config;
@@ -40,23 +28,7 @@ export function savedProvider(e2e) {
 
 export function workflowPlan(root, workspace, workflow) {
   const { e2e } = workflow;
-  const frontendDesign = savedFrontendDesign(workflow.frontendDesign);
-  const impeccable = inspectImpeccable(root, workspace.frontend?.repo);
   const result = { enabled: e2e.enabled, provider: savedProvider(e2e) ?? null };
   if (workflow.issueTracker) result.issueTracker = issueSettings(workflow.issueTracker);
-  if (frontendDesign.provider !== 'none' || impeccable.provider === 'impeccable') {
-    Object.assign(result, { frontendDesign, impeccable, reviewDetector: frontendDesign.detect, detectorScope: '前端 reviewer 扫描固定候选，Frontend 的实现收尾扫描单列' });
-  }
   return result;
-}
-
-export function savedFrontendDesign(value) {
-  const design = value ?? {};
-  return {
-    provider: design.provider ?? 'none',
-    choiceSource: design.choiceSource ?? (design.provider === 'impeccable' ? 'unknown' : 'default'),
-    ...(design.skillDigest ? { skillDigest: design.skillDigest } : {}),
-    detect: design.detect ?? 'review',
-    hooks: design.hooks ?? false,
-  };
 }

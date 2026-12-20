@@ -4,9 +4,9 @@
 
 按同一份需求和接口契约向两个独立项目派单，按项目选择是否做浏览器验收。工具装在**共同父目录**，不接管子仓。
 
-**T3 Code 2.5 接入**：在 T3 Code 打开业务双仓的共同父目录，按 [T3_CODE_SETUP.md](T3_CODE_SETUP.md) 预览。新装 `init --host t3`，迁移 `update --host t3`，确认后加 `--apply`。主会话按需委派，独立审查不省略。默认不开浏览器验收。见 [精简派单](templates/matt-full-stack/references/t3.md)。
+**T3 Code 接入**：在业务双仓的共同父目录，请 T3 安装会话按 [T3_CODE_SETUP.md](T3_CODE_SETUP.md) 安装或升级。通过 `--t3-sync` 和宿主工具核对三个项目、补注册 MCP、回读并保存映射，统一预览确认。单独运行 `init|update --host t3 --apply` 只同步文件。按需授权[独立工程与 Quality 会话](templates/matt-full-stack/references/t3-team.md)：先设计用例，再由实际涉及端开发、发起独立审查；全部就绪后通知 Quality 验收、诊断派修和回归，架构师负责决策和最终交付。默认不开 E2E。见 [精简派单](templates/matt-full-stack/references/t3.md)。
 
-**T3 Code 和普通模式默认直接处理**：仅当用户调用 `$matt-full-stack` 或明确要求使用 matt-full-stack 工作流时才为本任务启用，同一任务的后续回答无需重复调用，新任务不继承。启用后，新功能按 `grill-with-docs` 指定的 `grilling` 和 `domain-modeling` 逐轮访谈，用户确认需求摘要后再按需询问交互稿采用方式。详见[完整访谈](templates/matt-full-stack/references/full.md#调查并澄清)和[访谈完成后的交互选择](templates/matt-full-stack/references/ux.md)。
+**T3 Code 和普通模式默认直接处理**：仅当用户调用 `$matt-full-stack` 或明确要求使用 matt-full-stack 工作流时才为本任务启用，同一任务的后续回答无需重复调用，新任务不继承。启用后，新功能按 `grill-with-docs` 指定的 `grilling` 和 `domain-modeling` 逐轮访谈，用户确认需求摘要后再实施。详见[完整访谈](templates/matt-full-stack/references/full.md#调查并澄清)。
 
 打开[工作流配置与文件位置](WORKFLOW_CONFIG.md)，可按要修改的事项查找配置文件、默认值、生效时机和 Git 归属。项目初始化或升级后，也可以直接打开父目录的 `.matt/WORKFLOW_CONFIG.md`。
 
@@ -18,9 +18,8 @@
 
 **可选 E2E**。启用后用 Midscene 执行 YAML 用例，或在 T3 Code 中按用户授权使用原生浏览器。选择保存在 `.matt/workflow.json`，可用 `update --e2e on|off --apply` 切换。
 
-**按需 UX 评审**：新页面或交互未定稿时，接单者在开工确认主动给出「直接做，成品再看」和「先看关键交互方案，再开工」。只有选先看才派设计，由设计会话或前端只出方案。开发中默认不演示，成品照常验收。详见[开工前的交互选择](templates/matt-full-stack/references/ux.md)。
 
-**可选 Impeccable 前端设计能力**默认关闭。按安装指南首次配置时，AI 会问是否在前端仓启用。选择启用后，`--impeccable on` 通过固定版本的安装 CLI 在前端仓补装或复用 skill。`plan` 列出实际 skill 元数据和目录摘要。worker 在任务树加载设计上下文，新增方案交给原用户会话确认。前端 reviewer 对固定提交或完整补丁执行配置的扫描。详见[前端设计能力指南](templates/matt-full-stack/references/frontend-design.md)。
+前端实现会话直接使用前端仓库自己的指令、Skills、Hooks 和工具。Matt 安装器不管理这些项目级能力；业务行为与实现范围仍以批准的本地规格为准。
 
 **可选 CodeGraph 代码索引**。按安装指南配置时，AI 会先问是否启用 CodeGraph。你可以选择前端、后端或两端。AI 会按需安装本机 CLI，并为选定的仓库准备索引。实现和返修 worker 的任务正文直接包含优先用 CodeGraph 定位实现、查调用链、影响范围和回归测试的指令。架构师和独立 reviewer 只查与目标版本一致的现成索引。未启用、索引不可用或结果不足时，改用 `rg` 和源码核实。见[按仓启用 CodeGraph](AI_SETUP.md#按仓启用-codegraph)。
 
@@ -30,7 +29,7 @@
 
 **单独安装 GitHub 改库登记 skill。** 不用 Matt 的同事可将 `skills/github-db-changes/` 复制到 `~/.codex/skills/`（自定义 `CODEX_HOME` 时用其 `skills/` 目录），在后端仓 `.github/db-changes.json` 配置登记仓，用 GitHub 连接器或已登录的 `gh` 操作。示例：「`$github-db-changes`，任务 ORD-118 要给 `public.orders.status` 增加 cancelled，帮我查冲突并登记本任务」。Matt 工作区只用 `.matt/workflow.json`。本机任务记录仍存于 `.matt/private/db-changes/`，由 Git 忽略。[开关与迁移说明](docs/database-workflow.md#团队-github-登记开关与仓库地址) · [独立 skill](skills/github-db-changes/SKILL.md)
 
-**团队角色约束**。在 `.matt-docs.json` 的 `agentDocs` 目录下，按需创建 `roles/architect.md`、`roles/ux.md`、`roles/frontend.md`、`roles/backend.md` 或 `roles/quality.md`，随工程约定一起提交 Git。例如把「新增表单复用 FormField」写入默认位置 `docs/agents/roles/frontend.md`。同事拉取后，新任务会读取新约定，已有实现单及其审查沿用首次认领时的版本。在项目共同父目录运行 `node .matt/runtime/docs.mjs --role frontend` 可查看实际路径、修订和正文。
+**团队角色约束**。在 `.matt-docs.json` 的 `agentDocs` 目录下，按需创建 `roles/architect.md`、`roles/frontend.md`、`roles/backend.md` 或 `roles/quality.md`，随工程约定一起提交 Git。例如把「新增表单复用 FormField」写入默认位置 `docs/agents/roles/frontend.md`。同事拉取后，新任务会读取新约定，已有实现单及其审查沿用首次认领时的版本。在项目共同父目录运行 `node .matt/runtime/docs.mjs --role frontend` 可查看实际路径、修订和正文。
 
 已有工作区升级时，可以直接把下面的提示词发给 AI：
 
@@ -56,7 +55,7 @@
 
 **多任务先看预案。** 新完整需求默认 1 项，按可独立验收的业务结果计数，不按前后端或测试拆分。拟拆 2 项起，架构师在原会话列出每项工作简介、涉及端和依赖。建议最多 5 项，超过须说明理由，达到 10 项再给分期建议。可以直接要求「把 T02 合到 T01，T04 下期再做」。架构师更新后重新展示，按提示确认本版才建包。确认拆分不等于批准开工。单项、轻量单、普通单及旧需求续做不加这轮确认。见[拆分预审](templates/matt-full-stack/references/tasks.md#拆分预审)。
 
-完整功能单由架构师直接接收和分析。需求包已有接口、表或交互设计时，按[已有设计的接收规则](templates/matt-full-stack/references/tasks.md#接收已有设计)沿用定稿，集中确认缺项和业务冲突。架构师核对现行代码与旧规则，在 `spec/<需求>/` 按确认范围准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。架构师集中确认业务预期和任务范围。跨端任务由后端通过 `api.md` 交接契约和修订。契约有效时，后端暂停或返修不阻塞前端独立开发、复审和交付；真实联调和组合验收仍等双端交付。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
+完整功能单由架构师直接接收和分析。需求包已有接口或数据设计时，按[已有设计的接收规则](templates/matt-full-stack/references/tasks.md#接收已有设计)沿用定稿，集中确认缺项和业务冲突。架构师核对现行代码与旧规则，在 `spec/<需求>/` 按确认范围准备任务包。每个包给实际接单端各写一份实施说明，双端接单时从同一 `task.md` 进入 `frontend.md` 或 `backend.md`。Quality 在评审前编写每包的 `acceptance.md`，E2E 关闭时也能评审用例。架构师集中确认业务预期和任务范围。跨端任务由后端通过 `api.md` 交接契约和修订。契约有效时，后端暂停或返修不阻塞前端独立开发、复审和交付；真实联调和组合验收仍等双端交付。拆分时从根目录 `tasks.md` 查看各包入口和依赖，运行 `node .matt/runtime/tasks.mjs summary` 查看本端交付、组合验收和实际合回。
 
 开工时可以只批准其中几项。也可以直接在前端或后端会话 提问、排查、授权局部修复，进展回到发起的会话。两个入口共用派单记录。用 `node .matt/runtime/tasks.mjs list` 查找已有任务，或用 `node .matt/runtime/tasks.mjs context frontend/filters` 查看单个任务的文档、依赖、审查计划和下一步。
 
@@ -92,7 +91,7 @@
 | `node .matt/runtime/run.mjs model-config` | 离线列出缺少的模型必填项，不显示已有值 |
 | `node .matt/runtime/run.mjs setup <前端端口> <后端端口>` | 初始化或升级：验证模型，再运行隔离夹具的浏览器自测；仅诊断链路可单独运行 `selftest` |
 | `node .matt/runtime/run.mjs doctor` / `test` | 业务验收：检查配置的服务地址或运行项目的 Midscene Test YAML |
-| [父会话工作流](templates/matt-full-stack/SKILL.md) | 按交付物选择工作流。只要调研、原型、审查或 PR 正文就交付后停止 |
+| [父会话工作流](templates/matt-full-stack/SKILL.md) | 按交付物选择工作流。只要调研、审查或 PR 正文就交付后停止 |
 | [实现与修复派单模板](templates/matt-full-stack/references/dispatch.md) | 只向责任端派单，直接按 TDD 开发；审已提交版本或包含未提交文件的完整补丁，不强制提交 |
 | [会话配置](AI_SETUP.md#跨工具会话配置) | 按角色配置模型和 worktree，从父目录执行 `node .matt/runtime/sessions.mjs` 输出跨工具派单设置 |
 | [验证记录](VALIDATION.md) | 自动化演练、实际浏览器结果与未验证范围 |
@@ -101,4 +100,4 @@
 
 `npm run benchmark` 在临时双仓对照拆分与合并命令，覆盖轻量、普通、跨端完整、故障修复和历史续做。不启动实际 Agent；[基准口径与旧版对照](VALIDATION.md#工作流基准)说明如何附加宿主 Token 记录。
 
-初始化只在消费父目录注册 `matt-full-stack`。父会话可调用宿主提供的其他 mattpocock skill，例如 `research`、`prototype`、`pr`。插件入口不可用时，只有[随包收录的 8 个 skill](src/matt-skills.mjs) 可从 `vendor/mattpocock/` 读取；其他需宿主提供。[随包参考的上游修订](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823)
+初始化只在消费父目录注册 `matt-full-stack`。父会话可调用宿主提供的其他 mattpocock skill，例如 `research`、`pr`。插件入口不可用时，只有[随包收录的 8 个 skill](src/matt-skills.mjs) 可从 `vendor/mattpocock/` 读取；其他需宿主提供。[随包参考的上游修订](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823)

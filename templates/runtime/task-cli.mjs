@@ -28,8 +28,6 @@ const help = {
   verify: ['登记受验组合实际结果，不执行验收', 'at actor candidate result evidence'], merged: ['登记已获授权且已合入的结果', 'at actor evidence'],
   hold: ['暂停或返修，默认保留同范围同版契约', 'at evidence'], cancel: ['核实停写后取消', 'at evidence'], follow: ['追加回报会话，不重派', 'return-to'],
   transfer: ['确认原执行者停写后转给新会话', 'at actor evidence'],
-  'design-hold': ['暂停等待交互选择', 'at revision question option recommendation impact'],
-  'design-answer': ['核验原会话答复', 'at id revision via'],
   use: ['登记目录使用者', 'at actor'], release: ['释放目录占用', 'at actor'], cleanup: ['锁定已授权的清理，不删除目录', 'at actor evidence'],
   removed: ['记录目录移除回执', 'at actor evidence'], retain: ['记录保留原因', 'at actor evidence'],
 };
@@ -46,19 +44,20 @@ const descriptions = {
   brief: '摘要，不含完整交接材料', lean: '精简 JSON；relativeFiles 相对 specs，sceneCases 按场景列用例',
   draft: '仅核对草案分配与依赖，返回 totalScenes、roleCounts，跳过验收用例，不与 --session 或 --if-revision 同用',
   guide: '附下一步 args 和待补参数 requires，不授权或执行', view: 'worker|review|verify',
-  role: 'architect|ux|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
+  role: 'architect|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
   pending: '含待办', 'if-pending': '同会话 pendingRevision', 'target-branch': 'frontend=分支 或 backend=分支',
   host: 't3（自动识别）', dual: '强制双审', models: '模型别名文件', model: '模型或别名', effort: '推理强度',
   agent: '参与者 ID', apply: '实际写入', close: '关闭已获准的工单', repo: '工单仓 owner/repo',
   requirement: '需求 ID', status: '任务状态', active: '仅在途', task: '任务键', stage: 'implementation|test|review',
-  'since-version': '只看此版本后', id: '问题 ID', via: 'codex|desktop', tree: '实际树 ID', 'tree-evidence': '建树回执',
+  'since-version': '只看此版本后', id: '拆分预案问题 ID', via: 'codex|desktop', tree: '实际树 ID', 'tree-evidence': '建树回执',
   worker: '实际 worker ID', evidence: '真实回执或证据引用', revision: '交接修订 handoffRevision', contract: 'readiness.contract.digest',
   'withdraw-contract': '明确撤回后端已发布的摘要（后端 context 的 contract），须说明原因',
   tests: '测试结果引用', standards: '规范结论引用', spec: '需求结论引用', reviewer: 'ID:standards,spec 或 ID:单轴', unchecked: '未验证项',
-  candidate: '受验时的 candidate', result: 'passed|failed|unverified|not-run', reason: 'rework|blocked', question: '原问题',
+  candidate: '受验时的 candidate', result: 'passed|failed|unverified|not-run', reason: 'rework|blocked',
   deployment: '核实过的实际部署版本对（脱敏）', cases: '附待执行用例与列名', run: '核对本次 E2E 批次 ID 与结果',
   observed: '脱敏观察或阻塞原因', real: '确认真实组合、全部断言和必要读回；passed 必填',
-  option: '可选答复', recommendation: '推荐及理由', impact: '影响范围', for: 'dispatch|worker|review',
+  for: 'dispatch|worker|review|thread',
+  approval: 'T3 thread 专用：批准新建顶层会话和直接通信的用户消息 ID，须已记入 --basis',
   scope: '本次职责与范围', checkout: '实际工作树根路径', base: '起始完整 SHA', input: '固定待审 SHA 或补丁摘要及路径',
   receipt: 'T3 启动回执 JSON 相对路径：key、claimId、worker、evidence、agent；隔离时 tree，指定时 model、effort', 'dry-run': '仅预检，不写记录',
 };
@@ -73,7 +72,6 @@ export function commandHelp(command, flags) {
   if (flags.some(([name]) => name === 'host')) labels.agent = '工具名（派审覆盖）';
   if (command === 'complete') labels.revision = '交付 SHA 或补丁摘要';
   if (command === 'progress') labels.revision = '本轮阻塞候选 SHA 或补丁摘要';
-  if (command.startsWith('design-')) labels.revision = '方案修订';
   if (command === 'prepare') labels.tests = '本单测试边界';
   if (command === 'handoff') labels.for = 'T3 子 Agent 带 --revision 读取 worker|review 指令';
   if (command === 'list') labels.role = 'frontend|backend';

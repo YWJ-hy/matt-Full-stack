@@ -35,7 +35,7 @@ export function issueDetails(document, report, events) {
   });
   const rows = report.tasks.map(task => {
     const history = events.filter(event => event.key === task.key);
-    const last = history.findLast(event => event['issue-summary'] || ['approve', 'hold', 'cancel', 'design-hold', 'design-answer'].includes(event.command));
+    const last = history.findLast(event => event['issue-summary'] || ['approve', 'hold', 'cancel'].includes(event.command));
     const update = last?.['issue-summary'];
     const role = task.key.startsWith('frontend/') ? '前端' : '后端';
     const number = /^(?:task|t)(\d+)(?:[-_].*)?$/i.exec(task.key.split('/')[2] ?? '')?.[1];

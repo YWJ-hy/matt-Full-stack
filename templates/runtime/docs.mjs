@@ -116,7 +116,7 @@ export function documentLocations(root, mapping, options = {}) {
 }
 
 export function roleConstraints(root, role, layout = documentLocations(root, json(root, '.matt/workspace.json'))) {
-  const roles = ['architect', 'ux', 'frontend', 'backend', 'quality'];
+  const roles = ['architect', 'frontend', 'backend', 'quality'];
   if (!roles.includes(role)) throw new Error('角色约束使用 --role ' + roles.join('|'));
   if (layout.status === 'ambiguous') throw new Error('共享文档目录有歧义，请先用 matt docs 选择 --owner');
   const name = `roles/${role}.md`;
@@ -125,7 +125,7 @@ export function roleConstraints(root, role, layout = documentLocations(root, jso
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  if (process.argv.includes('--help')) console.log('docs.mjs [--role architect|ux|frontend|backend|quality]：查共享目录；指定角色返回其约束路径、修订和正文。');
+  if (process.argv.includes('--help')) console.log('docs.mjs [--role architect|frontend|backend|quality]：查共享目录；指定角色返回其约束路径、修订和正文。');
   else try {
     const root = fileURLToPath(new URL('../../', import.meta.url));
     const { values } = parseArgs({ options: { role: { type: 'string' } } });

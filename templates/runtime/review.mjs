@@ -41,13 +41,13 @@ function branchHead(cwd, branch) {
   return git(cwd, 'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`);
 }
 
-export function checkoutInfo(role, checkout, base) {
+export function checkoutInfo(role, checkout, base, workspace = root, mapping = json(workspace, '.matt/workspace.json')) {
   if (!['frontend', 'backend'].includes(role)) throw new Error('责任端使用 frontend 或 backend');
-  const repo = json(root, '.matt/workspace.json')[role]?.repo;
+  const repo = mapping[role]?.repo;
   if (!repo || /[\\/:]/.test(repo) || ['.', '..'].includes(repo)) throw new Error(`请核对 ${role}.repo`);
-  const origin = realpathSync(join(root, repo));
+  const origin = realpathSync(join(workspace, repo));
   const cwd = realpathSync(checkout ?? origin);
-  if (dirname(origin) !== realpathSync(root) || gitPath(origin, '--show-toplevel') !== origin || gitPath(cwd, '--show-toplevel') !== cwd ||
+  if (dirname(origin) !== realpathSync(workspace) || gitPath(origin, '--show-toplevel') !== origin || gitPath(cwd, '--show-toplevel') !== cwd ||
       gitPath(origin, '--git-common-dir') !== gitPath(cwd, '--git-common-dir')) throw new Error('checkout 必须是本端仓库或其工作树根目录');
   return { checkout: cwd, isolated: cwd !== origin, branch: git(cwd, 'branch', '--show-current'), head: git(cwd, 'rev-parse', '--verify', 'HEAD'),
     ...(base !== undefined && { base: commit(cwd, base) }) };
@@ -88,6 +88,16 @@ function checkedFiles(cwd, names) {
     safePath(cwd, name);
   }
   return [...names].sort();
+}
+
+export function checkCandidate(role, revision, patch) {
+  const info = checkoutInfo(role, undefined, patch?.base);
+  if (patch) {
+    if (!Array.isArray(patch.files)) throw new Error('需要完整固定补丁清单');
+    patchInput(info, { file: patch.files, revision }, true);
+  } else if (info.head !== revision || git(info.checkout, 'status', '--porcelain', '--untracked-files=all')) {
+    throw new Error('提交版本不符或存在未提交改动，请核对本端 HEAD 或固定补丁');
+  }
 }
 
 function patchInput({ checkout, base, head }, options, check) {

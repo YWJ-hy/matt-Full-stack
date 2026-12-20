@@ -4,13 +4,13 @@
 
 T3 Code 使用 `T3_CODE_SETUP.md` 的 `--host t3` 入口。首次仅开发，原生浏览器用 `--e2e-provider t3`。下文首次安装的交互提示适用于通用模式。
 
-首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `t3` 或 `midscene`；`frontendDesign.provider` 可选 `none` 或 `impeccable`，默认不安装。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前独立设计业务用例，轻量和普通单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。是否在开工前看交互方案由用户选择，见 `.agents/skills/matt-full-stack/references/ux.md`。前端设计分流见 `.agents/skills/matt-full-stack/references/frontend-design.md`。
+首次接入或升级在共同父目录单开环境会话。`.matt/workflow.json` 的 `e2e.enabled` 控制是否验收，`e2e.provider` 选择 `t3` 或 `midscene`。只有 Midscene 需要第 2 节的模型和隔离链路。完整功能单在评审前独立设计业务用例，轻量和普通单将可验证的预期直接写入卡内。登录和真实业务环境用于启用 E2E 的执行阶段。
 
 **体验项目：** 创建脚本只生成 `frontend/` 和 `backend/` 两个 Git 子仓，不安装工具或复制父目录文件。创建后从共同父目录按本手册第 1 节初始化。需要客服工单场景时，再从工具包的 `examples/` 目录显式复制需求和验收资产。
 
 ## 1. 确认边界，预览再安装
 
-全新工作区先确认两个独立选择：只做开发派单（推荐）还是同时启用浏览器 E2E，以及是否在前端子仓启用 Impeccable（默认关闭）。用户已说明的直接采用。交互终端会在首次 `init --apply` 询问缺少的选择。非交互安装必须显式传 `--e2e on` 或 `--e2e off`，省略 `--impeccable` 则默认关闭设计能力。已有工作区的升级见第 5 节。
+全新工作区确认是否只做开发派单（推荐）或同时启用浏览器 E2E。用户已说明的直接采用。交互终端会在首次 `init --apply` 询问缺少的选择。非交互安装必须显式传 `--e2e on` 或 `--e2e off`。已有工作区的升级见第 5 节。
 
 在**消费父目录**启动终端，定位本地工具包。下例使用 PowerShell。
 
@@ -30,18 +30,15 @@ node $matt discover
 
 ```powershell
 $e2e = 'off'        # 浏览器验收：on 或 off
-$impeccable = 'off' # 前端设计：on 或 off
-node $matt init --e2e $e2e --impeccable $impeccable
+node $matt init --e2e $e2e
 # 核对预览后执行
-node $matt init --e2e $e2e --impeccable $impeccable --apply
+node $matt init --e2e $e2e --apply
 node $matt init
 ```
 
 末次预览的 `changes=0` 表示工具文件同步完成。核对 `.matt/workspace.json` 的前后端仓库，并用 `node .matt/runtime/sessions.mjs` 检查派单角色设置。
 
 需求进度默认在本地记录，不要求 GitHub。确认允许向指定私有仓库同步业务摘要、标签、进度评论和改库登记后，在 `init` 或 `update` 的预览和应用中都加 `--github-issues OWNER/REPO`，用 `--github-issues off` 同时停用。仅授权需求跟踪时，在 `.matt/workflow.json` 明确设 `issueTracker.dbChanges.enabled: false`。旧项目升级保留原开关，旧匿名配置或分仓冲突须用户确认，不能代选。安装不创建仓库、不联网同步。见[同仓配置](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。
-
-显式启用 Impeccable 会复用前端子仓已有的 skill，缺少时用 `impeccable@4.11.1` 在该子仓安装，跳过新 hook 安装。已有项目单独启用设计能力时，先运行 `node $matt update --impeccable on`，核对后再加 `--apply`，沿用已选 E2E 设置。选择来源为 `unknown` 的旧项目在下一次设计任务前用 `update --impeccable on|off --apply` 确认。项目锁定 skill 摘要、现有 hook 状态和用户答复流程见前端设计指南。
 
 ### 按仓启用 CodeGraph
 
@@ -159,13 +156,15 @@ node .matt/runtime/sessions.mjs frontend --worktree-base
 - 「只审前端相对 main 的改动。」按工作区映射进前端仓解析 `main`。接单方从工单提炼相关行为预期，报告列出本地规格修订、对应场景和审查结果。修复或工单回写按各自授权执行。
 - 「只验收当前版本的领取工单场景。」启用 E2E 时核对版本、运行已有 case 并报告结果；失败也不自动派修复。仅开发项目说明当前设置，由用户决定是否切换。
 
-主动启用工作流后，所有新功能自动使用 `grilling` 和 `domain-modeling`，不要求另行手动启动原版 `grill-with-docs`。用户确认需求摘要后才另行询问交互稿采用方式。完整单由架构师按业务结果拆包，为每个实际接单端编写实施说明。Quality 在每包编写 acceptance.md。架构师把共用规则、任务范围及用例一起请用户评审，按批准范围派发同版任务包。自动派单无需手动启动原版 `implement`。仅开发时按场景或修复单登记版本、测试与审查结果；修复还需重跑原复现。注明「按项目配置未执行 E2E」，不编写 YAML，不执行下节的组合验收。
+主动启用工作流后，所有新功能自动使用 `grilling` 和 `domain-modeling`，不要求另行手动启动原版 `grill-with-docs`。用户确认需求摘要后，架构师按业务结果拆包，为每个实际接单端编写实施说明。Quality 在每包编写 acceptance.md。架构师把共用规则、任务范围及用例一起请用户评审，按批准范围派发同版任务包。自动派单无需手动启动原版 `implement`。仅开发时按场景或修复单登记版本、测试与审查结果；修复还需重跑原复现。注明「按项目配置未执行 E2E」，不编写 YAML，不执行下节的组合验收。
 
 ### 执行验收（仅 E2E）
 
 先运行 `node .matt/runtime/run.mjs plan`。由验收方按父层 `references/acceptance.md` 执行事先确定的用例。验收时核实 `.matt/workspace.json` 的业务测试地址与版本，启动授权的测试服务；`doctor` 检查这两个地址和 Chromium，`nodes` 生成编写 YAML 用的节点清单。单文件运行 `node .matt/runtime/run.mjs test e2e/cases/<场景>.yaml`，全量运行 `node .matt/runtime/run.mjs test`。以退出码、原生 summary/HTML、具体 case 与预期对应关系为证据。`.matt/reports/<运行ID>/receipt.json` 记录本地 checkout SHA 和 dirty 状态；**不是**已部署版本证明。核对服务构建标识或启动记录、真实账号/后端与合成数据；新功能记录在任务卡或 `delivery.md`，只验收或修复沿用已有依据。任何缺项标为未验证/阻塞。工具返回零不自动签收。注意数据清理、测试幂等和不同角色隔离。
 
 ## 5. 升级、切换模式与冲突
+
+预览中的 `remove-retired-role` 只移除当前宿主会话配置中已退役的角色，保留其他角色设置。该角色有自定义配置时，应用前先将原文件备份到 `.matt/private/retired-roles/`。已暂停的旧任务不会自动恢复，核对原因和授权后按普通 `hold` 的恢复步骤续接。
 
 **从旧 Orca 集成迁移。** 不再提供团队登记、原生浏览器或专属派单。升级预览标记 `remove-retired` 的文件只有在与旧清单一致时才会移除；本地改动、会话配置和任务账本保留。旧原生浏览器配置默认停用；确认要改用 Midscene 时显式加 `--e2e on`。在继续旧单前核对原任务状态和实际版本；原会话不可达时，先确认旧执行者停写，再按任务状态走交接或向用户重新确认，不把迁移当作批准。升级不操作已登记的外部团队。
 

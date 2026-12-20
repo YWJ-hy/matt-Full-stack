@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { source } from '../src/release.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
+import { caseInputs } from '../templates/runtime/t3-e2e.mjs';
+import { taskDocuments } from '../templates/runtime/task-spec.mjs';
 
 function fixture() {
   const root = temp('t3-');
@@ -24,6 +29,358 @@ function fixture() {
 const init = ['init', '--host', 't3'];
 const owner = ['--actor', 'main', '--brief'];
 const evidence = ['--revision', 'patch', '--tests', 'suite', '--spec', 'S1', '--standards', 'ok', '--evidence', 'tested'];
+
+test('T3 安装同步：预览、缺失项目、分端回读、失败续跑、升级去重和冲突保护', () => {
+  const { root, ui, install } = fixture();
+  const api = join(root, 'api');
+  const mapping = '.matt/private/t3-projects.json';
+  const input = { complete: true, cli: process.execPath, projects: [{ id: 'parent', workspaceRoot: root }], servers: { parent: null } };
+  function sync(args, status = 0) {
+    const result = spawnSync(process.execPath, [join(source, 'bin/matt.mjs'), ...args, '--t3-sync'],
+      { cwd: root, encoding: 'utf8', input: JSON.stringify(input) });
+    assert.equal(result.status, status, result.stderr + result.stdout);
+    if (status) return result.stderr;
+    return JSON.parse(result.stdout.match(/^t3-sync=(.+)$/m)[1]);
+  }
+  assert.match(install(init), /t3-sync=pending/);
+  assert.match(sync(['init', '--host', 'generic'], 1), /仅用于 T3/);
+  input.complete = false;
+  assert.match(sync(init, 1), /完整分页/);
+  input.complete = true;
+  const preview = sync(init);
+  assert.equal(preview.status, 'needs-projects');
+  assert.deepEqual(preview.create, [ui, api].map(workspaceRoot => ({ title: workspaceRoot === ui ? 'ui' : 'api', workspaceRoot, createWorkspaceRootIfMissing: false })));
+  assert.equal(existsSync(join(root, '.matt')), false);
+  assert.match(sync([...init, '--apply'], 1), /t3_project_create/);
+  input.projects.push({ id: 'front', workspaceRoot: ui }, { id: 'back', workspaceRoot: api });
+  assert.match(sync(init, 1), /缺少 frontend/);
+  input.servers = { parent: { servers: {} }, front: { servers: {} }, back: { servers: {} } };
+  input.projects.push({ id: 'another', workspaceRoot: ui });
+  assert.match(sync(init, 1), /唯一/);
+  input.projects.pop();
+  const setup = sync([...init, '--apply']);
+  assert.equal(setup.status, 'needs-registration');
+  assert.deepEqual(setup.registrations.map(item => item.projectId), ['parent', 'front', 'back']);
+  assert.equal(existsSync(join(root, mapping)), false);
+  input.servers.parent = { servers: { matt_collaboration: setup.registrations[0].server } };
+  const update = ['update', '--apply'];
+  assert.deepEqual(sync(update).registrations, [setup.registrations[1], setup.registrations[2]]);
+  assert.equal(existsSync(join(root, mapping)), false);
+  input.servers.front = { servers: { matt_collaboration: setup.registrations[1].server } };
+  input.servers.back = { servers: { matt_collaboration: setup.registrations[2].server } };
+  assert.equal(sync(['update']).status, 'needs-mapping');
+  assert.equal(sync(update).status, 'ready');
+  const saved = get(root, mapping);
+  assert.deepEqual(JSON.parse(saved).projects, { architect: 'parent', frontend: 'front', backend: 'back' });
+  const again = sync(update);
+  assert.equal(again.mappingChanged, false);
+  assert.deepEqual(again.registrations, []);
+  assert.deepEqual(again.unchanged, ['architect', 'frontend', 'backend']);
+  const parentServer = input.servers.parent;
+  input.servers.parent = null;
+  assert.deepEqual(sync(['update']).registrations, [setup.registrations[0]]);
+  input.servers.parent = parentServer;
+  input.servers.front = { servers: { matt_collaboration: { command: 'custom' } } };
+  assert.match(sync(update, 1), /同名.*不覆盖/);
+  assert.equal(get(root, mapping), saved);
+  input.servers.front = { servers: { matt_collaboration: setup.registrations[1].server } };
+  const legacy = JSON.parse(saved);
+  delete legacy.node;
+  put(root, mapping, legacy);
+  put(root, '.matt/private/t3-team.json', { id: 'active' });
+  assert.equal(sync(update).mappingChanged, false);
+  assert.deepEqual(JSON.parse(get(root, mapping)), legacy);
+  put(root, '.matt/private/t3-team.json', { id: 'active', revokedAt: '2026-12-20' });
+  put(root, mapping, saved);
+  input.projects[1].id = 'replacement';
+  input.servers.replacement = null;
+  assert.deepEqual(sync(update).registrations.map(item => item.projectId), ['replacement']);
+  put(root, '.matt/private/t3-team.json', { id: 'active' });
+  assert.match(sync(update, 1), /撤销绑定/);
+  assert.equal(get(root, mapping), saved);
+});
+
+test('E2E 用例修订只跟踪解析后的用例，不跟随评审和交付备注', () => {
+  const { root } = fixture();
+  run(root, process.execPath, [join(source, 'bin/matt.mjs'), ...init, '--apply']);
+  const template = get(source, 'templates/spec/standard.md');
+  put(root, 'spec/filters/task.md', template.replace('|---|---|---|\n', '|---|---|---|\n| S1 | 测试者查询 T-01 | 只显示一条 |\n'));
+  const documents = taskDocuments(root, 'quality/filters');
+  const original = caseInputs(documents, 'standard');
+  const notes = get(root, 'spec/filters/task.md') + '\n## 用户评审\n批准本版\n\n## 交付记录\n版本 v1\n';
+  put(root, 'spec/filters/task.md', notes);
+  const withNotes = caseInputs(documents, 'standard');
+  assert.equal(withNotes.revision, original.revision);
+  assert.deepEqual(withNotes.cases, original.cases);
+  put(root, 'spec/filters/task.md', notes.replace('只显示一条', '刷新后仍只显示一条'));
+  assert.notEqual(caseInputs(documents, 'standard').revision, original.revision);
+});
+
+test('双端工程会话：四角色分阶段授权、独立审查、组合验收、诊断返修、回归及撤权', async () => {
+  const { root, ui, install } = fixture();
+  install([...init, '--e2e', 'on', '--apply']);
+  const roots = { architect: root, frontend: ui, backend: join(root, 'api') };
+  const threads = { architect: 'main', quality: 'quality-thread', frontend: 'ui-thread', backend: 'api-thread' };
+  const projects = '.matt/private/projects.json';
+  const proof = '.matt/private/approval.json';
+  const approval = { sourceThreadId: 'main', messageId: 'msg', runId: 'decision', createdBy: 'user', type: 'user_message',
+    status: 'completed', textTruncated: false, text: 'filters 用例通过，新建前后端会话，授权独立审查、团队通信、staging E2E、诊断和返修' };
+  put(root, projects, Object.entries(roots).map(([id, workspaceRoot]) => ({ id, workspaceRoot })));
+  put(root, 'fake-t3.mjs', `
+    import { appendFileSync, readFileSync } from 'node:fs';
+    import { basename } from 'node:path';
+    if (basename(process.argv[1]) === 'thread') {
+      const [command, threadId, flag] = process.argv.slice(2);
+      const projects = { main: 'architect', 'quality-thread': 'architect', 'ui-thread': 'frontend', 'api-thread': 'backend' };
+      const projectId = projects[threadId];
+      if (!projectId || !process.argv.includes('--json') || process.argv.includes('--wait')) process.exit(1);
+      const faults = JSON.parse(readFileSync(new URL('faults.json', import.meta.url)));
+      if (command === 'show' && flag === '--messages') {
+        const thread = { threadId, projectId, parentThreadId: null, worktreePath: null, archived: false, settled: false,
+          pendingRequestCount: 0, status: 'completed', activeRunId: null, ...faults[threadId] };
+        const messages = JSON.parse(readFileSync(new URL('messages.json', import.meta.url)));
+        console.log(JSON.stringify({ thread, messages }));
+      } else if (command === 'send' && flag === '-') {
+        const body = readFileSync(0, 'utf8');
+        appendFileSync(new URL('sent.jsonl', import.meta.url), JSON.stringify({threadId, body}) + '\\n');
+        if (faults.timeout) process.exit(1);
+        console.log('{}');
+      } else process.exit(1);
+      process.exit(0);
+    }
+  `);
+  put(root, 'faults.json', {});
+  put(root, 'messages.json', [{ role: 'user', runId: 'decision', text: approval.text }]);
+  const environment = thread => ({ ...process.env, T3CODE_THREAD_ID: thread, NODE_OPTIONS: `--import=${pathToFileURL(join(root, 'fake-t3.mjs'))}` });
+  function execute(args, cwd = root, thread = 'main', input, status = 0) {
+    const result = spawnSync(process.execPath, args, { cwd, input, env: environment(thread), encoding: 'utf8' });
+    assert.equal(result.status, status, `${args.join(' ')}: ${result.stderr} ${result.stdout}`);
+    return status ? result.stderr : result.stdout;
+  }
+  const cli = (file, args, status = 0) => {
+    const output = execute([`.matt/runtime/${file}.mjs`, ...args], root, 'main', undefined, status);
+    return status ? output : JSON.parse(output);
+  };
+  const team = (args, status) => cli('t3-team', args, status);
+  const task = (args, status) => cli('tasks', args, status);
+  const observe = (args, status = 0) => execute(['.matt/runtime/tasks.mjs', 'e2e-record', ...args], root, threads.quality, undefined, status);
+  const setup = ['setup', '--projects', projects, '--cli', process.execPath];
+  assert.equal(team(setup).applied, false);
+  assert.equal(existsSync(join(root, '.matt/private/t3-projects.json')), false);
+  const { registrations } = team([...setup, '--apply']);
+  assert.deepEqual(registrations.map(item => item.projectId), ['architect', 'frontend', 'backend']);
+  const spec = 'spec/filters/task.md';
+  const card = get(source, 'templates/spec/standard.md').split('## 分端职责')[0].trimEnd() +
+    '\n| S1 | 查询 | 出现结果 |\n沿用现有行为\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n| frontend/filters | S1 |\n| backend/filters | S1 |\n';
+  put(root, spec, card);
+  const qualityApproval = { ...approval, messageId: 'quality-msg', runId: 'quality-decision', text: '仅为本次 filters 创建独立 Quality 会话并设计用例，不执行 E2E' };
+  put(root, proof, qualityApproval);
+  put(root, 'messages.json', [{ role: 'user', runId: 'decision', text: approval.text },
+    { role: 'user', runId: 'quality-decision', text: qualityApproval.text }]);
+  const design = ['--package', 'filters', '--tier', 'standard', '--proof', proof];
+  assert.equal(team(['quality', ...design]).launch.projectId, 'architect');
+  const attach = ['attach-quality', ...design, '--approval', 'quality-msg', '--thread'];
+  assert.match(team([...attach, 'main'], 1), /独立会话/);
+  assert.equal(team([...attach, threads.quality]).applied, false);
+  const designId = team([...attach, threads.quality, '--apply']).id;
+  assert.match(team(['bind', '--proof', proof], 1), /第二阶段/);
+  assert.match(mcp('quality', 'begin_acceptance', { requestId: 'early', round: 'none', environment: 'staging', deployment: 'none', evidence: 'none' }), /尚未授权/);
+  const useCases = success('quality', 'report_cases_ready', { requestId: 'cases', evidence: 'S1' });
+  assert.equal(useCases.status, 'submitted');
+  assert.deepEqual(team(['status']).cases.ids, ['S1']);
+  assert.equal(mcp('architect', 'get_context', { requestId: 'cases' }).incoming.event, 'report_cases_ready');
+  put(root, proof, approval);
+  const bind = ['bind', '--proof', proof, '--environment', 'staging', '--reviews', '--repairs'];
+  for (const role of ['frontend', 'backend']) {
+    const key = `${role}/filters`;
+    const state = task(['dispatch', key, ...owner, '--tier', 'standard', '--basis', 'R2 t3-team:msg', '--return-to', 'main', '--guide']);
+    assert.equal(state.next.action, 'begin');
+    assert.match(task(['start', ...state.next.args.slice(1), '--actor', 'main'], 1), /必须委派/);
+    const accepted = task([...state.next.args, '--actor', 'main']);
+    const base = run(roots[role], 'git', ['rev-parse', 'HEAD']).trim();
+    const prepare = ['prepare', key, '--revision', state.handoffRevision, '--checkout', roots[role], '--base', base, '--scope', 'S1', '--tests', 'suite', '--for'];
+    assert.match(task([...prepare, 'worker'], 1), /--for thread/);
+    assert.match(task([...prepare, 'thread', '--approval', 'wrong'], 1), /批准依据/);
+    const packet = task([...prepare, 'thread', '--approval', 'msg']);
+    const [job] = packet.jobs;
+    assert.equal(job.route, 't3_thread_launch');
+    assert.equal(job.launch.projectId, role);
+    assert.equal(job.launch.workspaceStrategy.type, 'root');
+    assert.match(job.launch.message, /只读检查/);
+    assert.equal(packet.task.checkout, roots[role]);
+    task(['begin', key, ...owner, '--at', String(accepted.version), '--claim-id', state.claimId, '--worker', threads[role], '--evidence', 'started']);
+    bind.push(`--${role}`, key, `--${role}-revision`, state.handoffRevision);
+    assert.notEqual(task([...prepare, 'review', '--input', 'patch']).jobs[0].route, 't3_thread_launch');
+  }
+  put(root, proof, { ...approval, createdBy: 'agent' });
+  assert.match(team(bind, 1), /代理转述/);
+  put(root, proof, { ...approval, text: 'not approved' });
+  assert.match(team(bind, 1), /核实批准原文/);
+  put(root, proof, approval);
+  assert.equal(team(bind).applied, false);
+  assert.equal(team(['status']).quality.worker, threads.quality);
+  const { id } = team([...bind, '--apply']);
+  assert.equal(id, designId);
+  assert.equal(team([...bind, '--apply']).id, id);
+  await Promise.all(registrations.map(async ({ projectId, server }) => {
+    const pending = promisify(execFile)(server.command, server.args, { cwd: roots[projectId], env: environment(threads[projectId]) });
+    pending.child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_context' } }) + '\n');
+    const { result } = JSON.parse((await pending).stdout);
+    assert.equal(result.isError, undefined, result.content[0].text);
+    assert.equal(JSON.parse(result.content[0].text).role, projectId);
+  }));
+  function mcp(role, name, args = {}, thread = threads[role]) {
+    const project = role === 'quality' ? 'architect' : role;
+    const { server } = registrations.find(item => item.projectId === project);
+    const input = ['initialize', 'tools/list', 'tools/call'].map((method, index) => JSON.stringify({ jsonrpc: '2.0', id: index + 1,
+      method, params: { name, arguments: args } })).join('\n') + '\n';
+    const [init, list, response] = execute(server.args, roots[project], thread, input).trim().split('\n').map(line => JSON.parse(line).result);
+    assert.equal(init.serverInfo.name, 'matt_collaboration');
+    assert.ok(list.tools.some(tool => tool.name === name));
+    const text = response.content[0].text;
+    return response.isError ? text : JSON.parse(text);
+  }
+  function success(...args) {
+    const output = mcp(...args);
+    assert.notEqual(typeof output, 'string', `${args[1]}: ${output}`);
+    return output;
+  }
+  assert.equal(mcp('quality', 'get_context').role, 'quality');
+  assert.match(mcp('architect', 'get_context', {}, 'not-bound'), /未绑定/);
+  assert.match(mcp('frontend', 'report_ready', { requestId: 'not-ready', version: 4, revision: 'r1' }), /已交付版本/);
+  const ping = { requestId: 'ping', message: 'S1 查询空结果？' };
+  assert.match(mcp('frontend', 'get_context', {}, 'elsewhere'), /未绑定/);
+  assert.match(mcp('frontend', 'send_to_peer', { ...ping, threadId: 'main' }), /自选目标/);
+  put(root, 'faults.json', { 'api-thread': { projectId: 'frontend' } });
+  assert.match(mcp('frontend', 'send_to_peer', ping), /不可用/);
+  put(root, 'faults.json', { 'api-thread': { pendingRequestCount: 1 } });
+  assert.match(mcp('frontend', 'send_to_peer', ping), /等待用户/);
+  put(root, 'faults.json', {});
+  assert.equal(mcp('frontend', 'send_to_peer', ping).status, 'submitted');
+  assert.equal(mcp('frontend', 'send_to_peer', ping).duplicate, true);
+  assert.match(mcp('frontend', 'send_to_peer', { ...ping, message: 'changed' }), /已用于/);
+  const recovered = mcp('backend', 'get_context', { requestId: 'ping' });
+  assert.equal(recovered.teamId, id);
+  assert.equal(recovered.incoming.message, ping.message);
+  assert.equal(JSON.parse(execute(recovered.read, roots.backend, threads.backend)).claimId, recovered.claimId);
+  put(root, 'faults.json', { main: { archived: true } });
+  assert.equal(mcp('backend', 'send_to_peer', { requestId: 'ack', message: '[]' }).status, 'submitted');
+  assert.equal(mcp('frontend', 'get_context', { requestId: 'ack' }).incoming.message, '[]');
+  put(root, 'faults.json', { timeout: true });
+  const retry = { requestId: 'timeout', message: '验证' };
+  assert.match(mcp('frontend', 'send_to_peer', retry), /不明/);
+  assert.equal(mcp('frontend', 'send_to_peer', retry).status, 'unknown');
+  put(root, 'faults.json', {});
+  put(root, spec, card.replace('出现结果', '修订后结果'));
+  assert.match(mcp('frontend', 'send_to_peer', ping), /修订已变化/);
+  assert.equal(mcp('frontend', 'send_to_architect', { requestId: 'blocked', message: '规格已变' }).status, 'submitted');
+  put(root, spec, card);
+  const revisions = {};
+  function review(role, version, label, reviewer = `review-${label}:standards,spec`) {
+    const base = run(roots[role], 'git', ['rev-parse', 'HEAD']).trim();
+    put(roots[role], 'feature.txt', label);
+    const { revision, files } = cli('review', ['prepare', role, '--checkout', roots[role], '--base', base, '--file', 'feature.txt']);
+    revisions[label] = revision;
+    const evidence = `.matt/reports/${label}/reviews.json`;
+    put(root, evidence, { key: `${role}/filters`, revision, patch: { base, files }, tests: 'suite', testResult: 'passed',
+      reviews: [{ reviewer, result: 'passed', revision, receipt: 'host-review' }] });
+    return mcp(role, 'complete_review', { requestId: `review-${revision}`, evidence, version, revision, tests: 'suite',
+      reviewers: [reviewer], standards: 'checked', spec: 'S1' });
+  }
+  const ready = (version, label) => ({ requestId: `ready-${label}`, revision: revisions[label] ?? label, version,
+    service: `https://${label}.test`, serviceVersion: revisions[label] ?? label });
+  assert.match(review('backend', 4, 'self', 'api-thread:standards,spec'), /独立/);
+  assert.equal(review('frontend', 4, 'ui1').status, 'delivered');
+  put(ui, 'feature.txt', 'changed after review');
+  assert.match(mcp('frontend', 'report_ready', ready(5, 'ui1')), /复审/);
+  put(ui, 'feature.txt', 'ui1');
+  assert.equal(success('frontend', 'report_ready', ready(5, 'ui1')).status, 'recorded');
+  assert.match(mcp('frontend', 'report_ready', ready(5, 'wrong')), /同版/);
+  assert.equal(review('backend', 4, 'api1').status, 'delivered');
+  put(root, 'faults.json', { 'quality-thread': { pendingRequestCount: 1 } });
+  assert.equal(success('backend', 'report_ready', ready(5, 'api1')).status, 'pending');
+  put(root, 'faults.json', {});
+  const first = success('backend', 'report_ready', ready(5, 'api1'));
+  assert.equal(first.status, 'submitted');
+  assert.equal(success('backend', 'report_ready', { ...ready(5, 'api1'), requestId: 'other' }).status, 'recorded');
+  assert.equal(success('quality', 'get_context', { requestId: 'ready-api1' }).incoming.from, 'backend');
+  const begin = round => ({ requestId: `begin-${round}`, round, environment: 'staging', deployment: 'deployed versions', evidence: 'service-check' });
+  const initial = success('quality', 'begin_acceptance', begin(first.round.id));
+  assert.match(mcp('quality', 'begin_acceptance', { ...begin(first.round.id), requestId: 'again' }), /轮次/);
+  assert.match(mcp('quality', 'report_acceptance', { requestId: 'false', result: 'passed', round: first.round.id, evidence: 'fake' }), /必须通过/);
+  const failedRun = initial.round.batches[0].run;
+  const failure = [failedRun, '--id', 'S1', '--result', 'failed', '--observed', 'empty'];
+  assert.match(task(['e2e-record', ...failure], 1), /当前团队 Quality/);
+  observe(failure);
+  const defect = success('quality', 'report_defect', { requestId: 'failure', round: first.round.id, run: failedRun, caseId: 'S1',
+    defectId: 'BUG-1', steps: '查询', expected: '出现结果', evidence: 'snapshot' });
+  assert.equal(defect.diagnosis.access, 'read-only');
+  assert.match(observe(failure, 1), /活跃批次/);
+  const assign = { requestId: 'assign', defectId: 'BUG-1', target: 'backend', diagnostician: 'diagnosis-1', diagnosis: '保存接口未写入字段', evidence: 'report' };
+  assert.match(mcp('quality', 'assign_fix', { ...assign, diagnostician: threads.quality }), /独立/);
+  assert.equal(success('quality', 'assign_fix', assign).phase, 'rework');
+  const accept = { requestId: 'accept', version: 5, defectId: 'BUG-1', evidence: 'confirmed' };
+  assert.match(mcp('frontend', 'accept_fix', accept), /返修授权/);
+  assert.equal(success('backend', 'accept_fix', accept).status, 'working');
+  assert.equal(review('backend', 6, 'api2').status, 'delivered');
+  const retryReady = success('backend', 'report_fix_ready', { ...ready(7, 'api2'), defectId: 'BUG-1' });
+  assert.equal(retryReady.readiness.frontend.revision, revisions.ui1);
+  assert.notEqual(retryReady.round.id, first.round.id);
+  const service = success('quality', 'service_blocked', { requestId: 'offline', round: retryReady.round.id, serviceRole: 'frontend', reason: 'offline' });
+  assert.equal(service.phase, 'awaiting_ready');
+  assert.equal(service.readiness.frontend, undefined);
+  const restoredCalls = await Promise.all(['restored', 'restored-duplicate'].map(async requestId => {
+    const { server } = registrations.find(item => item.projectId === 'frontend');
+    const pending = promisify(execFile)(server.command, server.args, { cwd: ui, env: environment(threads.frontend) });
+    pending.child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'report_ready', arguments: { ...ready(5, 'ui1'), requestId } } }) + '\n');
+    const { result } = JSON.parse((await pending).stdout);
+    assert.equal(result.isError, undefined, result.content[0].text);
+    return JSON.parse(result.content[0].text);
+  }));
+  const [restored, duplicate] = restoredCalls;
+  assert.equal(restored.round.id, duplicate.round.id);
+  assert.deepEqual(restoredCalls.map(item => item.notificationStatus).sort(), ['recorded', 'submitted']);
+  assert.match(mcp('quality', 'begin_acceptance', begin(retryReady.round.id)), /轮次/);
+  const retest = success('quality', 'begin_acceptance', begin(restored.round.id));
+  for (const batch of retest.round.batches) {
+    put(root, `.matt/reports/${batch.run}/observed.txt`, 'fixture');
+    observe([batch.run, '--id', 'S1', '--result', 'passed', '--real', '--observed', 'found', '--evidence', 'observed.txt']);
+  }
+  const premature = retest.round.batches[0];
+  assert.match(task(['verify', premature.key, '--at', '5', ...owner, '--result', 'passed', '--run', premature.run,
+    '--candidate', premature.candidate, '--evidence', premature.report], 1), /绑定 Quality/);
+  const result = success('quality', 'report_acceptance', { requestId: 'final', round: retest.round.id, result: 'passed', evidence: 'reports' });
+  assert.equal(result.defects['BUG-1'].state, 'closed');
+  let finalVerify;
+  for (const batch of result.acceptance.reports) {
+    const version = task(['context', batch.key, '--view', 'verify']).version;
+    finalVerify = task(['verify', batch.key, '--at', String(version), ...owner, '--result', 'passed', '--run', batch.run, '--candidate', batch.candidate, '--evidence', batch.report]);
+  }
+  assert.equal(finalVerify.teamRevocation.phase, 'revoked');
+  assert.equal(JSON.parse(get(root, `.matt/private/teams/${id}.json`)).defects['BUG-1'].state, 'closed');
+  assert.deepEqual(get(root, 'sent.jsonl').trim().split('\n').map(line => JSON.parse(line).threadId),
+    ['main', 'api-thread', 'ui-thread', 'api-thread', 'main', 'quality-thread', 'api-thread', 'quality-thread', 'ui-thread', 'quality-thread', 'main']);
+  assert.match(mcp('backend', 'send_to_architect', ping), /已撤销/);
+  assert.equal(JSON.parse(get(root, `.matt/private/teams/${id}.json`)).defects['BUG-1'].state, 'closed');
+  install(['update', '--e2e', 'off', '--apply']);
+  const single = 'frontend/filter-label';
+  put(root, 'spec/filter-label/task.md', card.replace('| backend/filters | S1 |\n', '').replace('frontend/filters', single));
+  const newApproval = { ...approval, messageId: 'second', runId: 'second-decision', text: '新单仅前端，授权该工程会话及独立审查，不验收' };
+  put(root, 'messages.json', [{ role: 'user', runId: newApproval.runId, text: newApproval.text }]);
+  put(root, proof, newApproval);
+  const singleState = task(['dispatch', single, ...owner, '--tier', 'standard', '--basis', 'R1 t3-team:second', '--return-to', 'main', '--guide']);
+  task([...singleState.next.args, '--actor', 'main']);
+  task(['begin', single, ...owner, '--at', '3', '--claim-id', singleState.claimId, '--worker', threads.frontend, '--evidence', 'started']);
+  const solo = team(['bind', '--frontend', single, '--frontend-revision', singleState.handoffRevision, '--proof', proof, '--apply']);
+  assert.notEqual(solo.id, id);
+  assert.match(mcp('quality', 'get_context'), /未绑定/);
+  assert.match(mcp('frontend', 'send_to_peer', ping), /未绑定/);
+  task(['complete', single, '--at', '4', ...owner, ...evidence, '--reviewer', 'reviewer:standards,spec']);
+  const noE2e = success('frontend', 'report_ready', { requestId: 'done', version: 5, revision: 'patch' });
+  assert.equal(noE2e.acceptance.result, 'not-run');
+  assert.equal(noE2e.notifications[0].to, 'architect');
+});
 
 test('T3 预览、安装与无参数升级：主会话精简接单，配置按端合并并隔离', () => {
   const { root, ui, install, invoke, call } = fixture();
@@ -61,6 +418,34 @@ test('T3 预览、安装与无参数升级：主会话精简接单，配置按�
   assert.equal(reviewers[1].effort, 'low');
   assert.equal(reviewers[1].route, 'delegate_task');
   assert.equal(plan('backend').implementationMode, 'auto');
+});
+
+test('升级移除已退役角色并保留自定义设置备份', () => {
+  const { root, install, invoke, denied } = fixture();
+  install([...init, '--apply']);
+  const sessions = JSON.parse(get(root, '.matt/t3-sessions.json'));
+  assert.equal(Object.hasOwn(sessions.roles, 'ux'), false);
+  sessions.roles.ux = { model: 'legacy-model' };
+  sessions.roles.frontend = { implementationMode: 'worker' };
+  put(root, '.matt/t3-sessions.json', sessions);
+  const preview = install(['update']);
+  const backup = preview.match(/backup (\.matt\/private\/retired-roles\/[a-f0-9]+\.json)/)?.[1];
+  assert.ok(backup);
+  assert.equal(existsSync(join(root, backup)), false);
+  assert.deepEqual(JSON.parse(get(root, '.matt/t3-sessions.json')), sessions);
+  assert.match(preview, /remove-retired-role \.matt\/t3-sessions\.json/);
+  install(['update', '--apply']);
+  const updated = JSON.parse(get(root, '.matt/t3-sessions.json'));
+  assert.equal(Object.hasOwn(updated.roles, 'ux'), false);
+  assert.equal(updated.roles.frontend.implementationMode, 'worker');
+  assert.deepEqual(JSON.parse(get(root, backup)), sessions);
+  if (process.platform !== 'win32') assert.equal(statSync(join(root, backup)).mode & 0o077, 0);
+  assert.match(install(['update']), /changes=0/);
+  assert.deepEqual(Object.keys(JSON.parse(invoke('sessions', []))).sort(), ['architect', 'backend', 'frontend', 'quality', 'spec', 'standards']);
+  assert.match(invoke('sessions', ['ux'], 1), /用法/);
+  assert.match(denied('intake', '--role', 'ux'), /role/);
+  assert.doesNotMatch(invoke('tasks', ['--help']), /design-hold|design-answer/);
+  assert.match(invoke('tasks', ['split', '--help']), /--via codex\|desktop/);
 });
 
 test('迁出 Orca 保留登记和配置，旧绑定不阻塞 T3，同仓串行，未停写不切回', () => {
@@ -110,7 +495,7 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   const { root, install, call, denied, key, claim, prepare } = fixture();
   install([...init, '--apply']);
   put(root, '.matt/t3-sessions.json', { version: 1, roles: { frontend: { implementationMode: 'worker' } } });
-  put(root, 'spec/filters/task.md', 'UX: none 原交互\n修改筛选文案');
+  put(root, 'spec/filters/task.md', '沿用现有行为\n修改筛选文案');
   const state = claim();
   assert.equal(state.next.action, 'begin');
   const identity = ['--claim-id', state.claimId, ...owner];
@@ -133,9 +518,9 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   assert.match(JSON.parse(run(root, process.execPath, review.task.read)).instruction, /只读/);
   const complete = ['complete', key, '--at', '4', ...owner, ...evidence, '--reviewer'];
   assert.match(denied(...complete, 'worker-1:standards,spec'), /独立/);
-  put(root, 'spec/filters/task.md', 'UX: none 原交互\n变更内容');
+  put(root, 'spec/filters/task.md', '沿用现有行为\n变更内容');
   assert.match(denied(...prepare(state), 'review', '--input', 'patch'), /修订已变化/);
-  put(root, 'spec/filters/task.md', 'UX: none 原交互\n修改筛选文案');
+  put(root, 'spec/filters/task.md', '沿用现有行为\n修改筛选文案');
   assert.equal(call(...complete, 'review-1:standards,spec').status, 'delivered');
 });
 
@@ -143,7 +528,7 @@ test('T3 主会话直接开发并按真实候选分批验收，不调用 Midscen
   const { root, install, invoke, call, denied, key, claim } = fixture();
   install([...init, '--e2e', 'on', '--apply']);
   assert.match(invoke('run', ['test'], 1), /T3 Code/);
-  const card = 'UX: none 沿用现状\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n| frontend/filters | S1 |\n';
+  const card = '沿用现有行为\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n| frontend/filters | S1 |\n';
   put(root, 'spec/filters/task.md', get(source, 'templates/spec/standard.md').split('## 分端职责')[0].trimEnd() + '\n| C1 | 查询 | 出现结果 |\n' + card);
   const state = claim('standard');
   call(...state.next.args, '--actor', 'main');

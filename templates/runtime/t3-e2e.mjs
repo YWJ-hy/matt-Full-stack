@@ -20,15 +20,17 @@ function scope(task, candidate, reviewing = false) {
     throw new Error('请核对 E2E 开关、受验候选和组合就绪状态；换版须重新验收');
   }
   if (Object.values(task.targets).some(target => !target?.sha || (target.upstream && !target.upstreamSha))) throw new Error('无法核实合并目标或其上游提交');
-  const { specs, folder } = task.documents;
-  const name = task.tier === 'standard' ? 'task.md' : 'acceptance.md';
+  return caseInputs(task.documents, task.tier);
+}
+
+export function caseInputs({ specs, folder }, tier) {
+  const name = tier === 'standard' ? 'task.md' : 'acceptance.md';
   const contents = folder && read(folder, name);
-  const text = name === 'task.md' ? contents?.split(/^## 交付记录[ \t]*\r?$/m, 1)[0] : contents;
-  if (!text) throw new Error(`缺少 ${name}，交 Quality 核实用例`);
+  if (!contents) throw new Error(`缺少 ${name}，交 Quality 核实用例`);
   const source = relative(specs, join(folder, name));
-  const columns = task.tier === 'standard' ? standard : full;
-  const cases = [...rows(text, columns[0], source, columns).values()].map(row => ({ id: row[0], inputs: row.slice(1, -1), expected: row.at(-1) }));
-  return { source, revision: digest(text), columns, cases };
+  const columns = tier === 'standard' ? standard : full;
+  const cases = [...rows(contents, columns[0], source, columns).values()].map(row => ({ id: row[0], inputs: row.slice(1, -1), expected: row.at(-1) }));
+  return { source, revision: digest(JSON.stringify({ source, columns, cases })), columns, cases };
 }
 
 export function prepareBatch(root, key, options, current) {
@@ -38,7 +40,7 @@ export function prepareBatch(root, key, options, current) {
   if (!['standard', 'full'].includes(task.tier)) return { mode: 'direct' };
   const { source, revision, columns, cases } = scope(task, options.candidate);
   const run = `e2e-${randomUUID()}`;
-  const batch = { run, key: task.key, candidate: task.candidate, targets: task.targets, branches: options['target-branch'],
+  const batch = { run, key: task.key, candidate: task.candidate, targets: task.targets, branches: options['target-branch'], team: options.team,
     deployment: requireText(options.deployment, '--deployment 实际部署版本对'), provider: task.e2e.provider,
     source, revision, columns, cases: cases.map(item => ({ ...item, attempts: [] })) };
   write(root, reportPath(run), encode(batch), null, 0o600);
@@ -68,6 +70,13 @@ function evidenceHash(root, run, file) {
 
 export function recordCase(root, run, options, current) {
   const batch = loadBatch(root, run, current);
+  if (batch.team) {
+    const team = json(root, '.matt/private/t3-team.json', null);
+    if (!team || team.revokedAt || team.id !== batch.team.id || team.phase !== 'accepting' || team.round?.id !== batch.team.round ||
+        team.quality?.worker !== process.env.T3CODE_THREAD_ID || !team.round.batches.some(item => item.run === run && item.key === batch.key)) {
+      throw new Error('仅当前团队 Quality 可登记本轮活跃批次');
+    }
+  }
   const item = batch.cases.find(entry => entry.id === options.id);
   if (!item) throw new Error('请核对本批用例 --id');
   if (item.attempts.length && item.attempts.at(-1).result !== 'retry-read') throw new Error('用例已登记，不覆盖原结果；交 Quality 核实');

@@ -2,7 +2,7 @@
 
 在 T3 Code 打开两个独立 Git 子仓的**共同父目录**，用 Codex 主会话协调。工具包单独存放，父目录可以不是 Git 仓。无需安装 Orca、创建 Bot、启动常驻服务或为每个角色开线程。要求 Node 22.12+、Git。下文的 `--host t3` 是 Matt 安装参数，不是 T3 CLI 命令。
 
-## 首次安装或从 Orca 切换
+## 首次安装、升级或从 Orca 切换
 
 先停止旧会话派单，检查 `node .matt/runtime/tasks.mjs list --active --brief`（已有工作区）。在原宿主核对已派、执行中和暂停任务，交付或按已批准的阶段交接；取消须另获授权。不要删除台账或伪造旧会话身份。`park` 后的任务先 `checkpoint`，切换后核实依赖并经同意 `takeover`，不复用旧 Bot。旧会话绑定的确认应先在原会话完成。
 
@@ -11,10 +11,10 @@
 ```text
 请按 C:\path\to\matt-Full-stack\T3_CODE_SETUP.md 接入 T3 Code。
 先核对双仓、现有配置、在途任务和共享约定。首次安装用 init，已有工作区用 update。
-仅开发，不新增外发或改库权限。展示预览，等我确认后应用并验证。
+仅开发，不新增外发或改库权限。自动核对共同父目录及前后端的 T3 项目映射和项目级 MCP，合并预览，等我确认后应用并回读验证。
 ```
 
-手动使用 PowerShell 时，在业务父目录执行：
+**安装会话必做**：每次 `init`、`update`（包括省略 `--host` 的 T3 升级）按下方「自动同步」执行。以下 PowerShell 命令说明文件流程，安装会话在预览和应用时另加 `--t3-sync` 并自动传入宿主快照。单独在终端运行仅同步文件，`t3-sync=pending` 不是接入完成。
 
 ```powershell
 $matt = 'C:\path\to\matt-Full-stack\bin\matt.mjs'
@@ -24,7 +24,7 @@ $action = if (Test-Path .matt/manifest.json) { 'update' } else { 'init' }
 node $matt $action --host t3 --e2e off
 ```
 
-按 [通用手册](AI_SETUP.md) 第 1 节核对 `frontend.repo`、`backend.repo`、工单与领域文档位置。有歧义先确认，不在子仓重复安装。已有团队约定直接复用。缺约定需补齐时由用户在环境会话显式调用 `$mattpocock-skills:setup-matt-pocock-skills`；入口缺失先启用原版插件。新装默认关闭 E2E 和 Impeccable，默认本地跟踪。升级要保留已有 Midscene 开关时，预览和应用都省略 `--e2e off`。原 Orca 浏览器默认停用，改用 T3 验收需明确指定 `--e2e on --e2e-provider t3`。检查预览中既有 GitHub 同步范围、前端设计和冲突，确认后才继续：
+按 [通用手册](AI_SETUP.md) 第 1 节核对 `frontend.repo`、`backend.repo`、工单与领域文档位置。有歧义先确认，不在子仓重复安装。已有团队约定直接复用。缺约定需补齐时由用户在环境会话显式调用 `$mattpocock-skills:setup-matt-pocock-skills`；入口缺失先启用原版插件。新装默认关闭 E2E、默认本地跟踪。升级要保留已有 Midscene 开关时，预览和应用都省略 `--e2e off`。原 Orca 浏览器默认停用，改用 T3 验收需明确指定 `--e2e on --e2e-provider t3`。检查预览中既有 GitHub 同步范围和冲突，确认后才继续：
 
 ```powershell
 node $matt $action --host t3 --e2e off --apply
@@ -34,7 +34,7 @@ node .matt/runtime/sessions.mjs review --repo backend --tier standard
 node .matt/runtime/tasks.mjs intake --role architect --pending --lean
 ```
 
-期望 `changes=0`、已选验收配置、默认一个双轴 reviewer、主会话 `route: parent`，并核实文档路径。命令不会启动 Agent。请在同一父目录新开需求会话，核实能加载项目 Skill 和宿主子 Agent 工具。未提供工具时先报告缺口，不以自审代替。
+期望 `changes=0`、`t3-sync` 状态 `ready`、已选验收配置、默认一个双轴 reviewer、主会话 `route: parent`，并核实文档路径。父项目仅一条 MCP 注册，运行时按真实 `T3CODE_THREAD_ID` 区分架构师与 Quality。升级旧双端配置时只补缺项；活动绑定需要改配置时先停写并撤销，不自动扩大旧授权。安装不启动 Agent，工具不可用时报告缺口。
 
 ## 日常使用
 
@@ -60,3 +60,22 @@ $matt-full-stack 给工单列表增加按处理人筛选。先确认范围；批
 `@别名` 在 `.matt/private/models.json` 映射为本机实际模型 ID；也可直接填模型。`agent` 是宿主提供的驱动，`effort` 取宿主支持值。默认继承，主线程模型在 T3 选择；`direct` 不切模型。指定子模型、驱动、强度或隔离时 `auto` 走委派。单审两轴设置不一致会拆成双审。CLI 只生成计划，启动、权限和模型可用性以 T3 工具回执为准。
 
 默认共享 checkout，每仓同时只允许一个写入任务。需要隔离时先在对应子仓核实项目绑定、起始 SHA 和工作树能力，再设 `worktree: true`；父目录的工作树不等于前后端各自的工作树。无法绑定具体子仓或核实基线时暂停，不静默改为共享。切回通用模式同样先停写，预览 `update --host generic`。原生浏览器已开启时明确选择 `--e2e off` 或 `--e2e-provider midscene`，确认后再应用。
+
+## 自动同步：项目映射和 MCP
+
+一次配置，逐单授权。需要本机 T3 CLI 支持 `thread show` 与 `thread send`，T3 为会话及项目级 stdio MCP 注入 `T3CODE_THREAD_ID`，两个项目允许读取父层交接。不要用 Codex rollout ID 替代。仅在可信的本机工作区使用：绑定和消息存于 `.matt/private/`，不是对有本机文件写权限者的安全隔离。
+
+以下均由安装会话执行，不让用户查 ID、编辑 JSON 或手动注册。所有工具限定当前环境。若工具或权限不足，明确报告未完成项，不改 T3 内部文件、不假报成功。
+
+1. 以现有 `.matt/workspace.json` 为准，首次用 `discover`。用 `t3_project_list` 翻完所有页，按真实路径匹配父目录和两个子仓，不按标题匹配。重复、归档冲突或路径不明确先暂停。用 `t3_mcp_servers_read` 核查环境及每个已匹配项目（含父项目，带 `projectId`）的 `matt_collaboration`。全局同名、仅有覆盖项或来源不清先暂停。
+2. 在内存构建下方快照，以 UTF-8 JSON 经 stdin 传给 `node <工具包>/bin/matt.mjs init|update --host t3 --t3-sync`，保留原有安装选项。不要保存整份配置或传入密钥。`projects` 仅列匹配项，`servers` 以项目 ID 为键，仅保留本服务的完整回读配置。只有回读确认没有同名服务时才填 `null`；缺少项目回读的键是错误。T3 返回 `servers: {matt_collaboration: {command,args,enabled,env}}`，保留 `env` 和其他字段；省略 enabled 且默认启用时填 true。有额外环境变量、参数来源不明或不同传输方式时视为冲突，不删字段冒充匹配。无 `T3CODE_CLI_PATH` 时自动解析本机 T3 可执行文件，核实后用可选字段 `cli` 传绝对路径。
+
+```json
+{"complete":true,"projects":[{"id":"parent","workspaceRoot":"/work/app"},{"id":"ui","workspaceRoot":"/work/app/ui"}],"servers":{"parent":null,"ui":{"servers":{}}}}
+```
+
+3. 读取输出 `t3-sync=` 后的 JSON，将文件改动、`create` 中缺少的项目、三个项目待注册或更新的 MCP、映射变化及 `unchanged` 一并预览。尚无 ID 的项目也要列入 MCP 安装范围。只确认一次；范围变化重新确认。不得因安装自动授权建立开发会话、发消息或派单。
+4. 获准后，仅对缺失项以 `create` 参数调用 `t3_project_create`，保持 `createWorkspaceRootIfMissing:false`。回读项目和服务，按同样参数重新预览，确认仍在批准范围再加 `--apply`。`needs-registration` 表示文件已同步但映射未提交；仅将返回的 `registrations` 逐条传给 `t3_mcp_server_update`。写前复查该项目配置未变化。绝不改 settings.json、覆盖未知同名服务或自动删除旧项目。
+5. 三个项目回读后，以最新快照执行 `update --t3-sync --apply`（不要重复可选第三方安装），全部匹配才保存映射。最终用最新快照预览 `update --t3-sync`，核对 `ready`、`mappingChanged:false`、`changes=0`。汇报新增、跳过和未验证项。中断后从第 1 步重新读取，仅补缺项，不盲重试。`ready` 只代表配置匹配；实际工具可用性留到获授权的工程会话启动时核实。
+
+开发时按 `.agents/skills/matt-full-stack/references/t3-team.md` 逐单授权。迁移前停写、撤销绑定；不再使用时经确认对三个项目分别以同名 `server: null` 移除注册。

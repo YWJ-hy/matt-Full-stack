@@ -12,8 +12,8 @@ import { parseWorkflow, workflowPath } from './workflow.mjs';
 const repoRoles = ['frontend', 'backend'];
 const reviewRoles = ['standards', 'spec'];
 const defaultRoles = [...repoRoles, ...reviewRoles];
-const legacyRoles = ['matt', 'architect', 'ux', 'quality'];
-const teamRoles = [...defaultRoles, 'architect', 'ux', 'quality'];
+const legacyRoles = ['matt', 'architect', 'quality'];
+const teamRoles = [...defaultRoles, 'architect', 'quality'];
 const workspace = resolve(fileURLToPath(new URL('../../', import.meta.url)));
 
 export function codegraphInstruction(role) {
@@ -169,7 +169,7 @@ export function sessionPlan(args, { implementationMode } = {}) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('T3 Code 自动识别，--host t3 可省略；另有 architect|ux|quality，quality --e2e 查验收计划。审查需 --repo frontend|backend。可指定 --agent、--model、--effort，实际能力和启动回执由宿主核实。');
+    console.log('T3 Code 自动识别，--host t3 可省略；另有 architect|quality，quality --e2e 查验收计划。审查需 --repo frontend|backend。可指定 --agent、--model、--effort，实际能力和启动回执由宿主核实。');
     console.log('指定实现、架构调查或审查角色时，把 instruction 原文交给每位 worker，续接也传。');
     console.log('sessions.mjs [frontend|backend|standards|spec|review] [--models 映射文件]\nreview [--tier fast|standard|full] [--dual] → reviewers；实现端 --worktree-base [--target-branch 分支] [--start-sha 起点] [--requires-sha 依赖，可重复] → worktreeBase、worktreeSetup。');
   } else try { console.log(JSON.stringify(sessionPlan(args), null, 2)); }

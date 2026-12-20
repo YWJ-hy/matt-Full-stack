@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { closeSync, mkdirSync, openSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { digest, encode, json, read, safePath, write } from './workspace-files.mjs';
 import { detailedTask, findTask, loadLedger, migrateLedger, timeline, updateTask } from './task-store.mjs';
 import { advance, deliveryReport, extendReview, implementationSession, nextStep, recordReview, taskSessions } from './task-flow.mjs';
-import { canonicalKey, handoffInputs, integrationIssue, taskDocuments, validDirectoryId } from './task-spec.mjs';
+import { assertNoBusinessBlock, canonicalKey, handoffInputs, integrationIssue, standardIntegration, taskDocuments, validDirectoryId } from './task-spec.mjs';
 import { auditSpec } from './spec-audit.mjs';
 import { splitReview } from './task-split.mjs';
 import { checkCoverage, checkStep, coverageReceipt, pendingInput, readiness, specificationSnapshot, taskPlan } from './task-coverage.mjs';
@@ -18,14 +18,13 @@ import { issueDetails, issueText } from './issue-summary.mjs';
 import { listChanges } from './database-mcp/local-changes.mjs';
 import { taskIssues } from './registry/issues.mjs';
 import { issueSettings, parseWorkflow, savedProvider, workflowPath, workflowPlan } from './workflow.mjs';
-import { dispatchScope } from './ux-review.mjs';
-import { verifyAnswer } from './design-answer.mjs';
 import { documentLocations, roleConstraints } from './docs.mjs';
 import { systemEnv } from './system-env.mjs';
 import { commandHelp, guideTask, leanOutput, taskView } from './task-cli.mjs';
 import { prepareTask, startReceipt, t3Handoff } from './task-prepare.mjs';
 import { isolatedRole, sessionPlan } from './sessions.mjs';
 import { isT3, resolveHost } from './t3.mjs';
+import { teamApproval } from './t3-projects.mjs';
 import { batchSummary, prepareBatch, recordCase } from './t3-e2e.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -43,7 +42,7 @@ const commands = {
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
   audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision', 'for'], migrate: [], approve: approvalFlags,
-  prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', ...reviewFlags],
+  prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', 'approval', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
   complete: ['at', 'actor', 'evidence', 'revision', 'tests', 'standards', 'spec', 'reviewer', 'resolved', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
@@ -51,8 +50,6 @@ const commands = {
   progress: ['at', 'actor', 'evidence', 'tree', 'stage', 'agent', 'contract', 'revision', 'blocker', 'resolved'], deliver: ['at', 'actor', 'evidence'],
   verify: ['at', 'actor', 'candidate', 'result', 'evidence', 'target-branch', 'agent'], merged: ['at', 'actor', 'evidence'],
   cancel: ['at', 'evidence'], hold: ['at', 'evidence', 'reason', 'withdraw-contract'], follow: ['return-to'], transfer: ['at', 'actor', 'evidence'],
-  'design-hold': ['at', 'revision', 'question', 'option', 'recommendation', 'impact'],
-  'design-answer': ['at', 'id', 'revision', 'via'],
   use: ['at', 'actor'], release: ['at', 'actor'],
   cleanup: ['at', 'actor', 'evidence'], removed: ['at', 'actor', 'evidence'], retain: ['at', 'actor', 'evidence'],
 };
@@ -188,7 +185,7 @@ function summary(tasks, task, targetsFor) {
 
 function checkScope(task) {
   if (['approved', 'claimed', 'sent', 'accepted'].includes(task.status)) {
-    try { dispatchScope(root, task.key, task.ux, false, undefined, task.tier); }
+    try { assertNoBusinessBlock(root, task.key); }
     catch (error) { return error.message; }
   }
 }
@@ -218,7 +215,14 @@ function latestReceipts(history, t3) {
     lastReceipt: receipt ? { command: receipt.command, time: receipt.time, evidence: receipt.evidence } : null };
 }
 
-function executorMode(key, history) {
+function executorMode({ key, basis, tier }, history) {
+  if (teamApproval(basis)) {
+    const plan = sessionPlan([key.split('/')[0]]);
+    if (!['standard', 'full'].includes(tier) || plan.worktree || plan.implementationMode === 'direct') {
+      throw new Error('双端工程会话要求 standard 或 full、共享 checkout 和可委派配置');
+    }
+    return 'worker';
+  }
   const previous = history.findLast(event => ['accept', 'start', 'transfer', 'park', 'takeover'].includes(event.command));
   if (previous?.command === 'accept') return 'worker';
   if (previous?.command === 'start') return previous.worker ? 'worker' : 'direct';
@@ -227,7 +231,7 @@ function executorMode(key, history) {
 
 function checkExecutor(task, command, options) {
   if (command === 'start' && task.status === 'accepted') throw new Error('已选择委派，请用 begin 登记实际 worker 和启动回执');
-  const mode = executorMode(task.key, task.history);
+  const mode = executorMode(task, task.history);
   const { worker } = latestReceipts(task.history, true);
   if (options.worker && options.worker === options.actor) throw new Error('实现 worker 必须独立于接单主会话');
   if (worker) {
@@ -243,6 +247,7 @@ function receivingStep(task, mode, worker) {
   task.implementationMode = mode;
   if (!['confirm-dispatch', 'begin'].includes(task.next.action)) return;
   if (worker) task.next = { action: 'begin', hint: '续接原 worker 和原树，核实并登记续接回执，不另行开工' };
+  else if (mode === 'worker' && teamApproval(task.basis)) task.next = { action: 'begin', hint: '接单后按 t3-team.md 使用 prepare --for thread --approval，登记工程会话启动回执' };
   else if (mode === 'worker') task.next = { action: 'begin', hint: '接单后准备并启动实现 worker，核实并登记启动回执；主会话不代写' };
   else task.next = { action: 'start', hint: mode === 'direct' ? '仅由本会话 start' : '默认本会话 start，开工前可改用 begin 委派并登记真实启动回执' };
 }
@@ -250,7 +255,7 @@ function receivingStep(task, mode, worker) {
 function receivingContext(state, history, options) {
   const receipts = latestReceipts(history, options.host === 't3');
   if (options.host === 't3') {
-    options.implementationMode = executorMode(state.key, history);
+    options.implementationMode = executorMode(state, history);
     receivingStep(state, options.implementationMode, receipts.worker);
   }
   return receipts;
@@ -291,7 +296,7 @@ function intake(ref, options, lean) {
     task = { ...live, documents: documents && { folder: documents.folder, files: documents.files }, ...receipts };
   } else {
     environment.roleConstraints = roleConstraints(root, role, layout);
-    if (['frontend', 'backend'].includes(role) || options.host && ['architect', 'ux', 'quality'].includes(role)) {
+    if (['frontend', 'backend'].includes(role) || options.host && ['architect', 'quality'].includes(role)) {
       environment.session = implementationSession(role, options);
     }
   }
@@ -306,22 +311,22 @@ function intake(ref, options, lean) {
   return result;
 }
 
-function handoff(task, revision) {
-  if (!task.claimId || !['claimed', 'sent', 'accepted', 'working'].includes(task.status)) throw new Error('需要当前有效的认领，先用 context 核对状态');
+function handoff(task, revision, delivered = false) {
+  if (!task.claimId || !['claimed', 'sent', 'accepted', 'working'].includes(task.status) && !(delivered && task.status === 'delivered')) throw new Error('需要当前有效的认领，先用 context 核对状态');
   if (!task.roleConstraints) throw new Error('旧单缺少首次认领约束，沿用原交接约定');
   const [, id, code] = task.key.split('/');
   const cardRecord = !code && task.documents?.files.task && !task.documents.files.shared && !task.documents.files.delivery
     ? requirements(root).find(record => record.id === id) : undefined;
   const { packet, handoffRevision } = handoffInputs(task, cardRecord);
   if (revision !== undefined && revision !== handoffRevision) throw new Error('交接修订已变化，请核对认领、约束和获批规格后重新交接');
-  if (task.status === 'working') dispatchScope(root, task.key, task.ux, false, undefined, task.tier);
+  if (task.status === 'working') assertNoBusinessBlock(root, task.key);
   if (['resolve-scope', 'wait-development', 'wait-contract'].includes(task.next.action)) throw new Error(task.next.hint);
   const reference = { ...briefTask(task), handoffRevision };
   if (revision === undefined) return reference;
   return { ...packet, ...reference, readiness: task.readiness, returns: task.returns };
 }
 
-function verificationContext(key, branches) {
+export function verificationContext(key, branches) {
   const { state, e2e } = taskState(loadLedger(), key, { 'target-branch': branches });
   return { ...state, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) } };
 }
@@ -335,6 +340,14 @@ function recordOutcome(tasks, task, command, options) {
   }
   const result = options.result;
   if (!['passed', 'failed', 'unverified', 'not-run'].includes(result)) throw new Error('验收结果使用 passed、failed、unverified 或 not-run');
+  if (result === 'passed' && isT3(root) && teamApproval(task.basis)) {
+    const team = json(root, '.matt/private/t3-team.json', null);
+    const member = team?.members?.[task.key.split('/')[0]];
+    if (team?.permissions && member?.claimId === task.claimId && (team.revokedAt || team.phase !== 'completed' || team.acceptance?.result !== 'passed' ||
+        !team.acceptance.reports.some(report => report.key === task.key && report.run === options.run && report.candidate === options.candidate))) {
+      throw new Error('请先由绑定 Quality 核对本轮批次并报告通过');
+    }
+  }
   if (result === 'passed' && task.tier !== 'fast' && isT3(root) && json(root, workflowPath).e2e.provider === 't3' && !options.run) {
     throw new Error('T3 Code 普通及完整单验收通过须用 --run 关联本次 E2E 批次');
   }
@@ -352,6 +365,18 @@ function recordOutcome(tasks, task, command, options) {
     throw new Error('无法核实合并目标或其上游提交，请核对目标分支后复验');
   }
   task.verification = { result, evidence, candidate, targets, run: options.run };
+}
+
+function revokeAcceptedTeam(tasks) {
+  if (!isT3(root)) return;
+  const team = json(root, '.matt/private/t3-team.json', null);
+  if (!team || team.revokedAt || team.phase !== 'completed' || team.acceptance?.result !== 'passed') return;
+  const verified = team.acceptance.reports.every(item => tasks.some(task => task.key === item.key && task.verification?.result === 'passed' &&
+    task.verification.run === item.run && task.verification.candidate === item.candidate));
+  if (!verified) return;
+  const result = execFileSync(process.execPath, [join(root, '.matt/runtime/t3-team.mjs'), 'revoke', '--id', team.id, '--apply'],
+    { cwd: root, env: process.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  return JSON.parse(result);
 }
 
 function checkCycle(tasks, key, needs, visited = new Set()) {
@@ -392,6 +417,7 @@ function approve(tasks, task, key, options) {
   delete task.mergeEvidence;
   delete task.dispatcher;
   delete task.claimId;
+  delete task.designDecision;
   return task;
 }
 
@@ -454,7 +480,8 @@ function dispatch(tasks, task, command, options) {
     }
     case 'progress':
     case 'deliver': {
-      if (actor !== task.owner || (task.status !== 'working' && !recordingAcceptedTree)) throw new Error('当前会话未持有本任务');
+      const delegated = options.teamId && actor === latestReceipts(task.history, true).worker;
+      if ((!delegated && actor !== task.owner) || (task.status !== 'working' && !recordingAcceptedTree)) throw new Error('当前会话未持有本任务');
       required(options.evidence, '阶段证据、交接引用或阻塞原因');
       if (options.tree !== undefined) {
         if (!task.isolated) throw new Error('共享 checkout 的路径记入交接证据，不能登记为可清理的隔离工作树');
@@ -472,7 +499,7 @@ function dispatch(tasks, task, command, options) {
   }
 }
 
-function transition(tasks, command, key, options, receipt) {
+function transition(tasks, command, key, options) {
   let task = tasks.find(item => item.key === key);
   const actor = options.actor;
   if (task && command !== 'follow' && String(task.version) !== options.at) throw new Error('任务已登记或版本已变化，请 list 核对负责人和回执');
@@ -480,8 +507,7 @@ function transition(tasks, command, key, options, receipt) {
   if (task?.status === 'canceled' && !['follow', 'receipt', 'release', 'cleanup', 'retain', 'removed'].includes(command)) throw new Error('任务已取消');
   if (task?.parked && !['takeover', 'follow', 'release', 'cleanup', 'removed', 'retain', 'cancel'].includes(command)) throw new Error('阶段已交接，请先核实 checkpoint 并 takeover，不续接旧会话');
   if (task?.cleanup && !['follow', 'receipt', 'removed', 'retain'].includes(command) && !(command === 'takeover' && task.cleanup.state === 'removed')) throw new Error('工作树正在清理或已移除，请先核对现场');
-  if (task?.designDecision && !['design-answer', 'design-hold', 'cancel', 'follow', 'release', 'receipt'].includes(command)) throw new Error('待用户确认设计问题');
-  if (['claim', 'sent', 'accept', 'start'].includes(command)) dispatchScope(root, key, task.ux, false, undefined, task.tier);
+  if (['claim', 'sent', 'accept', 'start'].includes(command)) assertNoBusinessBlock(root, key);
   if (options.stage !== undefined && !progressStages.includes(options.stage)) throw new Error('--stage 使用 implementation、test 或 review');
   if (options.reason !== undefined && !['rework', 'blocked'].includes(options.reason)) throw new Error('--reason 使用 rework 或 blocked');
   for (const agent of options.agent ?? []) required(agent, '实际 Agent 标识');
@@ -489,24 +515,11 @@ function transition(tasks, command, key, options, receipt) {
     parkStage(root, task, options);
   } else if (command === 'takeover') {
     takeStage(root, tasks, task, options);
-  } else if (command === 'design-hold') {
-    if (!key.startsWith('frontend/') || (!task.designDecision && !['approved','claimed','sent','accepted','working'].includes(task.status))) throw new Error('需要正在开发或待派的前端任务');
-    const choices = [...new Set((options.option ?? []).map(value => required(value, '可选择的答复')))];
-    if (!choices.length || choices.some(value => /[\r\n]/.test(value))) throw new Error('需要单行 --option');
-    const decision = { id: randomUUID(), revision: required(options.revision, '方案修订'), question: required(options.question, '原问题'),
-      options: choices, recommendation: required(options.recommendation, '推荐及理由'), impact: required(options.impact, '受影响步骤'),
-      origin: options.origin ?? task.returns[0], resumeStatus: task.designDecision?.resumeStatus ?? task.status };
-    task.designDecision = decision;
-    task.status = 'held';
-  } else if (command === 'design-answer') {
-    const decision = task.designDecision;
-    if (!receipt || decision?.id !== options.id || decision.revision !== options.revision) throw new Error('待用户确认的方案已变化');
-    (task.designDecisions ??= []).push({ ...decision, ...receipt });
-    task.status = decision.resumeStatus;
-    delete task.designDecision;
   } else if (command === 'approve') {
     const tier = options.tier ?? task?.tier;
-    const { ux, integration } = dispatchScope(root, key, task?.ux, true, options['return-to'], tier);
+    assertNoBusinessBlock(root, key);
+    const files = taskDocuments(root, key)?.files;
+    const integration = tier === 'standard' && files?.task ? standardIntegration(readFileSync(files.task, 'utf8'), key) : [];
     const plan = taskPlan(root, key, Boolean(task?.coverage));
     if (plan && tier !== 'full') throw new Error('启用场景覆盖的任务需要 --tier full');
     if (plan) integration.push(...plan.keys.filter(other => other !== canonicalKey(key)));
@@ -518,8 +531,6 @@ function transition(tasks, command, key, options, receipt) {
       task.coverage = plan.scope;
       options = { ...options, coverage: plan.scope };
     }
-    if (ux) task.ux = ux;
-    else delete task.ux;
   } else if (command === 'verify' || command === 'merged') {
     recordOutcome(tasks, task, command, options);
   } else if (command === 'follow') {
@@ -697,14 +708,18 @@ function requirementAction(command, ref, values) {
   return report;
 }
 
-function withLock(name, operation) {
+export function withLock(name, operation, waitMs = 0) {
   const lock = safePath(root, `.matt/private/${name}.lock`);
   mkdirSync(dirname(lock), { recursive: true });
+  const deadline = performance.now() + waitMs;
   let fd;
-  try { fd = openSync(lock, 'wx', 0o600); }
-  catch (error) {
-    if (error.code === 'EEXIST') throw new Error(`派单记录正在写入，请 list 后重试；持续占用时核对 ${name}.lock 的 PID`);
-    throw error;
+  while (fd === undefined) {
+    try { fd = openSync(lock, 'wx', 0o600); }
+    catch (error) {
+      if (error.code !== 'EEXIST') throw error;
+      if (performance.now() >= deadline) throw new Error(`派单记录正在写入，请 list 后重试；持续占用时核对 ${name}.lock 的 PID`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30);
+    }
   }
   try {
     writeFileSync(fd, String(process.pid));
@@ -715,6 +730,53 @@ function withLock(name, operation) {
   }
 }
 
+export function teamTask(key, revision, reporting = false) {
+  const { state, history, e2e } = taskState(loadLedger(), key, {});
+  const { worker } = latestReceipts(history, true);
+  if (!['working', 'delivered'].includes(state.status) || !worker || state.isolated || state.parked || state.owner !== state.dispatcher || !['standard', 'full'].includes(state.tier)) {
+    throw new Error('需要架构师持单且已登记独立会话启动回执的共享 checkout 任务');
+  }
+  if (!reporting) handoff(state, required(revision, '交接修订'), true);
+  const delivered = history.findLast(event => event.command === 'deliver');
+  return { key: state.key, worker, claimId: state.claimId, architect: state.dispatcher, basis: state.basis, revision,
+    status: state.status, version: state.version, deliveryVersion: state.deliveryVersion ?? null,
+    tier: state.tier, candidate: state.candidate, targets: state.targets, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) },
+    integration: state.integration, merge: state.merge, acceptance: state.acceptance,
+    next: state.next, developmentBlockedBy: state.developmentBlockedBy, integrationBlockedBy: state.integrationBlockedBy,
+    delivery: delivered && { revision: delivered.revision, tests: delivered.tests, spec: delivered.spec, standards: delivered.standards,
+      evidence: delivered.evidence, reviewers: delivered.reviewers ?? delivered.reviewer } };
+}
+
+export function teamTransition(team, role, command, args) {
+  const saved = team.members[role];
+  const current = teamTask(saved.key, saved.revision);
+  const actor = process.env.T3CODE_THREAD_ID;
+  if (current.worker !== actor || actor !== saved.worker || current.claimId !== saved.claimId || current.architect !== team.architect ||
+      current.version !== args.version || teamApproval(current.basis) !== team.approval.messageId) throw new Error('团队任务版本或执行者已变化');
+  const db = loadLedger();
+  const options = { actor, teamId: team.id, at: String(args.version), evidence: required(args.evidence, '实际证据') };
+  const changed = updateTask(db, saved.key, tasks => {
+    const task = findTask(tasks, saved.key);
+    if (command === 'accept_fix') {
+      if (task.status !== 'delivered' || task.mergeEvidence || task.cleanup || task.verification?.result === 'passed') throw new Error('仅未合入且尚未验收通过的交付可返修');
+      task.status = 'accepted';
+      delete task.deliveryVersion;
+      delete task.verification;
+      return transition(tasks, 'start', task.key, { ...options, actor: team.architect, worker: actor, 'claim-id': task.claimId, defectId: args.defectId });
+    }
+    if (task.status !== 'working') throw new Error('仅在开发中可登记审查');
+    const review = { ...options, revision: args.revision, resolved: args.resolved, host: 't3' };
+    if (command === 'review_blocked') return transition(tasks, 'progress', task.key, { ...review, stage: 'review', blocker: args.blockers });
+    if (command !== 'complete_review') throw new Error('未知团队台账动作');
+    if (current.delivery?.revision === args.revision) throw new Error('返修后需要新候选及独立复审');
+    const reserved = [team.architect, team.quality?.worker, ...Object.values(team.members).map(item => item.worker)];
+    if (args.reviewers.some(item => reserved.includes(item.slice(0, item.lastIndexOf(':'))))) throw new Error('审查人员必须独立于本团队');
+    return advance('complete', { ...review, reviewer: args.reviewers, tests: args.tests, standards: args.standards, spec: args.spec, unchecked: args.unchecked },
+      task, (action, next) => transition(tasks, action, task.key, next));
+  });
+  return { key: changed.key, version: changed.version, status: changed.status };
+}
+
 function briefTask(task) {
   const { key, version, status, tier, claimId, dispatcher, owner, tree, developmentBlockedBy, integrationBlockedBy,
     integrationIssue, acceptance, merge, next } = task;
@@ -722,7 +784,7 @@ function briefTask(task) {
     scopeIssue: task.readiness?.issue, integrationIssue, acceptance, merge, next, handoffRevision: task.handoffRevision, implementationMode: task.implementationMode, issueSync: task.issueSync };
 }
 
-const issueEvents = ['approve', 'dispatch', 'start', 'begin', 'progress', 'hold', 'design-hold', 'design-answer', 'complete', 'deliver', 'verify', 'cancel'];
+const issueEvents = ['approve', 'dispatch', 'start', 'begin', 'progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'];
 
 function publishProgress(id, tracker) {
   const settings = issueSettings(parseWorkflow(read(root, workflowPath)).issueTracker);
@@ -786,7 +848,7 @@ function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === '--help') return `tasks.mjs <命令> --help\n${Object.keys(commands).join(' ')}`;
   if (!Object.hasOwn(commands, command)) throw new Error('tasks.mjs ' + Object.keys(commands).join('|') + ' [责任端/任务引用] [选项]');
-  const multiple = ['needs', 'integration', 'option', 'target-branch', 'reviewer', 'blocker', 'resolved', 'defer', 'item'];
+  const multiple = ['needs', 'integration', 'target-branch', 'reviewer', 'blocker', 'resolved', 'defer', 'item'];
   if (!commands[command].includes('host')) multiple.push('agent');
   const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'real', 'cases', 'draft'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (['progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'].includes(command)) flags.push(['issue-summary', { type: 'string' }]);
@@ -800,15 +862,17 @@ function main() {
   if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
   if (values['issue-summary'] !== undefined) values['issue-summary'] = issueText(values['issue-summary']);
   const result = execute(command, positionals, values, lean);
+  const teamRevocation = command === 'verify' ? revokeAcceptedTeam(loadLedger().tasks) : undefined;
+  const output = value => teamRevocation ? { ...value, teamRevocation } : value;
   if (!values['dry-run'] && issueEvents.includes(command)) result.issueSync = autoSync(result.key.split('/')[1]);
   if (command === 'checkpoint' && values.apply) result.issueSync = autoSync(positionals[0]);
   if (command === 'prepare' || values['dry-run']) return JSON.stringify(result);
   if (guide) guideTask(command === 'intake' ? result.task : result, values);
-  if (values.view) return JSON.stringify(taskView(result, values.view));
-  if (lean) return JSON.stringify(leanOutput(command, result));
-  if (!brief) return encode(result).trimEnd();
-  if (reportCommands.has(command)) return JSON.stringify(briefReport(result));
-  return JSON.stringify(command === 'list' ? result.map(briefTask) : briefTask(result));
+  if (values.view) return JSON.stringify(taskView(output(result), values.view));
+  if (lean) return JSON.stringify(output(leanOutput(command, result)));
+  if (!brief) return encode(output(result)).trimEnd();
+  if (reportCommands.has(command)) return JSON.stringify(output(briefReport(result)));
+  return JSON.stringify(output(command === 'list' ? result.map(briefTask) : briefTask(result)));
 }
 
 function execute(command, positionals, values, lean) {
@@ -845,7 +909,9 @@ function execute(command, positionals, values, lean) {
     return { ...packet, ...t3Handoff(root, state, values.for) };
   }
   if (command === 'prepare') {
-    if (!['dispatch', 'worker', 'review'].includes(values.for)) throw new Error('--for 使用 dispatch|worker|review');
+    if (!['dispatch', 'worker', 'review', 'thread'].includes(values.for)) throw new Error('--for 使用 dispatch|worker|review|thread');
+    if (values.for === 'thread' && values.host !== 't3') throw new Error('独立工程会话需要 T3 Code');
+    if (values.for !== 'thread' && values.approval !== undefined) throw new Error('--approval 仅用于 --for thread');
     const { state, history } = taskState(loadLedger(), positionals[0], values);
     const { worker } = receivingContext(state, history, values);
     const packet = handoff(state, required(values.revision, '--revision 本次交接修订'));
@@ -885,15 +951,6 @@ function execute(command, positionals, values, lean) {
     return selected.map(task => inspect(db.tasks, positionals.length ? detailedTask(db, task) : task));
   }
   if (command === 'migrate' && positionals.length) throw new Error('migrate 迁移整个工作区，无需任务键');
-  let receipt;
-  if (command === 'design-answer') {
-    const { tasks } = loadLedger();
-    const key = taskKey(tasks, positionals[0]);
-    const task = tasks.find(item => item.key === key);
-    const decision = task?.designDecision;
-    if (!decision || task.status !== 'held' || String(task.version) !== values.at || decision.id !== values.id || decision.revision !== values.revision) throw new Error('核对待用户确认的问题 ID、任务版本和方案修订');
-    receipt = verifyAnswer(decision, values.via);
-  }
   const result = withLock('tasks', () => {
     const ledger = loadLedger();
     const key = command === 'migrate' ? null : taskKey(ledger.tasks, positionals[0]);
@@ -907,9 +964,9 @@ function execute(command, positionals, values, lean) {
         ? startReceipt(root, current, latestReceipts(current.history, t3).worker, values) : values;
       if (t3 && current && ['begin', 'accept', 'start'].includes(command)) checkExecutor(current, command, options);
       const result = advance(command, options, current,
-        (action, options) => transition(tasks, action, key, options, receipt));
+        (action, options) => transition(tasks, action, key, options));
       if (command === 'dispatch' || command === 'claim') {
-        if (t3) implementationMode = executorMode(key, result.history);
+        if (t3) implementationMode = executorMode(result, result.history);
         const { state } = currentState(tasks, result, values);
         if (state.roleConstraints) handoffRevision = handoff(state).handoffRevision;
       }

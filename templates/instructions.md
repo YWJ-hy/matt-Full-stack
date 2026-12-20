@@ -13,4 +13,4 @@
 - **领域文档**　按 `agentDocs` 下的 `domain.md` 定位团队术语和架构决策记录（ADR）。未明确指定 ADR 目录时，用 `environment.documents.defaultAdr`，即与规格目录同级的 `docs/adr/`。本次需求的业务决定见对应规格。
 - **需求规格**　在 `specs` 下按[风险分流](.agents/skills/matt-full-stack/references/tasks.md)维护可独立使用的规格。轻量和普通单用 `task.md`，普通单采用 `standard.md` 模板。完整单从 `shared.md` 和任务入口定位各端说明、用例及依赖。进度从 `tasks.mjs summary` 读取。原需求地址仅供接单分析，后续按本地规格修订和场景 ID 追溯。
 
-切换 E2E 按环境手册操作。`.matt/workflow.json` 的 `e2e.enabled` 控制浏览器验收，启用后用 Midscene 执行开发前确定的用例；`frontendDesign` 是可选的前端 Impeccable 能力，不改变业务规格或验收权威。
+切换 E2E 按环境手册操作。`.matt/workflow.json` 的 `e2e.enabled` 控制浏览器验收，启用后用 Midscene 执行开发前确定的用例。前端工具由前端仓库自行管理，不改变业务规格或验收权威。

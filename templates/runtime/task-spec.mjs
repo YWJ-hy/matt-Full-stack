@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { documentLocations } from './docs.mjs';
 import { digest, json, read, safePath } from './workspace-files.mjs';
@@ -94,6 +94,20 @@ export function integrationIssue(root, task) {
   return null;
 }
 
+export function assertNoBusinessBlock(root, key) {
+  const [, id] = key.split('/');
+  if (!validDirectoryId(id)) return;
+  let dir;
+  try { ({ dir } = specLocation(root, id)); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  if (!existsSync(dir)) return;
+  const text = ['shared.md', 'task.md'].map(name => join(dir, name)).find(path => existsSync(path));
+  const contents = text ? readFileSync(text, 'utf8') : '';
+  const blocked = contents.split(/\r?\n/).filter(line => line.startsWith('Blocked-Task:'))
+    .flatMap(line => line.slice('Blocked-Task:'.length).trim().split(/[ \t]+/u));
+  if (blocked.some(item => canonicalKey(item) === canonicalKey(key))) throw new Error('此任务存在未决业务规则，请架构师核对并更新规格后再批准');
+}
+
 export function taskDocuments(root, key, layout) {
   const [role, id, code, ...rest] = key.split('/');
   if (rest.length || !validDirectoryId(id) || (code !== undefined && !validDirectoryId(code))) return null;
@@ -124,7 +138,7 @@ export function cardRevision(text, record) {
 }
 
 export function handoffInputs(task, cardRecord) {
-  const { key, claimId, tier, basis, ux, inputs, integration, coverage, roleConstraints, documents } = task;
+  const { key, claimId, tier, basis, inputs, integration, coverage, roleConstraints, documents } = task;
   const files = {};
   const revisions = {};
   for (const [name, path] of Object.entries(documents?.files ?? {})) {
@@ -134,7 +148,7 @@ export function handoffInputs(task, cardRecord) {
     files[name] = path;
     revisions[name] = name === 'task' ? cardRevision(text, cardRecord) : digest(text);
   }
-  const packet = { key, claimId, tier, basis, ux, inputs, integration, coverage, roleConstraints, stagePlan: task.stagePlan,
+  const packet = { key, claimId, tier, basis, inputs, integration, coverage, roleConstraints, stagePlan: task.stagePlan,
     documents: documents && { ...documents, files } };
   return { packet, handoffRevision: digest(JSON.stringify({ packet, revisions })) };
 }

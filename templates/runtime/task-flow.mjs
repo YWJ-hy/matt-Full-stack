@@ -97,7 +97,6 @@ export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e }
   if (task.cleanup?.state === 'pending') return next('confirm-cleanup', '由原清理会话核对现场后登记 removed 或 retain');
   if (task.parked && task.status !== 'canceled') return next('takeover', '先 checkpoint 存档读回并停会话。待依赖核实、用户同意后在新会话 takeover；不自动派单');
   if (task.cleanup?.state === 'removed' || task.status === 'canceled') return next('stop', '停止执行，核对遗留事项和回报会话');
-  if (task.designDecision) return next('design-answer', '等待原用户会话确认当前方案修订');
   if (task.status === 'held') return next('resolve-hold', exhausted(task.review)
     ? '审查轮次已耗尽，停止返修和派审。用户明确同意后重新批准时用 --review-extension 登记再审一轮的证据'
     : '核实暂停原因，按授权重新批准后续接原树');
@@ -186,18 +185,17 @@ export function advance(command, options, task, step) {
 }
 
 const stages = { approve: 'approved', claim: 'dispatch', start: 'implementation', deliver: 'verification',
-  hold: 'held', 'design-hold': 'held', park: 'waiting', takeover: 'approved', verify: 'merge', merged: 'cleanup', removed: null, cancel: null };
+  hold: 'held', park: 'waiting', takeover: 'approved', verify: 'merge', merged: 'cleanup', removed: null, cancel: null };
 
 function durations(events) {
   const elapsed = {};
-  let stage, since, resume;
+  let stage, since;
   for (const event of events) {
-    if (!Object.hasOwn(stages, event.command) && !event.stage && event.command !== 'design-answer') continue;
+    if (!Object.hasOwn(stages, event.command) && !event.stage) continue;
     const time = Date.parse(event.time);
     if (stage && time >= since) elapsed[stage] = (elapsed[stage] ?? 0) + time - since;
-    if (event.command === 'design-hold' && stage !== 'held') resume = stage;
     if (event.blocker) stage = event.reviewRound === event.reviewLimit ? 'held' : 'implementation';
-    else stage = event.command === 'design-answer' ? resume : event.stage ?? stages[event.command];
+    else stage = event.stage ?? stages[event.command];
     since = time;
   }
   return elapsed;

@@ -21,7 +21,7 @@ function prepare(root, toolkit) {
   const session = JSON.parse(get(root, '.matt/sessions.json'));
   for (const role of ['frontend', 'backend']) session.roles[role].worktree = true;
   put(root, '.matt/sessions.json', session);
-  const card = 'UX: none 沿用现有交互\n';
+  const card = '沿用现有行为\n';
   put(root, 'spec/fast/task.md', card + '按钮文字改为保存');
   put(root, 'spec/standard/task.md', card + '## 分端职责\n| 键 | 场景 |\n|---|---|\n| backend/standard | S1 支持筛选 |\n');
   put(root, 'spec/repair/task.md', card + '复现：空列表显示异常；修复后显示空状态');

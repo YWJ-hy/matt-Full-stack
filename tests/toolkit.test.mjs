@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import { basename, delimiter, join } from 'node:path';
-import { source, version } from '../src/release.mjs';
+import { managed, source, version } from '../src/release.mjs';
 import { skillSources } from '../src/matt-skills.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
 
@@ -196,206 +196,40 @@ test('仅开发：不安装 E2E 资产，仍可派单；预览和切换模式不
   assert.equal(get(work, 'spec/ticket.md'), spec);
 });
 
-test('Impeccable 可选择不安装；已有前端配置只检测复用且不启用 hook', () => {
-  const disabled = temp('impeccable-off-'); repo(disabled, 'ui', true); repo(disabled, 'api', false);
-  cli(disabled, ['init', '--e2e', 'off', '--impeccable', 'off', '--apply']);
-  assert.deepEqual(JSON.parse(get(disabled, '.matt/workflow.json')).frontendDesign, { provider: 'none', choiceSource: 'explicit', detect: 'review', hooks: false });
-  assert.ok(!existsSync(join(disabled, 'ui/.agents/skills/impeccable')));
-
-  const existing = temp('impeccable-existing-'), ui = repo(existing, 'ui', true); repo(existing, 'api', false);
-  put(ui, '.agents/skills/impeccable/SKILL.md', '# existing skill');
-  put(ui, 'docs/Product.md', '# Product'); put(ui, 'docs/DESIGN.md', '# Design'); put(ui, '.impeccable/config.json', '{}');
-  cli(existing, ['init', '--e2e', 'off', '--apply']);
-  assert.equal(JSON.parse(get(existing, '.matt/workflow.json')).frontendDesign.provider, 'none');
-  assert.equal(get(ui, '.agents/skills/impeccable/SKILL.md'), '# existing skill');
-  assert.equal(get(ui, 'docs/Product.md'), '# Product');
-  assert.ok(!existsSync(join(ui, '.codex/hooks.json')));
-  const plan = JSON.parse(run(existing, process.execPath, ['.matt/runtime/run.mjs', 'plan']));
-  assert.equal(realpathSync.native(plan.impeccable.paths.product), realpathSync.native(join(ui, 'docs/Product.md')));
-  assert.equal(plan.impeccable.paths.design, join(ui, 'docs/DESIGN.md'));
-  assert.equal(plan.impeccable.status, 'partial'); // SKILL.md alone has no launcher
-  assert.equal(plan.impeccable.hooks, false);
-});
-
-test('Impeccable hook 目前固定关闭，非法工作流配置被拒绝', () => {
-  const work = temp('impeccable-hooks-'); repo(work, 'ui', true); repo(work, 'api', false);
-  cli(work, ['init', '--e2e', 'off', '--impeccable', 'off', '--apply']);
-  put(work, '.matt/workflow.json', { e2e: { enabled: false }, frontendDesign: { provider: 'none', hooks: true } });
-  assert.match(cli(work, ['update'], 1), /hooks 当前只能为 false/);
-});
-
-// Exercise the real CLI and process launcher, with an offline replacement for npx.
-function impeccableFixture() {
-  const work = temp('impeccable-install-'), ui = repo(work, 'ui with spaces', true);
+test('升级移除 Impeccable 配置与父层集成，但保留前端仓自有文件', () => {
+  const work = temp('retire-impeccable-'), ui = repo(work, 'ui', true);
   repo(work, 'api', false);
-  const bin = temp('npx-fixture-');
-  put(bin, 'npx.cmd', '@echo off\r\nnode "%~dp0fixture.cjs" %*\r\n');
-  put(bin, 'npx', '#!/bin/sh\nexec node "$(dirname "$0")/fixture.cjs" "$@"\n');
-  chmodSync(join(bin, 'npx'), 0o755);
-  put(bin, 'fixture.cjs', `const fs = require('node:fs');
-    fs.appendFileSync('npx-calls', JSON.stringify(process.argv.slice(2)) + '\\n');
-    if (process.env.FIXTURE_RESULT === 'fail') process.exit(1);
-    if (process.env.FIXTURE_RESULT === 'install') {
-      fs.mkdirSync('.agents/skills/impeccable/scripts', { recursive: true });
-      fs.writeFileSync('.agents/skills/impeccable/SKILL.md', '---\\nmetadata:\\n  version: 4.12.0\\n---\\n');
-      fs.writeFileSync('.agents/skills/impeccable/scripts/impeccable'+(process.platform === 'win32' ? '.cmd' : ''), 'fixture', {mode:0o755});
-      fs.writeFileSync('.agents/skills/impeccable/scripts/VERSION', '0.1.32');
-    }`);
-  const env = { ...process.env };
-  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
-  env[pathKey] = bin + delimiter + env[pathKey];
-  const invoke = (args, outcome = 'fail', status = 0) => {
-    const r = spawnSync(process.execPath, [join(source, 'bin/matt.mjs'), ...args], {
-      cwd: work, env: { ...env, FIXTURE_RESULT: outcome }, encoding: 'utf8', windowsHide: true,
-    });
-    assert.equal(r.status, status, r.error?.message ?? r.stdout + r.stderr);
-    return r.stdout + r.stderr;
-  };
-  return { work, ui, invoke };
-}
-
-test('Impeccable 显式安装先检查冲突，核实 skill 后才保存启用状态，失败可重试', () => {
-  const { work, ui, invoke } = impeccableFixture();
-  const init = ['init', '--e2e', 'off', '--impeccable', 'on'];
-  invoke(init);
-  assert.ok(!existsSync(join(ui, 'npx-calls')));
-  invoke([...init, '--apply'], 'fail', 1);
-  assert.ok(!existsSync(join(work, '.matt/manifest.json')));
-  assert.ok(!existsSync(join(work, '.matt/workflow.json')));
-  cli(work, ['init', '--e2e', 'off', '--impeccable', 'off', '--apply']);
-  const workflow = get(work, '.matt/workflow.json'), manifest = get(work, '.matt/manifest.json');
-  const guide = get(work, '.matt/AI_SETUP.md');
-  put(work, '.matt/AI_SETUP.md', 'local edits');
-  const update = ['update', '--impeccable', 'on', '--apply'];
-  assert.match(invoke(update, 'install', 1), /CONFLICT/);
-  put(work, '.matt/AI_SETUP.md', guide);
-  assert.match(invoke(update, 'no-skill', 1), /SKILL.md/);
-  assert.equal(get(work, '.matt/workflow.json'), workflow);
-  assert.equal(get(work, '.matt/manifest.json'), manifest);
-  assert.match(invoke(update, 'install'), /partial/);
-  assert.equal(JSON.parse(get(work, '.matt/workflow.json')).frontendDesign.provider, 'impeccable');
-  assert.match(invoke(update), /changes=0/);
-  const calls = get(ui, 'npx-calls').trim().split('\n').map(line => JSON.parse(line));
-  assert.equal(calls.length, 3);
-  for (const args of calls) assert.deepEqual(args, ['--yes', 'impeccable@4.11.1', 'install', '--yes', '--providers=codex', '--scope=project', '--no-hooks']);
-});
-
-test('设计资产单独存在时复用，detect:off 和带 BOM 的项目映射可跨升级使用', () => {
-  for (const asset of ['PRODUCT.md', 'DESIGN.md', '.impeccable', '.agents/skills/impeccable']) {
-    const { work, ui, invoke } = impeccableFixture();
-    if (asset.endsWith('.md')) put(ui, asset, 'team asset');
-    else mkdirSync(join(ui, asset), { recursive: true });
-    assert.match(invoke(['init', '--e2e', 'off', '--impeccable', 'on', '--apply'], 'install'), /partial/);
-    assert.ok(existsSync(join(ui, 'npx-calls')));
-    if (asset.endsWith('.md')) assert.equal(get(ui, asset), 'team asset');
-    const path = '.matt/workflow.json', workflow = JSON.parse(get(work, path));
-    workflow.frontendDesign.detect = 'off';
-    put(work, path, workflow);
-    put(work, '.matt/workspace.json', '\uFEFF' + get(work, '.matt/workspace.json'));
-    assert.match(invoke(['update', '--apply']), /changes=0/);
-    const plan = JSON.parse(run(work, process.execPath, ['.matt/runtime/run.mjs', 'plan']));
-    assert.equal(plan.frontendDesign.detect, 'off');
-    assert.equal(plan.impeccable.skill, true);
-    assert.equal(plan.impeccable.versions.installerCli, '4.11.1');
-    assert.equal(plan.impeccable.versions.skill, '4.12.0');
-    assert.equal(plan.impeccable.versions.enginePin, '0.1.32');
-    assert.equal(plan.impeccable.status, 'partial');
+  cli(work, ['init', '--e2e', 'off', '--apply']);
+  const workflow = JSON.parse(get(work, '.matt/workflow.json'));
+  workflow.frontendDesign = { provider: 'impeccable', choiceSource: 'explicit', detect: 'review' };
+  put(work, '.matt/workflow.json', workflow);
+  const manifest = JSON.parse(get(work, '.matt/manifest.json'));
+  const retired = ['.matt/runtime/frontend-design.mjs', '.matt/runtime/design.mjs', '.agents/skills/matt-full-stack/references/frontend-design.md'];
+  for (const file of retired) {
+    const contents = `legacy Impeccable integration fixture: ${file}\n`;
+    put(work, file, contents);
+    manifest.files[file] = { upstream: createHash('sha256').update(contents.replaceAll('\r\n', '\n')).digest('hex') };
   }
-});
-
-test('已有映射损坏时阻止预览和安装，不按技术栈另选前端', () => {
-  const { work, ui, invoke } = impeccableFixture();
-  cli(work, ['init', '--e2e', 'off', '--impeccable', 'off', '--apply']);
-  const workflow = get(work, '.matt/workflow.json');
-  put(work, '.matt/workspace.json', '{"frontend":{"repo":"other"},}');
-  for (const flags of [[], ['--apply']]) assert.match(invoke(['update', '--impeccable', 'on', ...flags], 'install', 1), /workspace\.json/);
-  assert.equal(get(work, '.matt/workflow.json'), workflow);
-  assert.ok(!existsSync(join(ui, 'npx-calls')));
-});
-
-test('升级保留旧选择并要求确认来源，锁定分发内容，关闭时报告已有 hook', () => {
-  const { work, ui, invoke } = impeccableFixture();
-  const path = '.matt/workflow.json';
-  invoke(['init', '--e2e','off','--impeccable','on','--apply'], 'install');
-  const config = JSON.parse(get(work,path));
-  delete config.frontendDesign.choiceSource;
-  put(work,path, config);
-  assert.match(invoke(['update','--apply']), /来源未知/);
-  const plan = () => JSON.parse(run(work, process.execPath, ['.matt/runtime/run.mjs','plan']));
-  assert.equal(plan().frontendDesign.choiceSource, 'unknown');
-  config.frontendDesign.skillDigest = plan().impeccable.versions.skillDigest;
-  put(work,path,config);
-  invoke(['update','--impeccable','on','--apply']);
-  assert.equal(plan().frontendDesign.choiceSource, 'explicit');
-  put(ui,'.agents/skills/impeccable/reference/shape.md','different approval rules');
-  assert.match(invoke(['update','--impeccable','on','--apply'],'fail',1), /skillDigest/);
-  put(ui,'.codex/hooks.json',{hooks:{PostToolUse:[{hooks:[{type:'command',command:'impeccable hook'}]}]}});
-  assert.match(invoke(['update','--impeccable','off','--apply']), /实际运行状态待宿主核实/);
-  assert.equal(plan().impeccable.hooks,true);
-  assert.equal(plan().frontendDesign.provider,'none');
-});
-
-test('设计选择挂起原任务，只接受原用户会话对该问题的答复', () => {
-  const { work } = impeccableFixture();
-  cli(work, ['init', '--e2e', 'off', '--impeccable', 'off', '--apply']);
-  const chat = '11111111-2222-4333-a444-555555555555';
-  const profile = temp('decision-host-'), key = 'frontend/checkout';
-  const cmd = (args, status = 0) => {
-    const r = spawnSync(process.execPath, ['.matt/runtime/tasks.mjs', args[0], key, ...args.slice(1)], { cwd: work, encoding: 'utf8', env: { ...process.env, USERPROFILE: profile, HOME: profile, CODEX_HOME: join(profile, '.codex') } });
-    assert.equal(r.status, status, r.stdout + r.stderr);
-    return status ? r.stderr : JSON.parse(r.stdout);
+  put(work, '.matt/manifest.json', manifest);
+  const owned = {
+    '.agents/skills/impeccable/SKILL.md': '# frontend-owned skill',
+    '.codex/hooks.json': { hooks: { PostToolUse: [{ hooks: [{ type: 'command', command: 'impeccable hook' }] }] } },
+    'PRODUCT.md': '# Frontend product',
+    'DESIGN.md': '# Frontend design',
+    '.impeccable/config.json': { density: 'compact' },
   };
-  cmd(['approve', '--basis', 'spec v1', '--return-to', `codex:${chat}`]);
-  const claimed = cmd(['claim','--at','1','--actor','matt']);
-  cmd(['start','--at','2','--actor','frontend','--claim-id',claimed.claimId]);
-  const pending = cmd(['design-hold','--at','3','--revision','brief-v2','--question','Choose layout','--option','A','--option','B','--recommendation','A is compact','--impact','checkout layout']);
-  assert.equal(pending.status, 'held');
-  const id = pending.designDecision.id;
-  assert.match(cmd(['approve','--at','4','--basis','approved A','--return-to','matt'],1), /待用户/);
-  const file = `.codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-${chat}.jsonl`;
-  const message = { type:'event_msg',payload:{ type:'user_message', message:`${id} B` } };
-  const log = [{ type:'session_meta',payload:{id:chat} },{ type:'event_msg',payload:{type:'agent_message',message:`${id} A`} }];
-  put(profile,file,log.map(x=>JSON.stringify(x)).join('\n'));
-  const answer = ['design-answer','--at','4','--id',id,'--revision','brief-v2','--via','codex'];
-  assert.match(cmd(answer,1),/待用户/);
-  put(profile,file,[...log,message].map(x=>JSON.stringify(x)).join('\n'));
-  const resumed = cmd(answer);
-  assert.equal(resumed.status,'working'); assert.equal(resumed.owner,'frontend');
-  assert.equal(resumed.designDecisions[0].answer,'B');
-  assert.equal(resumed.designDecisions[0].revision,'brief-v2');
-  assert.equal(resumed.claimId,claimed.claimId);
-});
-
-test('设计扫描只读取固定提交或对应摘要的完整补丁，worker 核对实际 checkout', () => {
-  const { work, ui, invoke } = impeccableFixture();
-  put(ui, 'style.css', 'body { color: black; }\n'); snapshot(ui);
-  const sha = run(ui, 'git', ['rev-parse','HEAD']).trim();
-  invoke(['init','--e2e','off','--impeccable','on','--apply'], 'install');
-  const scripts = '.agents/skills/impeccable/scripts';
-  put(ui, `${scripts}/fixture.cjs`, `const fs=require('node:fs'); const [verb,...args]=process.argv.slice(2);
-    if(verb==='engine-probe') console.log('impeccable-engine 0.1.32');
-    if(verb==='context') console.log('RESOLVED_CONTEXT:\\n'+JSON.stringify({repoRoot:process.cwd(),projectRoot:process.cwd(),targetPath:args[1],designPath:'docs/Design.md'},null,2));
-    if(verb==='detect'){const findings=fs.readFileSync(args[1],'utf8').includes('gradient')?[{antipattern:'gradient-text'}]:[];console.log(JSON.stringify(findings));process.exit(findings.length?2:0);}`);
-  put(ui, `${scripts}/impeccable.cmd`, '@echo off\r\nnode "%~dp0fixture.cjs" %*\r\n');
-  put(ui, `${scripts}/impeccable`, '#!/bin/sh\nexec node "$(dirname "$0")/fixture.cjs" "$@"\n'); chmodSync(join(ui,scripts,'impeccable'),0o755);
-  put(ui,'docs/Design.md','# Design');
-  const command = (args,status=0) => run(work,process.execPath,['.matt/runtime/design.mjs',...args],status);
-  const worker = ['context','--checkout',ui,'--sha',sha,'--target','style.css'];
-  assert.equal(JSON.parse(command(worker)).resolved.designPath,join(ui,'docs/Design.md'));
-  const other = join(temp('design-tree-'),'worker'); run(ui,'git',['worktree','add','--detach',other,sha]);
-  assert.match(command(['context','--checkout',other,'--sha',sha,'--target','style.css'],1),/启动器/);
-  put(ui,'style.css','body { color: black; background: linear-gradient(red, blue); }\n');
-  const patchPath=join(work,'change.patch'); run(ui,'git',['diff',`--output=${patchPath}`,sha,'--','style.css']);
-  const digest=createHash('sha256').update(readFileSync(patchPath)).digest('hex');
-  const scan=['review','--sha',sha,'--target','style.css'];
-  assert.equal(JSON.parse(command(scan)).status,'clean');
-  const result=JSON.parse(command([...scan,'--patch',patchPath,'--patch-sha256',digest],2));
-  assert.equal(result.status,'findings'); assert.equal(result.patchSha256,digest);
-  assert.deepEqual(JSON.parse(readFileSync(result.report,'utf8')), [{antipattern:'gradient-text'}]);
-  assert.match(command([...scan,'--patch',patchPath,'--patch-sha256','0'.repeat(64)],1),/未扫描/);
-  const config=JSON.parse(get(work,'.matt/workflow.json'));
-  put(work,'.matt/workflow.json',{...config, frontendDesign:{...config.frontendDesign,detect:'off'}});
-  assert.equal(JSON.parse(command(scan)).status,'skipped');
+  for (const [file, contents] of Object.entries(owned)) put(ui, file, contents);
+  const preview = cli(work, ['update']);
+  assert.match(preview, /remove-retired .*frontend-design\.mjs/);
+  assert.doesNotMatch(preview, /ui\/\.agents|ui\/\.codex|PRODUCT\.md|DESIGN\.md/);
+  assert.equal(JSON.parse(get(work, '.matt/workflow.json')).frontendDesign.provider, 'impeccable');
+  cli(work, ['update', '--apply']);
+  const updated = JSON.parse(get(work, '.matt/workflow.json'));
+  assert.equal(Object.hasOwn(updated, 'frontendDesign'), false);
+  assert.equal(JSON.parse(run(work, process.execPath, ['.matt/runtime/run.mjs', 'plan'])).provider, null);
+  for (const file of retired) assert.equal(existsSync(join(work, file)), false);
+  for (const [file, contents] of Object.entries(owned)) assert.deepEqual(get(ui, file), typeof contents === 'string' ? contents : JSON.stringify(contents, null, 2));
+  assert.match(cli(work, ['update']), /changes=0/);
 });
 
 test('旧 Orca 工作区升级仅清理未改动的受管资产，不自动开启 Midscene', () => {
@@ -803,10 +637,10 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   assert.match(skillPolicy, /^policy:\r?\n  allow_implicit_invocation: false$/m);
   assert.match(get(work, 'AGENTS.md'), /明确调用 `\$matt-full-stack`.*未启用时不运行 `intake`.*新任务不继承[\s\S]*tasks\.mjs intake/);
   assert.match(router, /references\/diagnosis\.md/);
-  assert.match(router, /新功能需求[\s\S]*grilling[\s\S]*交互选择不能与访谈问题混在同一轮/);
+  assert.match(router, /新功能需求[\s\S]*grilling[\s\S]*domain-modeling/);
   assert.match(guide('full'), /\(adr\.md\)/);
-  assert.match(guide('full'), /设计树和轮次[\s\S]*frontier 为空[\s\S]*访谈与交互稿必须分阶段/);
-  assert.match(guide('ux'), /本页不是需求访谈[\s\S]*用户确认规格摘要与共同理解/);
+  assert.match(guide('full'), /设计树和轮次[\s\S]*frontier 为空[\s\S]*需求访谈必须分阶段/);
+  assert.doesNotMatch(JSON.stringify(managed), /ux-review\.mjs|references\/ux\.md/);
   assert.match(guide('claims'), /context <键> --brief/);
   assert.match(guide('claims'), /recovery\.md#验收与收尾/);
   assert.match(guide('recovery'), /## 验收与收尾/);
@@ -848,7 +682,7 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
     if (/^disable-model-invocation: true$/m.test(reference)) assert.ok(!automatic.has(name), `${name} 只能由用户调用`);
     for (const link of reference.matchAll(/\[[^\]]+\]\(([\w./-]+\.md)\)/g)) assert.ok(existsSync(join(source, 'vendor/mattpocock', name, link[1])), `${name}/${link[1]}`);
   }
-  for (const name of ['research', 'prototype', 'pr']) assert.ok(router.includes(`$mattpocock-skills:${name}`), name);
+  for (const name of ['research', 'pr']) assert.ok(router.includes(`$mattpocock-skills:${name}`), name);
   assert.deepEqual(readdirSync(join(work, skills)), ['matt-full-stack']);
 });
 
