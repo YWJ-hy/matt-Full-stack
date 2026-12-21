@@ -53,6 +53,8 @@ node .matt/runtime/t3-team.mjs bind --frontend <前端键> --frontend-revision <
 {"key":"frontend/filters","revision":"<候选>","tests":"<自测证据>","testResult":"passed","patch":{"base":"<起点SHA>","files":["src/filters.ts"]},"reviews":[{"reviewer":"<真实ID>:standards,spec","revision":"<候选>","result":"passed","receipt":"<原始审查回执引用>"}]}
 ```
 
+`tests` 引用同版实际验证证据，包括按本端约定执行的替代验证。只有本端必验项确已通过才能填 `testResult: "passed"`；禁写测试不等于免验，必验项未验证时先补证或向架构师升级，不用 `unchecked` 绕过就绪条件。
+
 未提交时 `revision` 用 `review.mjs prepare` 的 revision，patch 填真实 base 和清单；获准提交且工作树干净时省略 patch，填完整 HEAD。双审分别填两条单轴回执。用 `complete_review({requestId,version,revision,tests,reviewers,standards,spec,evidence})`，reviewers 是上述 reviewer 字符串数组，evidence 是 JSON 相对路径；必要时附 resolved、unchecked。程序验证台账、声明的审查身份、覆盖轴、文件与候选一致性；真实审查执行和结论仍需核实宿主回执。收到 delivered 后停止写代码。
 
 各端只启动、重启或维护获准的本端服务，不接管用户进程或生产环境。已有部署则核实真实标识。`report_ready({requestId,version,revision,service,serviceVersion})` 使用交付后的任务版本、已审候选、服务地址和可核实的同版标识。关闭 E2E 可省略最后两项，全员就绪后直接向架构师报 `not-run`。服务失效用 `withdraw_ready` 带 reason 作废原轮次，恢复同版再上报；代码变化必须先重新获得实施或返修许可。

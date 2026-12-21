@@ -276,20 +276,22 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   assert.equal(mcp('frontend', 'send_to_architect', { requestId: 'blocked', message: '规格已变' }).status, 'submitted');
   put(root, spec, card);
   const revisions = {};
-  function review(role, version, label, reviewer = `review-${label}:standards,spec`) {
+  function review(role, version, label, reviewer = `review-${label}:standards,spec`, testResult = 'passed') {
     const base = run(roots[role], 'git', ['rev-parse', 'HEAD']).trim();
     put(roots[role], 'feature.txt', label);
     const { revision, files } = cli('review', ['prepare', role, '--checkout', roots[role], '--base', base, '--file', 'feature.txt']);
     revisions[label] = revision;
     const evidence = `.matt/reports/${label}/reviews.json`;
-    put(root, evidence, { key: `${role}/filters`, revision, patch: { base, files }, tests: 'suite', testResult: 'passed',
+    const tests = role === 'backend' ? '禁写测试代码，按授权用 HTTP 请求与读回核对 S1' : 'suite';
+    put(root, evidence, { key: `${role}/filters`, revision, patch: { base, files }, tests, testResult,
       reviews: [{ reviewer, result: 'passed', revision, receipt: 'host-review' }] });
-    return mcp(role, 'complete_review', { requestId: `review-${revision}`, evidence, version, revision, tests: 'suite',
+    return mcp(role, 'complete_review', { requestId: `review-${revision}`, evidence, version, revision, tests,
       reviewers: [reviewer], standards: 'checked', spec: 'S1' });
   }
   const ready = (version, label) => ({ requestId: `ready-${label}`, revision: revisions[label] ?? label, version,
     service: `https://${label}.test`, serviceVersion: revisions[label] ?? label });
   assert.match(review('backend', 4, 'self', 'api-thread:standards,spec'), /独立/);
+  assert.match(review('backend', 4, 'missing', undefined, 'unverified'), /缺少同版测试/);
   assert.equal(review('frontend', 4, 'ui1').status, 'delivered');
   put(ui, 'feature.txt', 'changed after review');
   assert.match(mcp('frontend', 'report_ready', ready(5, 'ui1')), /复审/);
@@ -509,6 +511,7 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   assert.doesNotMatch(JSON.stringify(packet), /CodeGraph/);
   assert.match(worker.instruction, /CodeGraph/);
   assert.match(worker.instruction, /最小完整实现.*契约.*测试/);
+  assert.match(worker.instruction, /工程约定优先.*不强制 TDD.*未验证/);
   const begin = ['begin', key, '--at', '3', ...identity, '--evidence', 'receipt', '--worker'];
   assert.match(denied(...begin, 'main'), /独立/);
   call(...begin, 'worker-1');
@@ -519,6 +522,7 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   const reviewInstruction = JSON.parse(run(root, process.execPath, review.task.read)).instruction;
   assert.match(reviewInstruction, /只读/);
   assert.match(reviewInstruction, /仅 Standards.*最小完整实现.*不阻塞/);
+  assert.match(reviewInstruction, /本端测试策略.*证据.*未用 TDD.*不阻塞/);
   const complete = ['complete', key, '--at', '4', ...owner, ...evidence, '--reviewer'];
   assert.match(denied(...complete, 'worker-1:standards,spec'), /独立/);
   put(root, 'spec/filters/task.md', '沿用现有行为\n变更内容');

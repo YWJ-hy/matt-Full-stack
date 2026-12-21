@@ -22,14 +22,15 @@ export function codegraphInstruction(role) {
   const lookup = 'CodeGraph 优先。逐仓在实际工作树根目录核对本树回执，缺回执且有 .codegraph/、CODEGRAPH_DIR 指定目录或 codegraph.json 才查 codegraph status --json .。索引匹配本树和目标版本时先用 codegraph query <符号>、codegraph callers <符号>、codegraph impact <符号> 定位，再读源码核实。未启用、不可用、版本不符或结果不足时用 rg 和源码。';
   if (implementation) {
     const minimal = '最小完整实现：按获批范围、契约和本仓约定核实缺口，依次考虑本仓复用、标准库或原生能力、已装依赖、局部修改，仍不足才新增。不做预留抽象或无关重构，不为少写代码削弱可读性、安全、校验或测试。';
-    return `${lookup}${minimal}仅本树索引可用时，修改后按需 codegraph sync .，再用 codegraph affected <改动文件...> 找回归测试。自测通过且已获本地提交授权时，在独立任务分支仅提交本单改动，否则固定补丁。返修只处理阻塞项，保留上轮版本，不推送或合回。过程证据交回持单方，不在规格目录写通信、日志或逐轮报告。`;
+    const verification = '工程约定优先：按本端任务、仓库指令、角色约束和测试规范核对新增、修改、执行权限，冲突先确认。遵循本仓测试顺序，未要求时不强制 TDD，禁写时不得用临时脚本绕过。按授权用已有测试或行为复验等方式验证，回报依据与证据，缺证据标未验证。';
+    return `${lookup}${minimal}${verification}仅本树索引可用时，修改后按需 codegraph sync .，再用 codegraph affected <改动文件...> 找回归测试。自测通过且已获本地提交授权时，在独立任务分支仅提交本单改动，否则固定补丁。返修只处理阻塞项，保留上轮版本，不推送或合回。过程证据交回持单方，不在规格目录写通信、日志或逐轮报告。`;
   }
   const scope = role === 'architect' ? '只查本项目前后端、项目文档和用户提供的材料。提及旧系统不授权跨项目查找。' : '';
   const evidence = role === 'architect' ? '按仓交回调查 SHA、路径、符号与未核实项，区分文档转述和源码实证。' : '首审独立核实本轴完整差异或补丁，一次报齐，基线索引不能代表候选。局部返修默认增量复审，按原编号验证阻塞项、两版差异及影响范围内的回归；缺原报告、范围不明或风险变化按审查指南升级全审。区分阻塞与建议、返修回归与首审遗漏。';
-  const simplicity = role === 'standards' || role === 'review'
-    ? '仅 Standards 轴检查最小完整实现：核对重复实现、多余抽象或依赖及越界改动。可选简化和风格偏好不阻塞；阻塞须举证违反强制规范、越界或实际风险。'
+  const standards = role === 'standards' || role === 'review'
+    ? '仅 Standards 轴检查最小完整实现：核对重复实现、多余抽象或依赖及越界改动。可选简化和风格偏好不阻塞；阻塞须举证违反强制规范、越界或实际风险。按本端测试策略核实验证证据；合规时未用 TDD 或未新增测试不阻塞，不要求违规补测，关键行为缺证据不得判通过。'
     : '';
-  return `${scope}只读，限用现成索引，禁止初始化或同步索引。${lookup}${evidence}${simplicity}直接返回报告，不在规格目录写过程文件。`;
+  return `${scope}只读，限用现成索引，禁止初始化或同步索引。${lookup}${evidence}${standards}直接返回报告，不在规格目录写过程文件。`;
 }
 
 function object(value, label, allowed) {

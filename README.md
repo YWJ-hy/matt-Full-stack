@@ -27,6 +27,8 @@
 
 **最小完整实现**。启用 Matt 后，架构师优先复用现有业务能力，前后端按[实施规则](templates/matt-full-stack/references/dispatch.md)只补齐获批需求的缺口，不为减少代码行数牺牲契约、安全或测试。[Standards 审查](templates/matt-full-stack/references/review.md)检查重复实现和过度设计，可选简化不阻塞交付。无需额外插件或开关。
 
+**工程约定优先，验证方式自适应**。前后端各自遵循本仓的测试框架、编写顺序和权限，Matt 不统一强制 TDD。例如前端要求先实现后补测，后端禁止编写测试代码，就分别按前端规范补测、在后端用获准的已有测试或接口请求与读回验证。缺少证据的行为标为未验证。业务验收用例仍按档位设计，E2E 执行和脚本编写分别核对授权。
+
 **数据库变更**从个人和团队登记开始，由 Backend 直接请用户确认，再通过 MCP 执行，到异常恢复和上线交接，详见[数据库变更流程](docs/database-workflow.md)。
 
 **单独安装 GitHub 改库登记 skill。** 不用 Matt 的同事可将 `skills/github-db-changes/` 复制到 `~/.codex/skills/`（自定义 `CODEX_HOME` 时用其 `skills/` 目录），在后端仓 `.github/db-changes.json` 配置登记仓，用 GitHub 连接器或已登录的 `gh` 操作。示例：「`$github-db-changes`，任务 ORD-118 要给 `public.orders.status` 增加 cancelled，帮我查冲突并登记本任务」。Matt 工作区只用 `.matt/workflow.json`。本机任务记录仍存于 `.matt/private/db-changes/`，由 Git 忽略。[开关与迁移说明](docs/database-workflow.md#团队-github-登记开关与仓库地址) · [独立 skill](skills/github-db-changes/SKILL.md)
@@ -96,7 +98,7 @@
 | `node .matt/runtime/run.mjs setup <前端端口> <后端端口>` | 初始化或升级：验证模型，再运行隔离夹具的浏览器自测；仅诊断链路可单独运行 `selftest` |
 | `node .matt/runtime/run.mjs doctor` / `test` | 业务验收：检查配置的服务地址或运行项目的 Midscene Test YAML |
 | [父会话工作流](templates/matt-full-stack/SKILL.md) | 按交付物选择工作流。只要调研、审查或 PR 正文就交付后停止 |
-| [实现与修复派单模板](templates/matt-full-stack/references/dispatch.md) | 只向责任端派单，直接按 TDD 开发；审已提交版本或包含未提交文件的完整补丁，不强制提交 |
+| [实现与修复派单模板](templates/matt-full-stack/references/dispatch.md) | 只向责任端派单，按本仓测试策略验证；审已提交版本或包含未提交文件的完整补丁，不强制提交 |
 | [会话配置](AI_SETUP.md#跨工具会话配置) | 按角色配置模型和 worktree，从父目录执行 `node .matt/runtime/sessions.mjs` 输出跨工具派单设置 |
 | [验证记录](VALIDATION.md) | 自动化演练、实际浏览器结果与未验证范围 |
 

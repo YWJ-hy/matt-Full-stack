@@ -428,12 +428,17 @@ test('按角色生成会话计划，切换工具映射并拒绝无效配置', ()
   assert.equal(defaults.spec.freshContext, true);
   const instruction = role => JSON.parse(command([role])).instruction;
   for (const role of ['frontend', 'backend']) {
-    assert.match(instruction(role), /最小完整实现.*本仓.*标准库.*已装依赖.*局部修改.*新增/);
+    const worker = instruction(role);
+    assert.match(worker, /最小完整实现.*本仓.*标准库.*已装依赖.*局部修改.*新增/);
+    assert.match(worker, /工程约定优先.*新增.*修改.*执行.*冲突/);
+    assert.match(worker, /不强制 TDD.*临时脚本.*未验证/);
   }
   for (const role of ['standards', 'review']) {
-    assert.match(instruction(role), /仅 Standards.*重复实现.*抽象.*依赖.*不阻塞/);
+    const reviewer = instruction(role);
+    assert.match(reviewer, /仅 Standards.*重复实现.*抽象.*依赖.*不阻塞/);
+    assert.match(reviewer, /本端测试策略.*证据.*未用 TDD.*不阻塞/);
   }
-  assert.doesNotMatch(instruction('spec'), /最小完整实现|仅 Standards/);
+  assert.doesNotMatch(instruction('spec'), /最小完整实现|仅 Standards|TDD/);
   const path = '.matt/sessions.json';
   const roles = { frontend: { model: '@coding', worktree: true }, spec: { model: 'fixed-model' } };
   put(work, path, { version: 1, roles });
@@ -665,6 +670,16 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   assert.match(guide('full'), /最小完整实现.*领域模型.*维护成本/);
   assert.match(workerPrompt, /最小完整实现.*标准库.*已装依赖.*局部修改.*新增/);
   assert.match(review, /仅 Standards.*最小完整实现.*不阻塞/);
+  assert.match(router, /直接开发.*返修.*工程约定优先/);
+  assert.match(workerPrompt, /工程约定优先.*AGENTS\.md.*roleConstraints.*CI.*冲突/);
+  assert.match(workerPrompt, /先实现后补测.*仅运行已有测试.*不得新增或修改/);
+  assert.match(workerPrompt, /仅在.*允许.*适用.*\$mattpocock-skills:tdd/);
+  assert.match(workerPrompt, /验证方式自适应.*HTTP.*未验证/);
+  assert.doesNotMatch(prompts, /直接按下面的 TDD|先写回归测试，看到失败再修复|最后运行该仓完整测试/);
+  assert.match(prompts, /失败修复段[\s\S]*测试策略.*重跑原复现/);
+  assert.match(review, /仅 Standards.*本端测试策略.*不得要求.*禁写/);
+  assert.match(guide('acceptance'), /业务用例.*测试代码.*脚本.*unverified/);
+  assert.match(guide('t3-team'), /testResult.*passed.*未验证/);
   assert.match(prompts, /续接实现 worker.*instruction.*直接附下方 CodeGraph/);
   for (const guideText of [guide('full'), review]) {
     assert.match(guideText, /instruction.*任务正文/);
