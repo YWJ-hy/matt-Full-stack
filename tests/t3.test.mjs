@@ -508,6 +508,7 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   assert.equal(worker.handoffRevision, state.handoffRevision);
   assert.doesNotMatch(JSON.stringify(packet), /CodeGraph/);
   assert.match(worker.instruction, /CodeGraph/);
+  assert.match(worker.instruction, /最小完整实现.*契约.*测试/);
   const begin = ['begin', key, '--at', '3', ...identity, '--evidence', 'receipt', '--worker'];
   assert.match(denied(...begin, 'main'), /独立/);
   call(...begin, 'worker-1');
@@ -515,7 +516,9 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   const review = call(...prepare(state), 'review', '--input', 'patch');
   assert.deepEqual(review.jobs[0].axes, ['standards', 'spec']);
   assert.equal(review.jobs[0].access, 'read-only');
-  assert.match(JSON.parse(run(root, process.execPath, review.task.read)).instruction, /只读/);
+  const reviewInstruction = JSON.parse(run(root, process.execPath, review.task.read)).instruction;
+  assert.match(reviewInstruction, /只读/);
+  assert.match(reviewInstruction, /仅 Standards.*最小完整实现.*不阻塞/);
   const complete = ['complete', key, '--at', '4', ...owner, ...evidence, '--reviewer'];
   assert.match(denied(...complete, 'worker-1:standards,spec'), /独立/);
   put(root, 'spec/filters/task.md', '沿用现有行为\n变更内容');

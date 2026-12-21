@@ -25,6 +25,8 @@
 
 **日常开发**：环境就绪后，在同一父目录新开需求会话，例如：`$matt-full-stack 让客服能在工单列表领取待处理工单，刷新后仍能看到处理人。`
 
+**最小完整实现**。启用 Matt 后，架构师优先复用现有业务能力，前后端按[实施规则](templates/matt-full-stack/references/dispatch.md)只补齐获批需求的缺口，不为减少代码行数牺牲契约、安全或测试。[Standards 审查](templates/matt-full-stack/references/review.md)检查重复实现和过度设计，可选简化不阻塞交付。无需额外插件或开关。
+
 **数据库变更**从个人和团队登记开始，由 Backend 直接请用户确认，再通过 MCP 执行，到异常恢复和上线交接，详见[数据库变更流程](docs/database-workflow.md)。
 
 **单独安装 GitHub 改库登记 skill。** 不用 Matt 的同事可将 `skills/github-db-changes/` 复制到 `~/.codex/skills/`（自定义 `CODEX_HOME` 时用其 `skills/` 目录），在后端仓 `.github/db-changes.json` 配置登记仓，用 GitHub 连接器或已登录的 `gh` 操作。示例：「`$github-db-changes`，任务 ORD-118 要给 `public.orders.status` 增加 cancelled，帮我查冲突并登记本任务」。Matt 工作区只用 `.matt/workflow.json`。本机任务记录仍存于 `.matt/private/db-changes/`，由 Git 忽略。[开关与迁移说明](docs/database-workflow.md#团队-github-登记开关与仓库地址) · [独立 skill](skills/github-db-changes/SKILL.md)

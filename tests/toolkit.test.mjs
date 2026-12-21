@@ -426,6 +426,14 @@ test('按角色生成会话计划，切换工具映射并拒绝无效配置', ()
   assert.equal(defaults.backend.freshContext, true);
   assert.equal(defaults.standards.access, 'read-only');
   assert.equal(defaults.spec.freshContext, true);
+  const instruction = role => JSON.parse(command([role])).instruction;
+  for (const role of ['frontend', 'backend']) {
+    assert.match(instruction(role), /最小完整实现.*本仓.*标准库.*已装依赖.*局部修改.*新增/);
+  }
+  for (const role of ['standards', 'review']) {
+    assert.match(instruction(role), /仅 Standards.*重复实现.*抽象.*依赖.*不阻塞/);
+  }
+  assert.doesNotMatch(instruction('spec'), /最小完整实现|仅 Standards/);
   const path = '.matt/sessions.json';
   const roles = { frontend: { model: '@coding', worktree: true }, spec: { model: 'fixed-model' } };
   put(work, path, { version: 1, roles });
@@ -654,6 +662,9 @@ test('新建工作区只注册父工作流，随包 skill 及引用完整，其�
   assert.match(workerPrompt, /skipped.*`rg`/);
   assert.match(workerPrompt, /截断.*继续核实/);
   assert.match(workerPrompt, /调查线索.*调查 SHA.*重新调查/);
+  assert.match(guide('full'), /最小完整实现.*领域模型.*维护成本/);
+  assert.match(workerPrompt, /最小完整实现.*标准库.*已装依赖.*局部修改.*新增/);
+  assert.match(review, /仅 Standards.*最小完整实现.*不阻塞/);
   assert.match(prompts, /续接实现 worker.*instruction.*直接附下方 CodeGraph/);
   for (const guideText of [guide('full'), review]) {
     assert.match(guideText, /instruction.*任务正文/);
