@@ -38,13 +38,13 @@ const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 
   'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain', 'park', 'takeover']);
 const commands = {
   sources: ['input', 'include-ignored', 'apply', 'if-revision', 'baseline', 'read', 'materialize', 'check', 'diff'],
-  intake: ['role', 'session', 'if-revision', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
+  intake: ['role', 'session', 'if-revision', 'if-task', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
   pending: [], checkpoint: ['apply', 'if-revision', 'notes-file'], resume: [], issue: ['repo', 'apply', 'close', 'compact', 'if-revision'],
   discover: ['query'], park: ['at', 'actor', 'source', 'limits', 'evidence'], takeover: ['at', 'actor', 'basis', 'return-to', 'item', 'evidence'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
-  audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision', 'for'], migrate: [], approve: approvalFlags,
-  prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', 'approval', ...reviewFlags],
+  audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision', 'for', 'session', 'if-task'], migrate: [], approve: approvalFlags,
+  prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', 'approval', 'target-branch', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
   complete: ['at', 'actor', 'evidence', 'revision', 'handoff', 'tests', 'standards', 'spec', 'reviewer', 'resolved', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
   claim: ['at', 'actor'], sent: ['at', 'actor', 'claim-id', 'evidence'],
@@ -269,6 +269,23 @@ function context(db, ref, options) {
   const receipts = receivingContext(state, history, options);
   const sessions = options.view === 'verify' ? {} : taskSessions(state, options, receipts.worker);
   return { ...state, ...sessions, e2e: { enabled: e2e.enabled, provider: savedProvider(e2e) }, ...receipts };
+}
+
+function conditionalTask(command, result, options, lean) {
+  const { session, 'if-task': previous } = options;
+  const task = command === 'intake' ? result.task : result;
+  if (previous !== undefined && (!session || !options.revision || !/^[a-f0-9]{64}$/.test(previous))) {
+    throw new Error('--if-task 需要 --session、--revision 和同会话 taskRevision');
+  }
+  if (!session || !options.revision) return result;
+  const { version, next, ...content } = task;
+  if (command === 'intake' && content.documents) content.documents = { ...content.documents, specs: undefined };
+  const taskRevision = digest(JSON.stringify([command, required(session, '--session'), lean, result.environmentRevision, content]));
+  const taskReused = previous === taskRevision && (command !== 'intake' || result.reused);
+  if (!taskReused) return { ...result, taskRevision, taskReused };
+  const { key, status, claimId, handoffRevision } = task;
+  const current = { key, version, status, claimId, handoffRevision, next };
+  return command === 'intake' ? { ...result, task: current, taskRevision, taskReused } : { ...current, taskRevision, taskReused };
 }
 
 function intake(ref, options, lean) {
@@ -893,8 +910,11 @@ function main() {
   if (commands[command].includes('host')) values.host = resolveHost(root, values.host);
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
   if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
+  if (command === 'handoff' && (values.session !== undefined || values['if-task'] !== undefined) && (brief || !values.revision)) {
+    throw new Error('交接复用需要 --revision，不与 --brief 混用');
+  }
   if (values['issue-summary'] !== undefined) values['issue-summary'] = issueText(values['issue-summary']);
-  const result = execute(command, positionals, values, lean);
+  let result = execute(command, positionals, values, lean);
   if (['approve', 'dispatch'].includes(command) && result.sourceScope) result.sourceNotice = sourceNotice(root, specLocation(root, result.key.split('/')[1]).dir);
   const teamRevocation = command === 'verify' ? revokeAcceptedTeam(loadLedger().tasks) : undefined;
   const output = value => teamRevocation ? { ...value, teamRevocation } : value;
@@ -902,8 +922,9 @@ function main() {
   if (command === 'checkpoint' && values.apply) result.issueSync = autoSync(positionals[0]);
   if (command === 'prepare' || values['dry-run']) return JSON.stringify(result);
   if (guide) guideTask(command === 'intake' ? result.task : result, values);
+  if (['intake', 'handoff'].includes(command)) result = conditionalTask(command, result, values, lean);
   if (values.view) return JSON.stringify(taskView(output(result), values.view));
-  if (lean) return JSON.stringify(output(leanOutput(command, result)));
+  if (lean) return JSON.stringify(output(leanOutput(command, result, values.for)));
   if (!brief) return encode(output(result)).trimEnd();
   if (reportCommands.has(command)) return JSON.stringify(output(briefReport(result)));
   return JSON.stringify(output(command === 'list' ? result.map(briefTask) : briefTask(result)));
@@ -950,10 +971,12 @@ function execute(command, positionals, values, lean) {
   if (command === 'prepare') {
     if (!['dispatch', 'worker', 'review', 'thread'].includes(values.for)) throw new Error('--for 使用 dispatch|worker|review|thread');
     if (values.for === 'thread' && values.host !== 't3') throw new Error('独立工程会话需要 T3 Code');
+    if (values['target-branch'] && !(values.host === 't3' && values.for === 'review')) throw new Error('--target-branch 仅用于 T3 派审');
     if (values.for !== 'thread' && values.approval !== undefined) throw new Error('--approval 仅用于 --for thread');
     const { state, history } = taskState(loadLedger(), positionals[0], values);
     const { worker } = receivingContext(state, history, values);
     const packet = handoff(state, required(values.revision, '--revision 本次交接修订'));
+    if (values.for === 'review' && values.host === 't3') values.targets = targetReader(values['target-branch'])(state);
     return prepareTask(root, state, worker, packet, values);
   }
   if (command === 'complete' && values['dry-run']) {

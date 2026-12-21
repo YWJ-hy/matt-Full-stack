@@ -221,6 +221,19 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   assert.equal(team(['status']).quality.worker, threads.quality);
   const { id } = team([...bind, '--apply']);
   assert.equal(id, designId);
+  const full = success('backend', 'get_context', { view: 'full' });
+  const delta = { view: 'delta', ifRevision: full.contextRevision };
+  const unchanged = success('backend', 'get_context', delta);
+  assert.equal(unchanged.view, 'delta');
+  assert.equal(unchanged.read, undefined);
+  assert.equal(unchanged.claimId, full.claimId);
+  assert.ok(JSON.stringify(unchanged).length < JSON.stringify(full).length);
+  assert.equal(success('frontend', 'get_context', delta).view, 'full');
+  assert.equal(success('backend', 'get_acceptance_status', delta).view, 'full');
+  assert.equal(success('backend', 'get_context', { view: 'delta', ifRevision: 'lost' }).view, 'full');
+  assert.equal(success('backend', 'get_context', { view: 'brief' }).contextRevision, undefined);
+  assert.match(mcp('backend', 'get_context', { view: 'bad' }), /有效/);
+  assert.match(mcp('backend', 'report_ready', { requestId: 'bad', version: 4, revision: 'r1', view: 'delta' }), /有效/);
   assert.equal(team([...bind, '--apply']).id, id);
   await Promise.all(registrations.map(async ({ projectId, server }) => {
     const pending = promisify(execFile)(server.command, server.args, { cwd: roots[projectId], env: environment(threads[projectId]) });
@@ -260,6 +273,7 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   assert.equal(mcp('frontend', 'send_to_peer', ping).duplicate, true);
   assert.match(mcp('frontend', 'send_to_peer', { ...ping, message: 'changed' }), /已用于/);
   const recovered = mcp('backend', 'get_context', { requestId: 'ping' });
+  assert.deepEqual(success('backend', 'get_context', { ...delta, requestId: 'ping', from: 'frontend' }).incoming, recovered.incoming);
   assert.equal(recovered.teamId, id);
   assert.equal(recovered.incoming.message, ping.message);
   assert.equal(JSON.parse(execute(recovered.read, roots.backend, threads.backend)).claimId, recovered.claimId);
@@ -296,18 +310,28 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   put(ui, 'feature.txt', 'changed after review');
   assert.match(mcp('frontend', 'report_ready', ready(5, 'ui1')), /复审/);
   put(ui, 'feature.txt', 'ui1');
-  assert.equal(success('frontend', 'report_ready', ready(5, 'ui1')).status, 'recorded');
+  const briefReady = success('frontend', 'report_ready', { ...ready(5, 'ui1'), view: 'brief' });
+  assert.equal(briefReady.status, 'recorded');
+  assert.equal(briefReady.readiness, undefined);
+  assert.equal(success('frontend', 'report_ready', ready(5, 'ui1')).duplicate, true);
+  const changed = success('backend', 'get_context', delta);
+  assert.equal(changed.view, 'delta');
+  assert.equal(changed.readiness.frontend.revision, revisions.ui1);
+  assert.equal(changed.defects, undefined);
   assert.match(mcp('frontend', 'report_ready', ready(5, 'wrong')), /同版/);
   assert.equal(review('backend', 4, 'api1').status, 'delivered');
   put(root, 'faults.json', { 'quality-thread': { pendingRequestCount: 1 } });
-  assert.equal(success('backend', 'report_ready', ready(5, 'api1')).status, 'pending');
+  const pendingReady = success('backend', 'report_ready', { ...ready(5, 'api1'), view: 'brief' });
+  assert.equal(pendingReady.status, 'pending');
+  assert.ok(pendingReady.notifications[0].error);
   put(root, 'faults.json', {});
   const first = success('backend', 'report_ready', ready(5, 'api1'));
   assert.equal(first.status, 'submitted');
   assert.equal(success('backend', 'report_ready', { ...ready(5, 'api1'), requestId: 'other' }).status, 'recorded');
   assert.equal(success('quality', 'get_context', { requestId: 'ready-api1' }).incoming.from, 'backend');
   const begin = round => ({ requestId: `begin-${round}`, round, environment: 'staging', deployment: 'deployed versions', evidence: 'service-check' });
-  const initial = success('quality', 'begin_acceptance', begin(first.round.id));
+  const initial = success('quality', 'begin_acceptance', { ...begin(first.round.id), view: 'brief' });
+  const accepting = success('quality', 'get_acceptance_status', { view: 'full' });
   assert.match(mcp('quality', 'begin_acceptance', { ...begin(first.round.id), requestId: 'again' }), /轮次/);
   assert.match(mcp('quality', 'report_acceptance', { requestId: 'false', result: 'passed', round: first.round.id, evidence: 'fake' }), /必须通过/);
   const failedRun = initial.round.batches[0].run;
@@ -321,6 +345,10 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   const assign = { requestId: 'assign', defectId: 'BUG-1', target: 'backend', diagnostician: 'diagnosis-1', diagnosis: '保存接口未写入字段', evidence: 'report' };
   assert.match(mcp('quality', 'assign_fix', { ...assign, diagnostician: threads.quality }), /独立/);
   assert.equal(success('quality', 'assign_fix', assign).phase, 'rework');
+  const rework = success('quality', 'get_acceptance_status', { view: 'delta', ifRevision: accepting.contextRevision });
+  assert.equal(rework.round, null);
+  assert.equal(rework.defects['BUG-1'].state, 'fixing');
+  assert.equal(rework.readiness.backend, undefined);
   const accept = { requestId: 'accept', version: 5, defectId: 'BUG-1', evidence: 'confirmed' };
   assert.match(mcp('frontend', 'accept_fix', accept), /返修授权/);
   assert.equal(success('backend', 'accept_fix', accept).status, 'working');
@@ -345,6 +373,7 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   assert.deepEqual(restoredCalls.map(item => item.notificationStatus).sort(), ['recorded', 'submitted']);
   assert.match(mcp('quality', 'begin_acceptance', begin(retryReady.round.id)), /轮次/);
   const retest = success('quality', 'begin_acceptance', begin(restored.round.id));
+  assert.deepEqual(retest.round.regression, { priority: [{ defectId: 'BUG-1', caseId: 'S1', targets: ['backend'] }], requireAllCases: true });
   for (const batch of retest.round.batches) {
     put(root, `.matt/reports/${batch.run}/observed.txt`, 'fixture');
     observe([batch.run, '--id', 'S1', '--result', 'passed', '--real', '--observed', 'found', '--evidence', 'observed.txt']);
@@ -390,6 +419,11 @@ test('T3 预览、安装与无参数升级：主会话精简接单，配置按�
   assert.equal(existsSync(join(root, '.matt')), false);
   install([...init, '--apply']);
   assert.match(get(root, 'AGENTS.md'), /references\/t3.md/);
+  assert.match(get(root, 'AGENTS.md'), /先预判风险.*摘要确认与实施授权分开/);
+  const guide = name => get(root, `.agents/skills/matt-full-stack/references/${name}.md`);
+  assert.match(guide('tasks'), /T3 轻量只问歧义.*普通先查证.*关键未知或高风险立即转完整访谈/);
+  assert.match(guide('t3'), /普通单端由主会话直接开发.*每仓仍须独立审查/);
+  assert.match(guide('t3'), /完整单（即使关闭 E2E）.*独立 Quality/);
   assert.match(get(root, 'AGENTS.md'), /明确调用 `\$matt-full-stack`.*未启用时不运行 `intake`.*新任务不继承[\s\S]*tasks\.mjs intake/);
   assert.match(get(root, '.agents/skills/matt-full-stack/agents/openai.yaml'), /allow_implicit_invocation: false/);
   assert.match(get(root, '.matt/T3_CODE_SETUP.md'), /--host t3/);
@@ -493,6 +527,36 @@ test('切换宿主保留 Midscene 与历史，切回不覆盖自定义角色', (
   assert.match(install(['update']), /changes=0/);
 });
 
+test('同会话任务增量复用只省略未变材料，交接、状态和角色仍实时核实', () => {
+  const { root, install, call, denied, key, claim } = fixture();
+  install([...init, '--apply']);
+  put(root, 'spec/filters/task.md', '沿用现有行为\n修改筛选文案');
+  const state = claim();
+  call(...state.next.args, '--actor', 'main');
+  const common = [key, '--revision', state.handoffRevision, '--lean'];
+  const args = [...common, '--session', 'main'];
+  const first = call('intake', ...args);
+  const again = ['intake', ...args, '--if-revision', first.environmentRevision, '--if-task', first.taskRevision];
+  assert.equal(call(...again).taskReused, true);
+  assert.equal(call(...again).task.documents, undefined);
+  const worker = call('handoff', ...args, '--for', 'worker');
+  const repeat = ['--if-task', worker.taskRevision, '--for', 'worker'];
+  assert.match(denied('handoff', ...common, ...repeat), /--session/);
+  assert.equal(call('handoff', ...common, '--session', 'other', ...repeat).taskReused, false);
+  assert.equal(call('handoff', ...args, '--for', 'review', '--if-task', worker.taskRevision).taskReused, false);
+  const reused = call('handoff', ...args, ...repeat);
+  assert.equal(reused.taskReused, true);
+  assert.equal(reused.instruction, undefined);
+  assert.equal(reused.claimId, state.claimId);
+  assert.equal(reused.version, 3);
+  call('progress', key, ...owner, '--stage', 'review', '--revision', 'v1', '--blocker', 'R01', '--at', '3', '--evidence', 'report');
+  assert.equal(call('handoff', ...args, ...repeat).review.blockers[0], 'R01');
+  assert.equal(call(...again).taskReused, false);
+  put(root, 'spec/filters/task.md', '不同版本');
+  assert.match(denied('handoff', ...args, ...repeat), /修订已变化/);
+  assert.match(denied(...again), /修订已变化/);
+});
+
 test('委派只传同版交接、登记真实回执、独立派审并拦截自审和过期修订', () => {
   const { root, install, call, denied, key, claim, prepare } = fixture();
   install([...init, '--apply']);
@@ -529,6 +593,69 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   assert.match(denied(...prepare(state), 'review', '--input', 'patch'), /修订已变化/);
   put(root, 'spec/filters/task.md', '沿用现有行为\n修改筛选文案');
   assert.equal(call(...complete, 'review-1:standards,spec').status, 'delivered');
+});
+
+test('T3 复审同基线补丁只比较返修文件，报告缺失、配置或输入变化退回全审', () => {
+  const { root, ui, base, install, invoke, call, denied, key, claim, prepare } = fixture();
+  install([...init, '--apply']);
+  put(root, 'spec/filters/task.md', '沿用现有行为\n修改筛选文案');
+  const state = claim();
+  call(...state.next.args, '--actor', 'main');
+  const patch = () => JSON.parse(invoke('review', ['prepare', 'frontend', '--checkout', ui, '--base', base, '--file', 'README.md', '--file', 'new.txt']));
+  const review = (revision, ...options) => call(...prepare(state), 'review', '--input', revision, ...options).task.reviewScope;
+  put(ui, 'README.md', 'unchanged after first review');
+  put(ui, 'new.txt', 'before\n');
+  const first = patch();
+  const initial = review(first.revision);
+  assert.equal(initial.patch, first.patch);
+  assert.equal(initial.mode, 'full');
+  const path = '.matt/reports/round-1/review.json';
+  const report = { key, revision: first.revision, blockers: ['R01'], basis: initial.basis, evidence: 'test receipt' };
+  put(root, path, report);
+  const block = (version, revision) => call('progress', key, ...owner, '--at', String(version), '--stage', 'review', '--revision', revision, '--blocker', 'R01', '--evidence', path);
+  block(3, first.revision);
+  put(ui, 'new.txt', 'after\n');
+  const second = patch();
+  const status = () => run(ui, 'git', ['status', '--porcelain']);
+  const before = status();
+  const scope = review(second.revision);
+  assert.equal(scope.mode, 'incremental', scope.reason);
+  assert.equal(scope.round, 2);
+  assert.deepEqual(scope.blockers, ['R01']);
+  assert.deepEqual(scope.changedFiles, ['new.txt']);
+  const diff = run(root, process.execPath, scope.diff);
+  assert.match(diff, /-before\n\+after/);
+  assert.doesNotMatch(diff, /README/);
+  assert.equal(status(), before);
+  assert.equal(review(second.revision, '--dual').mode, 'full');
+  assert.equal(review('legacy patch').mode, 'full');
+  assert.equal(review(second.revision, '--target-branch', 'frontend=missing').mode, 'full');
+  put(root, path, { ...report, blockers: [] });
+  assert.equal(review(second.revision).mode, 'full');
+  put(root, path, report);
+  put(root, `.matt/private/reviews/${first.sha256}.patch`, 'tampered');
+  assert.equal(review(second.revision).mode, 'full');
+  assert.match(run(root, process.execPath, scope.diff, 1), /摘要不符/);
+  block(4, second.revision);
+  assert.equal(block(5, 'v3').status, 'held');
+  assert.match(denied(...prepare(state), 'review', '--input', 'v4'), /有效的认领/);
+});
+
+test('T3 提交复审比较连续提交，不把无关提交当作同版返修', () => {
+  const { root, ui, base, install, invoke } = fixture();
+  install([...init, '--apply']);
+  const head = () => run(ui, 'git', ['rev-parse', 'HEAD']).trim();
+  put(ui, 'first.txt', 'first');
+  snapshot(ui);
+  const previous = head();
+  put(ui, 'second.txt', 'second');
+  snapshot(ui);
+  const diff = ['diff', 'frontend', '--checkout', ui, '--base', base, '--previous', previous, '--revision'];
+  const result = invoke('review', [...diff, head()]);
+  assert.equal(result, run(ui, 'git', ['diff', '--binary', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', previous, head(), '--']));
+  assert.match(result, /second.txt/);
+  assert.doesNotMatch(result, /first.txt/);
+  assert.match(invoke('review', [...diff, base], 1), /merge-base/);
 });
 
 test('T3 实施与 Spec 派审沿用同一份分端交接，不另派原始资料', () => {

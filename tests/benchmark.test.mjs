@@ -4,6 +4,29 @@ import { join } from 'node:path';
 import { source } from '../src/release.mjs';
 import { put, run, temp } from './helpers.mjs';
 
+test('T3 专项基准：精简回执不减少审查、返修或验收要求，宿主指标与模拟分开', () => {
+  const dir = temp('usage-t3-');
+  const metrics = { inputTokens: 2380, cachedInputTokens: 1200, outputTokens: 600, agents: 2, elapsedMs: 1234, mcpCalls: 1 };
+  put(dir, 'usage.json', { optimized: { fast: metrics } });
+  const command = [join(source, 'scripts/workflow-benchmark.mjs'), '--t3', '--usage', 'usage.json'];
+  const { baseline, optimized } = JSON.parse(run(dir, process.execPath, command));
+  assert.equal(Object.keys(optimized.scenarios).length, 10);
+  assert.deepEqual(optimized.host.fast, metrics);
+  assert.equal(optimized.total.hostTokens, null);
+  assert.equal(optimized.total.launchedAgents, 0);
+  assert.equal(optimized.scenarios.held.reworks, 2);
+  assert.equal(optimized.scenarios.recheck.reworks, 1);
+  assert.equal(optimized.outcomes.held[0].rounds, 3);
+  assert.equal(optimized.outcomes.acceptance[0].acceptance, 'failed');
+  assert.equal(optimized.outcomes.recheck[0].rounds, 2);
+  assert.equal(optimized.byCommand['e2e-record'].commands, 1);
+  assert.equal(optimized.byRole.reviewer.commands, baseline.byRole.reviewer.commands);
+  assert.equal(optimized.total.recordedAgents, baseline.total.recordedAgents);
+  assert.ok(optimized.total.outputChars < baseline.total.outputChars);
+  put(dir, 'usage.json', { optimized: { fast: { agents: -1 } } });
+  assert.match(run(dir, process.execPath, command, 1), /Token/);
+});
+
 test('工作流基准区分 CLI 输出、模拟回执与宿主用量，五类场景交付条件不变', () => {
   const dir = temp('usage-');
   put(dir, 'usage.json', { optimized: { fast: 1234 } });

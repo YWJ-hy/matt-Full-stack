@@ -14,10 +14,11 @@
 prepare <键> --for dispatch|worker|review --revision <交接修订> --checkout <实际根目录> --base <起始SHA> --scope <职责及场景> --tests <测试边界>
 ```
 
-责任端接单后准备启动，开工后准备派审（另加 `--input <待审SHA或补丁路径和摘要>`）。传 `read` 数组，把 `instruction` 原文写入每位 worker 或 reviewer 的任务正文。返修续接同样传，派审附负责轴。准备不发送、不启动。
+责任端接单后准备启动，开工后准备派审（另加 `--input <待审SHA或补丁路径和摘要>`，T3 补丁优先用 `review.mjs prepare` 的 `revision`）。传 `read` 数组，把 `instruction` 原文写入每位 worker 或 reviewer 的任务正文。返修续接同样传，派审附负责轴。准备不发送、不启动。
 
 - 责任端 `intake <键> --revision <交接修订> --lean`。核对 `claimId`、授权、依赖、证据、`session` 和 `reviewers`。仅补配置用 `context <键> --view worker` 或 `--view review`。
 - 同角色新 worker / reviewer 各运行一次 `node "<tasks.mjs 绝对路径>" handoff <键> --revision <交接修订> --lean`，取得首次认领的 `roleConstraints` 全文（`content: null` 无附加约束），按 `documents.specs` 打开 `relativeFiles` 及引用。已持有同版全文复核时用 `--brief` 替代 `--lean`。
+- T3 同一持单人或 worker 多次核实时，首次在带 `--revision` 的 `intake` 或 `handoff` 加 `--session <ID>`；仍持有该命令同版完整结果才加 `--if-task <taskRevision>`（`intake` 同时加 `--if-revision <environmentRevision>`）。仅 `taskReused:true` 时保留原材料，用实时版本、状态和 next 替换旧值；否则重读本次材料。换角色、换人、压缩或恢复后从全量开始。新 reviewer 不继承此缓存。
 - 修订绑定认领、批准依据、约束及本端规格路径与内容（不含 `delivery.md`）。有 `readiness.sources` 时按[基线指南](sources.md)直接读本端固定原文；实施和 Spec 派审共用该修订，`complete` 和 `progress --blocker` 须加 `--handoff <本轮派审使用的交接修订>`。失效先停，核对变更、授权及复验范围，不自动换版。旧单沿用原约定。
 
 ## 日常派单

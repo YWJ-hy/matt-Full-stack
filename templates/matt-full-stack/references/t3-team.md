@@ -7,7 +7,9 @@
 - 安装会话先按父目录 `.matt/T3_CODE_SETUP.md` 将三个项目同步到 `ready`。安装不授权派单。下列命令在父目录运行，尖括号用实际值替换。`--package` 是需求 ID 或 `需求ID/T1`。`attach-quality`、`bind`、`revoke` 均先预览，核对后原参数加 `--apply`。
 - 每次授权用 `t3_thread_read` 核实架构师会话的完整用户原文，单独保存原始 item 到指定私有文件，含 sourceThreadId、messageId、runId、createdBy、type、status、textTruncated、text。程序用 CLI 最近 100 条比对用户角色、runId 和原文，不能理解授权语义。会话独立核对来源、范围、版本，不用转述、标记或本地文件代替用户批准。
 - 顶层线程首轮只读：核对原始授权、本项目路径、指令、Skill、Hook、MCP 可见性，报告后结束。工程会话另核实 HEAD，用 node 执行首条消息的 `task.read` 数组。未绑定不调用协作 MCP；未收到开工通知不写入。启动参数取返回的 `launch`，按 `session` 或 job 核实 agent/model/effort 并映射到 `modelSelection`，继承项省略。不可用就暂停，不用 `cd`、`create_threads` 或子 Agent 代替顶层会话。
-- 开工、收到通知、上下文压缩或重启后，先 `matt_collaboration.get_context({})`，有 `read` 则用 node 执行，核对团队、角色、审批、同版任务和 `guide`。收到消息传 `{requestId,from}` 核对 `incoming`，只处理仍有效的动作。用 `get_acceptance_status({})` 查当前轮次、服务、缺陷和回执。每次变更工具都带本角色稳定唯一的 `requestId`。只传脱敏内容，不自动回执。
+- 首次、开工、上下文压缩或重启后先 `matt_collaboration.get_context({view:"full"})`，按 `read` 用 node 核对同版交接、团队、权限和本角色指南。收到通知加 `{requestId,from}` 核对本次 `incoming`，不复用上次消息。已有上下文包含验收状态，不重复查询。首次执行 worker 的 `handoff` 可追加 `--session <线程ID>`，同版续查见[同版交接](claims.md#同版交接)。
+- 同会话持有完整结果时，两种读取工具可各自用 `{view:"delta",ifRevision:"上次 contextRevision"}`。`view:full` 整体替换；`view:delta` 顶层字段逐项覆盖（数组和对象整体替换，null 删除），保留未返回的组和原 `read`，每次仍须核对实时状态、权限和交接。只看概况用 `get_acceptance_status({view:"brief"})`，不可作为交接或通过证据。上下文不全、异常或证据不足取全量。
+- 变更默认显式传 `view:"brief"` 和本角色稳定唯一的 `requestId`；保留诊断任务、开验批次和异常，需详情查全量。仅发送脱敏的契约变更、就绪、阻塞、决策、验收和返修等有效事件，不发收到、处理中等回执，不轮询，不转发完整历史。
 
 ## 阶段一：独立设计
 
@@ -47,7 +49,7 @@ node .matt/runtime/t3-team.mjs bind --frontend <前端键> --frontend-revision <
 
 获批规格包括选用的[固定原文及明确决定](sources.md)。Quality 先独立读原文再核对场景。每端与本端 Spec Reviewer 共用绑定交接修订，不扩大业务范围。出现依据冲突或不可读时 `send_to_architect` 升级，不用 `review_blocked` 计入返修。绑定修订失效先停下核对，不以最新文件代替。
 
-仅 `working` 时按[实施](dispatch.md)修改本仓。自测后按[独立审查](review.md)固定候选，`tasks.mjs prepare <键> --for review` 沿用开工参数并加 `--input <固定版本和证据>`。工程端按[宿主工具](t3.md#宿主工具)为每个 job 发起新的只读 Reviewer，不能自审。阻塞用 `review_blocked` 带当前任务 version、候选 revision、blockers、evidence 及已解决的 resolved；保持原审查轮次限制。通过后将宿主真实回执整理为 `.matt/reports/<本轮>/reviews.json`，例如：
+仅 `working` 时按[实施](dispatch.md)修改本仓。自测后按[独立审查](review.md)固定候选，`tasks.mjs prepare <键> --for review` 沿用开工参数并加 `--input <完整SHA或补丁revision>`。工程端按[宿主工具](t3.md#宿主工具)为每个 job 发起新的只读 Reviewer，不能自审。阻塞用 `review_blocked` 带当前任务 version、候选 revision、blockers、[阻塞报告](review.md#返修和试合并)路径 evidence 及已解决的 resolved；保持原审查轮次限制。通过后将宿主真实回执整理为 `.matt/reports/<本轮>/reviews.json`，例如：
 
 ```json
 {"key":"frontend/filters","revision":"<候选>","tests":"<自测证据>","testResult":"passed","patch":{"base":"<起点SHA>","files":["src/filters.ts"]},"reviews":[{"reviewer":"<真实ID>:standards,spec","revision":"<候选>","result":"passed","receipt":"<原始审查回执引用>"}]}
@@ -64,7 +66,7 @@ node .matt/runtime/t3-team.mjs bind --frontend <前端键> --frontend-revision <
 1. 收到组合就绪后先核实第二阶段原文、E2E 配置及执行器、服务、实际版本对、前端指向、测试数据及清理权限。服务不可达用 `service_blocked({requestId,round,serviceRole,reason})` 通知绑定端恢复，不判 Bug。无法验证则 `report_acceptance` 报 `unverified`。不擅自管理服务。
 2. 预检通过用 `begin_acceptance({requestId,round,environment,deployment,evidence})`，round 是当前 `round.id`。使用返回的 `round.batches`，不要再建批次。按[验收](acceptance.md)读取 `e2e-summary` 并 `e2e-record`。同一真实业务操作不重复写；同版同用例的各端批次分别关联真实观察与证据。配置的模型或工具不可用就暂停。
 3. 已记录真实失败后 `report_defect({requestId,round,run,defectId,caseId,steps,expected,evidence})`，同一失败沿用原编号。按返回的 `diagnosis` 和[排障](diagnosis.md)派临时只读 Diagnosis，核对脱敏证据、日志、契约及双仓实现。它不改代码、不派修。Quality 核实回执后 `assign_fix({requestId,defectId,diagnostician,diagnosis,evidence,target})`，target 选 frontend、backend、both、quality（仅测试数据或脚本）或 escalate。根因未证实、预期变化或越权一律升级。未授权或达上限时停止自动派修。
-4. 责任端核实通知和版本，`accept_fix({requestId,defectId,version,evidence})` 成功才在原单修复。重新自测、派审、`complete_review`，恢复服务后 `report_fix_ready` 带 report_ready 同组参数及 defectId。其他端的有效就绪保留。Quality 认领新轮次，重跑原失败及关联用例，全部具名用例均有本轮证据才可通过。
+4. 责任端核实通知和版本，`accept_fix({requestId,defectId,version,evidence})` 成功才在原单修复。重新自测、派审、`complete_review`，恢复服务后 `report_fix_ready` 带 report_ready 同组参数及 defectId。其他端的有效就绪保留。Quality 认领新轮次，按 `round.regression.priority` 先重跑原失败及关联用例，全部具名用例均有本轮证据才可通过。
 5. `report_acceptance({requestId,round,result,evidence})`，result 为 passed、failed 或 unverified。普通可修复失败先走第 3 步；终局结果才通知架构师。架构师读 `acceptance.reports` 逐端核实 `key/candidate/run/report` 后用 `tasks.mjs verify`、`finalize` 收尾，未授权不合入。
 
 ## 中断与撤销

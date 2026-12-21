@@ -6,7 +6,7 @@
 
 **T3 Code 接入**：在业务双仓的共同父目录，请 T3 安装会话按 [T3_CODE_SETUP.md](T3_CODE_SETUP.md) 安装或升级。通过 `--t3-sync` 和宿主工具核对三个项目、补注册 MCP、回读并保存映射，统一预览确认。单独运行 `init|update --host t3 --apply` 只同步文件。按需授权[独立工程与 Quality 会话](templates/matt-full-stack/references/t3-team.md)：先设计用例，再由实际涉及端开发、发起独立审查；全部就绪后通知 Quality 验收、诊断派修和回归，架构师负责决策和最终交付。默认不开 E2E。见 [精简派单](templates/matt-full-stack/references/t3.md)。
 
-**T3 Code 和普通模式默认直接处理**：仅当用户调用 `$matt-full-stack` 或明确要求使用 matt-full-stack 工作流时才为本任务启用，同一任务的后续回答无需重复调用，新任务不继承。启用后，新功能按 `grill-with-docs` 指定的 `grilling` 和 `domain-modeling` 逐轮访谈，用户确认需求摘要后再实施。详见[完整访谈](templates/matt-full-stack/references/full.md#调查并澄清)。
+**T3 Code 和普通模式默认直接处理**：仅当用户调用 `$matt-full-stack` 或明确要求使用 matt-full-stack 工作流时才为本任务启用，同一任务的后续回答无需重复调用，新任务不继承。启用后 T3 新功能先[预判风险](templates/matt-full-stack/references/tasks.md#先按风险分流)，轻量最小确认，普通只问未决选项，完整、风险不明、用户要求完整流程或非 T3 宿主做[完整访谈](templates/matt-full-stack/references/full.md#调查并澄清)。摘要确认不代替开工授权。
 
 打开[工作流配置与文件位置](WORKFLOW_CONFIG.md)，可按要修改的事项查找配置文件、默认值、生效时机和 Git 归属。项目初始化或升级后，也可以直接打开父目录的 `.matt/WORKFLOW_CONFIG.md`。
 
@@ -104,6 +104,6 @@
 
 开发：Node 22.12+。`npm test` 验证安装与升级，成功用例自动清理自己新建的 `.work/` 目录，失败保留现场；设置 `MATT_KEEP_WORK=1` 可全部保留。`npm run test:selftest` 验证隔离链路和接错后端的失败路径；`npm run test:browser` 回归业务验收运行器。两项浏览器测试仍保留 `.work/` 证据，首次安装依赖与 Chromium 需要网络。
 
-`npm run benchmark` 在临时双仓对照拆分与合并命令，覆盖轻量、普通、跨端完整、故障修复和历史续做。不启动实际 Agent；[基准口径与旧版对照](VALIDATION.md#工作流基准)说明如何附加宿主 Token 记录。
+`npm run benchmark` 在临时双仓对照拆分与合并命令；`npm run benchmark:t3` 另测 T3 调度、增量交接、复审及失败验收。不启动实际 Agent；[基准口径与旧版对照](VALIDATION.md#工作流基准)说明如何附加宿主用量。
 
 初始化只在消费父目录注册 `matt-full-stack`。父会话可调用宿主提供的其他 mattpocock skill，例如 `research`、`pr`。插件入口不可用时，只有[随包收录的 8 个 skill](src/matt-skills.mjs) 可从 `vendor/mattpocock/` 读取；其他需宿主提供。[随包参考的上游修订](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823)

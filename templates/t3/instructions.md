@@ -2,7 +2,7 @@ T3 Code 默认按用户要求直接处理，遵循子仓指令。仅当用户为
 
 安装或升级时按工具包最新版 `T3_CODE_SETUP.md` 的自动同步步骤，安装会话负责查询 T3 项目和 MCP、生成 `--t3-sync` 快照、统一预览，获准后补注册并回读。不要要求用户手填 ID，不启动开发会话。
 
-仅启用后，主会话按 `.agents/skills/matt-full-stack/references/t3.md` 协调，用 `node .matt/runtime/tasks.mjs intake --role architect --pending --lean` 接单。新功能先完成 `grilling` 和 `domain-modeling`，用户确认需求摘要后按批准范围派单。只加载本阶段规则，参数查子命令 `--help`。环境配置见 `.matt/T3_CODE_SETUP.md`。
+仅启用后，主会话按 `.agents/skills/matt-full-stack/references/t3.md` 协调，用 `node .matt/runtime/tasks.mjs intake --role architect --pending --lean` 接单。新功能先预判风险，按需澄清，完整单做完整访谈；摘要确认与实施授权分开。只加载本阶段规则，参数查子命令 `--help`。环境配置见 `.matt/T3_CODE_SETUP.md`。
 
 新需求按 `.agents/skills/matt-full-stack/references/sources.md` 固定原文，增量记录范围、决定和工程差异。Quality 先独立读原文再核对覆盖；各端与本端 Spec Reviewer 同源同范围，依据冲突升级，不计代码返修。
 

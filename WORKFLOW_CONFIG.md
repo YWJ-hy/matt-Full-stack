@@ -157,6 +157,10 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 ### 精简回执与同版交接
 
+2.6 起，`intake <键>`、`handoff <键>` 在带 `--revision` 和 `--session` 时返回 `taskRevision`。同会话保有完整结果，再查同一命令可带 `--if-task <taskRevision>`（`intake` 还需 `--if-revision <environmentRevision>`）。`taskReused:true` 只更新任务键、版本、状态、认领、交接修订和下一步；否则替换任务内容。交接过期仍报错。丢失上下文、换执行者、换审查轮次都重新取全文，不在磁盘缓存正文。
+
+T3 MCP 不传 `view` 保留原格式。`get_context` / `get_acceptance_status` 首次用 `view:full`，之后同一调用方、同一工具、持有完整结果时用 `view:delta` 和 `ifRevision`（上次 `contextRevision`）。全量整份替换；增量按顶层字段覆盖，null 删除，`incoming` 只看本次，保留未返回的组，审批、身份或绑定不匹配不复用。每次检查实时授权和交接。`brief` 只看概况，不作为增量基线。变更工具显式用 `view:brief` 缩短回执；异常保留详情，切换返回格式不改变幂等键或原始事件。
+
 1.40 起无需新增配置，旧命令、默认输出、交接修订和已有账本继续有效。工具参数从对应子命令 `--help` 获取，日常不读 `.matt/runtime/` 的实现。以下简写从共同父目录运行，以 `node .matt/runtime/tasks.mjs` 开头。
 
 - `intake`、`handoff`、`check`、`context`、`summary` 可加 `--lean`。保留固定角色正文与业务依据；`relativeFiles` 相对 `specs`，`roleScenes` 按端列场景，`sceneCases` 按场景列用例，空依赖列表可能省略。精简和完整环境的复用修订分开。需要原字段时去掉开关，不与 `--brief` 混用。
@@ -164,7 +168,7 @@ node .matt/runtime/tasks.mjs history orders --stage review
 - `prepare <键> --for dispatch|worker|review` 按父层 `references/claims.md` 准备同版材料，不派发。`complete --dry-run` 复用交付检查但不更新版本。检查不代表验收、批准或测试。
 - 分档实现单按 `references/review.md` 合并同一候选的两轴报告。仍阻塞时用 `progress --stage review --revision <SHA或补丁摘要>`，重复 `--blocker <ID>` 列全阻塞，逐项 `--resolved <ID>` 关闭上轮问题。通过时直接 `complete` 并逐项 `--resolved`。`context <键> --view review` 可查上轮 `review` 的版本、证据、问题和轮次。三轮仍阻塞自动 `held`，用户明确同意后重新批准时加 `--review-extension <证据>` 仅续一轮。
 - 升级无需改配置。只登记 `--stage review` 不计轮，运行器不从旧的阶段或返修记录推算轮次。在途任务先人工核对已有报告和累计轮次，已到上限就暂停，不因升级重新获得三轮。
-- `node .matt/runtime/review.mjs <prepare|check|worktree|merge> --help` 分别给出补丁制备、同版复核、隔离树与合并预检入参。仅处理明确指定的文件，路径用仓内相对路径和 `/`，补丁留在 `.matt/private/reviews/`。合并检查依赖 Git 的 `merge-tree --write-tree`，不支持时使用隔离试合并。不合回、不清理用户工作树。
+- `node .matt/runtime/review.mjs <prepare|check|diff|worktree|merge> --help` 分别给出补丁制备、同版复核、版本差异、隔离树与合并预检入参。补丁和回执留在 `.matt/private/reviews/`。T3 `prepare --for review --input <完整SHA或补丁revision>` 给出 `task.reviewScope`。上轮阻塞报告按 `references/review.md` 保留 `key`、`revision`、`basis` 和 `blockers`。变更基线、目标或配置、旧单缺资料和不可比较的差异均提示全审，不重置轮次。合并检查依赖 Git 的 `merge-tree --write-tree`，不支持时使用隔离试合并。不合回、不清理用户工作树。
 
 在共同父目录用 `node .matt/runtime/tasks.mjs` 执行以下子命令。旧索引可继续使用，原命令默认输出不变。
 

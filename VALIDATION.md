@@ -1,5 +1,15 @@
 # 验证记录 · matt-Full-stack
 
+## 2.6.0 · T3 按风险调度与增量交接
+
+`npm test` 101 项通过，无跳过。临时双仓从 2.5.0 升级：在途任务保留首轮阻塞 `R01`，原交接修订验证通过，任务卡、索引、历史和 T3 角色配置内容未变，再次预览 `changes=0`。没有升级实际业务工作区或变更宿主 MCP 注册。
+
+Node 22.14.0，以 `09be597`（2.5.0）的归档目录为 `--baseline`，运行 `npm run --silent benchmark:t3 -- --baseline <旧版目录>`。十个模拟场景的 `tasks.mjs` 调用从 190 降到 180 次，输出从 154,667 降到 146,580 字符（约 5.2%）。两侧记录的返修均为 3 次，各任务状态、验收结果和审查轮次一致。9 个场景输出减少；三轮仍阻塞场景因携带两版比较材料多 427 字符。路径长度会影响结果。这不是实际 Token 或费用降幅。
+
+`npm run --silent benchmark:t3` 不传旧目录时，用当前版本的两种调用方式对照。覆盖 `fast`、`standard`、`full`、`repair`、`resume`、`cross`、`diagnosis`、`recheck`、`acceptance`、`held`。T3 两侧均使用精简接单、固定交接、验收视图；优化侧按条件复用待办、覆盖检查和任务材料，直接用 checkpoint 预览收尾。`recheck`、`held` 用临时 Git 补丁及模拟阻塞报告检查返修范围；`acceptance` 记录模拟失败，不冒充通过。`outcomes` 逐键对照交付状态、验收和轮次。模拟仅覆盖 CLI 环节，不执行实际访谈、调查、模型调用、浏览器操作或真实 T3 会话；`recordedAgents` 只统计账本可见的模拟身份，不是完整团队人数。MCP 增量、异常、组合验收、诊断派修和回归另由 `tests/t3.test.mjs` 用本地模拟宿主验证。
+
+真实开销在同模型、同输入、同测试和审查要求下另行采集。`npm run --silent benchmark:t3 -- --usage <本地JSON>` 可导入宿主记录，示例 `{"optimized":{"fast":{"hostTokens":1200,"inputTokens":1000,"cachedInputTokens":600,"outputTokens":200,"reasoningTokens":50,"agents":1,"mcpCalls":0,"confirmations":1,"elapsedMs":9000,"reworks":0}}}`。两组用 `baseline` 和 `optimized`；字段均可省略，整数简写仍指总 Token。只填实测非负整数，不提供对话、凭据或业务资料。按场景在 `host` 中查看；缓存和推理可能已计入其他字段，不相加推算总量。尚无真实宿主用量。
+
 ## 原始资料基线与分端审查
 
 macOS、Node 22.14.0，`npm test` 97 项通过，无跳过。临时双仓覆盖混合 Git 引用与原样快照、预览后变更、外部仓库映射、旧版还原、资源关联、快照损坏、原文分配、用例依据、口述需求和旧规格兼容。用 T3 派单命令分别读取实现与审查交接，核对两者的修订、角色约束、文档和分端原文范围一致；过期修订不能登记交付或代码返修。

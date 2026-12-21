@@ -178,7 +178,13 @@ export function workflowEvent(team, role, name, args, tasks, notify) {
     round.batches = Object.values(tasks).map(({ key, candidate }) => ({ key, candidate,
       ...prepareBatch(workspace, key, { candidate, deployment: args.deployment, team: { id: team.id, round: round.id } }, verificationContext) }));
     team.phase = 'accepting';
-    for (const defect of Object.values(team.defects)) if (defect.state === 'ready_for_retest') defect.state = 'retesting';
+    const regression = [];
+    for (const defect of Object.values(team.defects)) {
+      if (defect.state !== 'ready_for_retest') continue;
+      defect.state = 'retesting';
+      regression.push({ defectId: defect.defectId, caseId: defect.caseId, targets: defect.targets });
+    }
+    if (regression.length) round.regression = { priority: regression, requireAllCases: true };
     return;
   }
   if (name === 'assign_fix') return diagnose(team, tasks, args, notify);

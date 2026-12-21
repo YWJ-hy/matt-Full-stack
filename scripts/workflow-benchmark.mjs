@@ -5,27 +5,40 @@ import { parseArgs } from 'node:util';
 import { source } from '../src/release.mjs';
 import { get, put, repo, run, snapshot, temp } from '../tests/helpers.mjs';
 
+const { values } = parseArgs({ options: { usage: { type: 'string' }, baseline: { type: 'string' }, 'same-flow': { type: 'boolean' }, t3: { type: 'boolean' } } });
 const names = ['fast', 'standard', 'full', 'repair', 'resume'];
-const { values } = parseArgs({ options: { usage: { type: 'string' }, baseline: { type: 'string' }, 'same-flow': { type: 'boolean' } } });
+if (values.t3) names.push('cross', 'diagnosis', 'recheck', 'acceptance', 'held');
+const hostFields = ['hostTokens', 'inputTokens', 'cachedInputTokens', 'outputTokens', 'reasoningTokens', 'agents', 'mcpCalls', 'confirmations', 'elapsedMs', 'reworks'];
+const count = value => Number.isSafeInteger(value) && value >= 0;
 const usage = values.usage ? JSON.parse(readFileSync(values.usage, 'utf8')) : {};
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 if (!object(usage) || Object.entries(usage).some(([mode, items]) => !['baseline', 'optimized'].includes(mode) ||
-  !object(items) || Object.entries(items).some(([name, count]) => !names.includes(name) || !Number.isSafeInteger(count) || count < 0))) {
+  !object(items) || Object.entries(items).some(([name, entry]) => !names.includes(name) || !(count(entry) || values.t3 && object(entry) &&
+    Object.entries(entry).every(([field, value]) => hostFields.includes(field) && count(value)))))) {
   throw new Error('宿主 Token 用量应为按 baseline/optimized、场景名提供的非负整数');
 }
 
 function prepare(root, toolkit) {
   snapshot(repo(root, 'ui', true));
   snapshot(repo(root, 'api', false));
-  run(root, process.execPath, [join(toolkit, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off']);
-  const session = JSON.parse(get(root, '.matt/sessions.json'));
-  for (const role of ['frontend', 'backend']) session.roles[role].worktree = true;
-  put(root, '.matt/sessions.json', session);
+  run(root, process.execPath, [join(toolkit, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off', ...values.t3 ? ['--host', 't3'] : []]);
+  if (!values.t3) {
+    const session = JSON.parse(get(root, '.matt/sessions.json'));
+    for (const role of ['frontend', 'backend']) session.roles[role].worktree = true;
+    put(root, '.matt/sessions.json', session);
+  }
   const card = '沿用现有行为\n';
   put(root, 'spec/fast/task.md', card + '按钮文字改为保存');
   put(root, 'spec/standard/task.md', card + '## 分端职责\n| 键 | 场景 |\n|---|---|\n| backend/standard | S1 支持筛选 |\n');
   put(root, 'spec/repair/task.md', card + '复现：空列表显示异常；修复后显示空状态');
   put(root, 'spec/resume/task.md', card + '继续已批准的文案修改');
+  if (values.t3) {
+    for (const id of ['cross', 'diagnosis']) put(root, `spec/${id}/task.md`, card +
+      `## 分端职责\n| 键 | 场景 |\n|---|---|\n| backend/${id} | S1 查询 |\n| frontend/${id} | S1 展示 |`);
+    for (const id of ['recheck', 'held']) put(root, `spec/${id}/task.md`, card + '修复空状态');
+    put(root, 'spec/acceptance/task.md', get(root, 'spec/_templates/standard.md').split('## 分端职责')[0].trimEnd() +
+      '\n| C1 | 查询 | 出现结果 |\n' + card + '## 分端职责\n| 键 | 场景 |\n|---|---|\n| frontend/acceptance | S1 查询 |');
+  }
   const scenes = Array.from({ length: 12 }, (_, index) => `S${index + 1}`);
   const template = (name, rows) => get(root, `spec/_templates/${name}.md`).replace(/^(\|[-|]+\|)\r?$/m, `$1\n${rows.join('\n')}`);
   const current = template('shared', []).includes('Coverage: v2');
@@ -68,22 +81,83 @@ function deliver(call, id, role, optimized) {
   return key;
 }
 
+function t3Deliver(root, call, id, role, lean) {
+  const key = `${role}/${id}`;
+  const tier = ['standard', 'cross', 'diagnosis', 'acceptance'].includes(id) ? 'standard' : id === 'full' ? 'full' : 'fast';
+  const owner = ['--actor', 'main', '--brief'];
+  const claim = call('dispatch', key, '--tier', tier, ...owner, '--basis', 'fixture approval', '--return-to', 'main', '--guide',
+    ...id === 'diagnosis' ? ['--agent', `diagnosis-${role}`] : []);
+  const revision = ['--revision', claim.handoffRevision];
+  const checkout = join(root, role === 'backend' ? 'api' : 'ui');
+  const base = run(checkout, 'git', ['rev-parse', 'HEAD']).trim();
+  const prepare = ['prepare', key, ...revision, '--checkout', checkout, '--base', base, '--scope', id, '--tests', 'suite', '--for'];
+  const delegated = tier === 'full' || role === 'frontend' && ['cross', 'diagnosis'].includes(id);
+  const start = (command, version, ...extra) => call(command, key, ...owner, '--at', String(version), '--claim-id', claim.claimId, ...extra);
+  let state = start(delegated ? 'begin' : 'start', claim.version);
+  if (delegated) {
+    const worker = call(...prepare, 'worker');
+    assert.equal(call.as('worker', ...worker.task.read.slice(1)).claimId, claim.claimId);
+    state = start('begin', state.version, '--worker', `worker-${role}`, '--evidence', 'fixture launch');
+  }
+  const args = ['intake', key, ...revision, '--session', 'main'];
+  const first = call(...args);
+  if (tier === 'full') state = call('progress', key, ...owner, '--at', String(state.version), '--contract', first.task.readiness.contract.digest, '--evidence', 'contract');
+  if (['diagnosis', 'repair'].includes(id)) state = call('progress', key, ...owner, '--at', String(state.version), '--stage', 'test', '--evidence', 'fixture reproduction');
+  const current = call(...args, '--if-revision', first.environmentRevision, ...lean ? ['--if-task', first.taskRevision] : []);
+  assert.equal(current.task.version, state.version);
+  if (lean && tier !== 'full' && !['diagnosis', 'repair'].includes(id)) assert.equal(current.taskReused, true);
+  for (let round = 1; round <= 3; round++) {
+    const recheck = id === 'held' || id === 'recheck';
+    let input = `fixture-${round}`;
+    if (recheck) {
+      put(checkout, `${id}.txt`, `round ${round}\n`);
+      input = JSON.parse(run(root, process.execPath, ['.matt/runtime/review.mjs', 'prepare', role, '--checkout', checkout,
+        '--base', base, '--file', `${id}.txt`])).revision;
+    }
+    const packet = call(...prepare, 'review', '--input', input);
+    if (lean && round > 1) {
+      assert.equal(packet.task.reviewScope.mode, 'incremental');
+      assert.deepEqual(packet.task.reviewScope.changedFiles, [`${id}.txt`]);
+    }
+    assert.equal(packet.jobs.length, tier === 'full' ? 2 : 1);
+    const reviewers = packet.jobs.flatMap(job => {
+      assert.equal(call.as('reviewer', ...packet.task.read.slice(1)).version, state.version);
+      return ['--reviewer', `review-${role}-${job.role}-${round}:${job.axes.join(',')}`];
+    });
+    const candidate = [key, ...owner, '--at', String(state.version), '--revision', input, '--handoff', claim.handoffRevision];
+    if (id === 'held' || id === 'recheck' && round === 1) {
+      const report = `.matt/reports/${id}-${round}/review.json`;
+      put(root, report, { key, revision: input, basis: packet.task.reviewScope?.basis, blockers: ['R01'], evidence: 'fixture' });
+      state = call('progress', ...candidate, '--stage', 'review', '--blocker', 'R01', '--evidence', report);
+      assert.equal(state.review.round, round);
+      continue;
+    }
+    state = call('complete', ...candidate, ...reviewers, '--tests', 'suite', '--spec', 'S1', '--standards', 'ok', '--evidence', 'fixture review', ...round > 1 ? ['--resolved', 'R01'] : []);
+    break;
+  }
+  assert.equal(state.status, id === 'held' ? 'held' : 'delivered');
+  return key;
+}
+
 function measure(mode, toolkit) {
   const lean = mode === 'optimized';
   const optimized = lean || values['same-flow'];
   const root = temp('benchmark-');
   const raw = (...args) => run(root, process.execPath, ['.matt/runtime/tasks.mjs', ...args]).trim();
   const scenarios = {};
-  const byCommand = {}, byRole = {};
+  const byCommand = {}, byRole = {}, host = {}, outcomes = {};
   try {
     prepare(root, toolkit);
     let previous;
     for (const name of names) {
-      const metrics = { commands: 0, outputChars: 0, launchedAgents: 0, hostTokens: usage[mode]?.[name] ?? null };
+      const entry = usage[mode]?.[name];
+      if (values.t3) host[name] = object(entry) ? entry : entry === undefined ? null : { hostTokens: entry };
+      const metrics = { commands: 0, outputChars: 0, launchedAgents: 0, hostTokens: (object(entry) ? entry.hostTokens : entry) ?? null };
+      if (name === 'acceptance') run(root, process.execPath, [join(toolkit, 'bin/matt.mjs'), 'update', '--apply', '--e2e', 'on', '--e2e-provider', 't3']);
       const call = (...args) => call.as('architect', ...args);
       call.as = (role, ...args) => {
-        if (lean && ['intake', 'check', 'handoff'].includes(args[0])) args.push('--lean');
-        if (lean && args[0] === 'context') args.push('--view', 'verify');
+        if ((lean || values.t3) && ['intake', 'check', 'handoff'].includes(args[0]) && !args.includes('--lean')) args.push('--lean');
+        if ((lean || values.t3) && args[0] === 'context') args.push('--view', 'verify');
         const output = raw(...args);
         const size = [...output].length;
         for (const row of [metrics, byCommand[args[0]] ??= { commands: 0, outputChars: 0 }, byRole[role] ??= { commands: 0, outputChars: 0 }]) {
@@ -106,20 +180,37 @@ function measure(mode, toolkit) {
         raw('checkpoint', name, '--apply');
         assert.equal(call('resume', name, '--brief').progress.phase, '待派单');
       }
-      const roles = name === 'full' ? ['backend', 'frontend'] : [name === 'standard' ? 'backend' : 'frontend'];
-      const keys = roles.map(role => deliver(call, name, role, optimized));
+      const roles = ['full', 'cross', 'diagnosis'].includes(name) ? ['backend', 'frontend'] : [name === 'standard' ? 'backend' : 'frontend'];
+      const keys = roles.map(role => values.t3 ? t3Deliver(root, call, name, role, lean) : deliver(call, name, role, optimized));
       for (const key of keys) {
         const task = call('context', key);
-        call('verify', key, '--actor', 'architect', '--candidate', task.candidate, '--at', String(task.version), '--result', 'not-run', '--evidence', 'E2E off', '--brief');
+        if (name === 'held') {
+          assert.equal(task.status, 'held');
+          continue;
+        }
+        if (name === 'acceptance') {
+          const batch = call.as('quality', 'e2e-prepare', key, '--candidate', task.candidate, '--deployment', 'fixture');
+          call.as('quality', 'e2e-record', batch.run, '--id', 'C1', '--result', 'failed', '--observed', 'fixture failure');
+          assert.equal(call.as('quality', 'e2e-summary', batch.run).result, 'failed');
+          call('verify', key, '--actor', 'main', '--candidate', task.candidate, '--at', String(task.version), '--result', 'failed', '--run', batch.run, '--evidence', batch.report, '--brief');
+          continue;
+        }
+        call('verify', key, '--actor', values.t3 ? 'main' : 'architect', '--candidate', task.candidate, '--at', String(task.version), '--result', 'not-run', '--evidence', 'E2E off', '--brief');
       }
       if (!optimized) call('finalize', name, '--brief');
       const preview = call('checkpoint', name, '--brief');
-      assert.equal(preview.progress.delivered, roles.length);
-      assert.equal(preview.progress.notRun, roles.length);
+      assert.equal(preview.progress.delivered, name === 'held' ? 0 : roles.length);
+      assert.equal(preview.progress.notRun, ['held', 'acceptance'].includes(name) ? 0 : roles.length);
       assert.equal(preview.progress.passed, 0);
       const confirm = optimized ? ['--if-revision', preview.previewRevision] : [];
       assert.equal(call('checkpoint', name, '--apply', '--brief', ...confirm).readBack, true);
-      metrics.recordedAgents = JSON.parse(raw('finalize', name)).metrics.recordedAgents;
+      const report = JSON.parse(raw('finalize', name));
+      metrics.recordedAgents = report.metrics.recordedAgents;
+      if (values.t3) {
+        metrics.reworks = report.metrics.reworks;
+        outcomes[name] = report.tasks.map(task => ({ key: task.key, status: task.implementation, acceptance: task.acceptance,
+          rounds: task.review?.round ?? task.delivery?.reviewRound }));
+      }
       scenarios[name] = metrics;
     }
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 3 }); }
@@ -128,7 +219,10 @@ function measure(mode, toolkit) {
     const counts = Object.values(scenarios).map(item => item[field]);
     total[field] = counts.includes(null) ? null : counts.reduce((sum, value) => sum + value, 0);
   }
-  return { version: JSON.parse(get(toolkit, 'package.json')).version, scenarios, total, byCommand, byRole };
+  return { version: JSON.parse(get(toolkit, 'package.json')).version, scenarios, total, byCommand, byRole, ...values.t3 && { host, outcomes } };
 }
 
-console.log(JSON.stringify({ baseline: measure('baseline', resolve(values.baseline ?? source)), optimized: measure('optimized', source) }, null, 2));
+const baseline = measure('baseline', resolve(values.baseline ?? source));
+const optimized = measure('optimized', source);
+if (values.t3) assert.deepEqual(optimized.outcomes, baseline.outcomes);
+console.log(JSON.stringify({ baseline, optimized }, null, 2));
