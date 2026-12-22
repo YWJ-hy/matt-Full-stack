@@ -21,7 +21,7 @@ export function codegraphInstruction(role) {
   if (!implementation && role !== 'architect' && role !== 'review' && !reviewRoles.includes(role)) return;
   const lookup = 'CodeGraph 优先：逐仓在实际树根核对回执；缺回执且有 .codegraph/、CODEGRAPH_DIR 目录或 codegraph.json 才查 codegraph status --json .。本树同版索引用 codegraph query、callers、impact 定位并读源码；未启用、不可用、异版或不足用 rg 和源码。';
   if (implementation) {
-    const minimal = '最小完整实现：按获批范围、契约和本仓约定核实缺口，依次考虑本仓复用、标准库或原生能力、已装依赖、局部修改，仍不足才新增。不做预留抽象或无关重构，不为少写代码削弱可读性、安全、校验或测试。';
+    const minimal = '最小完整实现：按获批范围、契约和本仓约定核实缺口，依次考虑本仓复用、标准库或原生能力、已装依赖、局部修改，仍不足才新增。不做预留抽象或无关重构，不为少写代码削弱可读性、安全、校验或测试。数据模型、权限、事务边界或业务语义缺失或需变更时暂停相关实现，带场景、证据和影响交架构师决定。';
     const verification = '工程约定优先：按本端任务、仓库指令、角色约束和测试规范核对新增、修改、执行权限，冲突先确认。遵循本仓测试顺序，未要求时不强制 TDD，禁写时不得用临时脚本绕过。按授权用已有测试或行为复验等方式验证，回报依据与证据，缺证据标未验证。';
     return `${lookup}${minimal}${verification}仅本树索引可用时，修改后按需 codegraph sync .，再用 codegraph affected <改动文件...> 找回归测试。自测通过且已获本地提交授权时，在独立任务分支仅提交本单改动，否则固定补丁。返修只处理阻塞项，保留上轮版本，不推送或合回。过程证据交回持单方，不在规格目录写通信、日志或逐轮报告。`;
   }
@@ -47,12 +47,14 @@ function load(file) {
   catch { throw new Error(`${file} 的 JSON 格式无效`); }
 }
 
-function roleSettings(value, label, implementation = false) {
+function roleSettings(value, label, t3, role = label) {
   const keys = [...launchKeys, 'worktree'];
-  if (implementation) keys.push('reviewers', 'implementationMode');
+  if (repoRoles.includes(role)) keys.push('reviewers', 'implementationMode');
+  if (role === 'spec') keys.push('full');
   if (label === 'quality') keys.push('e2e');
   const settings = object(value, label, keys);
   checkLaunch(settings, label);
+  if (settings.full !== undefined) checkLaunch(object(settings.full, `${label}.full`, t3 ? launchKeys : ['model']), `${label}.full`);
   if (settings.e2e !== undefined) checkLaunch(object(settings.e2e, 'quality.e2e', launchKeys), 'quality.e2e');
   if (settings.implementationMode !== undefined && !['auto', 'worker', 'direct'].includes(settings.implementationMode)) {
     throw new Error(`${label}.implementationMode 使用 auto、worker 或 direct`);
@@ -60,7 +62,7 @@ function roleSettings(value, label, implementation = false) {
   if (settings.worktree !== undefined && typeof settings.worktree !== 'boolean') throw new Error(`${label} 需要布尔 worktree`);
   if (settings.reviewers !== undefined) {
     const reviewers = object(settings.reviewers, `${label}.reviewers`, reviewRoles);
-    for (const [axis, choices] of Object.entries(reviewers)) roleSettings(choices, `${label}.reviewers.${axis}`);
+    for (const [axis, choices] of Object.entries(reviewers)) roleSettings(choices, `${label}.reviewers.${axis}`, t3, axis);
   }
   return settings;
 }
@@ -105,7 +107,7 @@ function sessionSettings(t3 = isT3(workspace)) {
   if (config.version !== 1) throw new Error('需要 sessions.json version 1');
   object(config.roles, 'roles', t3 ? teamRoles : [...defaultRoles, ...legacyRoles]);
   for (const role of t3 ? teamRoles : defaultRoles) {
-    if (Object.hasOwn(config.roles, role)) roleSettings(config.roles[role], role, repoRoles.includes(role));
+    if (Object.hasOwn(config.roles, role)) roleSettings(config.roles[role], role, t3);
   }
   return config;
 }
@@ -146,13 +148,19 @@ export function sessionPlan(args, { implementationMode } = {}) {
   function session(role, repo = values.repo) {
     const settings = config.roles[role] ?? {};
     const review = reviewRoles.includes(role);
-    const override = review && repo ? config.roles[repo]?.reviewers?.[role] : values.e2e ? settings.e2e : undefined;
+    const repoSettings = review && repo ? config.roles[repo]?.reviewers?.[role] : undefined;
+    const override = reviewing && tier === 'full' && role === 'spec'
+      ? { ...repoSettings, ...settings.full, ...repoSettings?.full }
+      : values.e2e ? settings.e2e : repoSettings;
     const worktree = override?.worktree ?? settings.worktree ?? false;
     const result = { role, worktree, workspaceRoot: workspace, repository: review ? repo ?? 'implementation' : role, access: review ? 'read-only' : 'implementation', freshContext: true };
     if (host) {
       Object.assign(result, t3Session(result, settings, override, values, loadAliases, implementationMode));
       if (!selected && repoRoles.includes(role)) result.reviewers = Object.fromEntries(reviewRoles.map(axis => [axis, session(axis, role)]));
-    } else result.model = resolveModel(settings.model === 'bot-default' ? 'inherit' : settings.model ?? 'inherit', role, loadAliases);
+    } else {
+      const model = override?.model ?? settings.model ?? 'inherit';
+      result.model = resolveModel(model === 'bot-default' ? 'inherit' : model, role, loadAliases);
+    }
     if (values['worktree-base']) {
       if (!worktree) throw new Error(`${role} 未配置 worktree: true`);
       result.worktreeBase = worktreeBase(role, values);

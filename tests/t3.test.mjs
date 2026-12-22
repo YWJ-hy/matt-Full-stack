@@ -456,6 +456,29 @@ test('T3 预览、安装与无参数升级：主会话精简接单，配置按�
   assert.equal(plan('backend').implementationMode, 'auto');
 });
 
+test('T3 完整单只升级 Spec，按端覆盖并保留显式派审参数', () => {
+  const { root, install, invoke } = fixture();
+  install([...init, '--apply']);
+  const roles = {
+    spec: { full: { model: '@reasoning', effort: 'high' } },
+    backend: { model: 'coding', reviewers: { spec: { model: 'normal', full: { agent: 'codex', model: 'backend-review' } } } },
+  };
+  put(root, '.matt/t3-sessions.json', { version: 1, roles });
+  const review = (repo, tier, ...args) => JSON.parse(invoke('sessions', ['review', '--repo', repo, '--tier', tier, ...args])).reviewers;
+  assert.equal(review('frontend', 'fast').length, 1);
+  assert.equal(review('backend', 'standard')[1].model, 'normal');
+  assert.match(invoke('sessions', ['review', '--repo', 'frontend', '--tier', 'full'], 1), /models.json/);
+  put(root, '.matt/private/models.json', { reasoning: 'strong' });
+  assert.deepEqual(review('frontend', 'full').map(item => item.model), ['inherit', 'strong']);
+  const [standards, spec] = review('backend', 'full');
+  assert.equal(standards.model, 'inherit');
+  assert.equal(spec.model, 'backend-review');
+  assert.equal(spec.effort, 'high');
+  assert.equal(spec.route, 'delegate_task');
+  assert.equal(review('backend', 'full', '--model', 'manual')[1].model, 'manual');
+  assert.equal(JSON.parse(invoke('sessions', ['backend'])).model, 'coding');
+});
+
 test('升级移除已退役角色并保留自定义设置备份', () => {
   const { root, install, invoke, denied } = fixture();
   install([...init, '--apply']);

@@ -430,6 +430,7 @@ test('按角色生成会话计划，切换工具映射并拒绝无效配置', ()
   for (const role of ['frontend', 'backend']) {
     const worker = instruction(role);
     assert.match(worker, /最小完整实现.*本仓.*标准库.*已装依赖.*局部修改.*新增/);
+    assert.match(worker, /事务边界.*暂停相关实现.*架构师决定/);
     assert.match(worker, /工程约定优先.*新增.*修改.*执行.*冲突/);
     assert.match(worker, /不强制 TDD.*临时脚本.*未验证/);
   }
@@ -440,11 +441,14 @@ test('按角色生成会话计划，切换工具映射并拒绝无效配置', ()
   }
   assert.doesNotMatch(instruction('spec'), /最小完整实现|仅 Standards|TDD/);
   const path = '.matt/sessions.json';
-  const roles = { frontend: { model: '@coding', worktree: true }, spec: { model: 'fixed-model' } };
+  const roles = { frontend: { model: '@coding', worktree: true }, spec: { model: 'fixed-model', full: { model: '@reasoning' } } };
   put(work, path, { version: 1, roles });
   assert.equal(JSON.parse(command(['spec'])).model, 'fixed-model');
+  assert.equal(JSON.parse(command(['review', '--tier', 'standard', '--dual'])).reviewers[1].model, 'fixed-model');
+  command(['review', '--tier', 'full'], 1);
   command(['frontend'], 1);
-  put(work, '.matt/private/models.json', { coding: 'model-A' });
+  put(work, '.matt/private/models.json', { coding: 'model-A', reasoning: 'model-R' });
+  assert.deepEqual(JSON.parse(command(['review'])).reviewers.map(item => item.model), ['inherit', 'model-R']);
   put(work, '.matt/private/alternate.json', { coding: 'model-B' });
   const first = JSON.parse(command()).frontend;
   assert.equal(first.model, 'model-A'); assert.equal(first.worktree, true);
@@ -452,7 +456,8 @@ test('按角色生成会话计划，切换工具映射并拒绝无效配置', ()
   const custom = get(work, path);
   assert.match(cli(work, ['update', '--apply']), /changes=0/);
   assert.equal(get(work, path), custom);
-  for (const invalid of [{ frontend: { worktree: 'false' } }, { typo: {} }, { spec: { modle: 'oops' } }]) {
+  for (const invalid of [{ frontend: { worktree: 'false' } }, { typo: {} }, { spec: { modle: 'oops' } },
+    { spec: { full: { worktree: true } } }, { standards: { full: { model: 'other' } } }]) {
     put(work, path, { version: 1, roles: invalid }); command([], 1);
   }
 });

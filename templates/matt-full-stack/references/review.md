@@ -54,7 +54,9 @@ Reviewer 只读并返回报告。持单方把逐轮两轴结论、候选版本�
 
 有试合并时，两轴审查都固定实际候选 SHA 和目标 SHA，另附各任务提交、已批准的范围及同事变更的预期。按目标到候选的差异核实冲突解决，测试两方原行为及组合时才出现的回归。若目标、任务或试合并内容变化，更新比较范围和受影响的测试与审查记录，再按[合回与清理](worktrees.md)确认落地。
 
-**解析两轴配置。** 复用本轮同键同参数 `intake` 的 `environment.reviewers` 或 `context` 的 `reviewers`。换档、参数或配置变化时重新解析，不从 `handoff` 推断审查计划。只审查时运行 `node .matt/runtime/sessions.mjs review --tier fast|standard|full`（三选一，省略档位默认双审）。用户或团队要求双审时追加 `--dual`。按 `reviewers` 逐个启动，只读检查其 `axes`。交付时按[派单记录](claims.md)用实际 reviewer ID 和负责的轴登记。两轴分别指定不同模型时沿用单轴命令 `sessions.mjs standards`、`sessions.mjs spec` 独立派审。
+**解析两轴配置。** 复用本轮同键同参数 `intake` 的 `environment.reviewers` 或 `context` 的 `reviewers`。换档、参数或配置变化时重新解析，不从 `handoff` 推断审查计划。只审查时运行 `node .matt/runtime/sessions.mjs review --tier fast|standard|full`（三选一，省略默认 `full`；T3 另加 `--repo frontend` 或 `--repo backend`）。用户或团队要求双审时追加 `--dual`。按 `reviewers` 逐个启动，只读检查其 `axes`。交付时按[派单记录](claims.md)用实际 reviewer ID 和负责的轴登记。
+
+**按风险派审。** 完整单优先为 Spec 配置强推理模型 `roles.spec.full`，独立核对关键正确性；Standards 和执行端不升级。首审和复审都用任务档位，不用单轴默认值覆盖计划；普通单双审不升档。未配置沿用现有设置，`inherit` 不保证继承架构师模型。指定模型不可用时暂停派审并报告，不自行降级。
 
 - 其他宿主按 `repository: implementation` 绑定选定的目标仓。`inherit` 继承实现会话模型，独立审查时继承发起审查的父会话模型。宿主无法嵌套时由父会话代派。
 

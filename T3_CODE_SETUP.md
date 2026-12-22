@@ -56,12 +56,14 @@ $matt-full-stack 给工单列表增加按处理人筛选。先确认范围；批
 
 ```json
 {
-  "backend": { "implementationMode": "auto", "worktree": false, "reviewers": { "spec": { "model": "@review" } } },
+  "backend": { "implementationMode": "auto", "worktree": false, "reviewers": { "spec": { "full": { "model": "@reasoning" } } } },
   "quality": { "e2e": { "agent": "codex", "model": "@browser", "effort": "low" } }
 }
 ```
 
 `@别名` 在 `.matt/private/models.json` 映射为本机实际模型 ID；也可直接填模型。`agent` 是宿主提供的驱动，`effort` 取宿主支持值。默认继承，主线程模型在 T3 选择；`direct` 不切模型。指定子模型、驱动、强度或隔离时 `auto` 走委派。单审两轴设置不一致会拆成双审。CLI 只生成计划，启动、权限和模型可用性以 T3 工具回执为准。
+
+主线程用强推理模型负责后端详细设计，工程端按设计实施。示例仅为后端完整单升级 Spec 审查；要两端共用，在 `roles.spec.full` 设置。用 `node .matt/runtime/sessions.mjs review --repo backend --tier full` 核对。`agent`、`model`、`effort` 逐项按本次显式参数、端内 `reviewers.spec.full`、全局 `spec.full`、端内 `reviewers.spec`、全局 `spec` 的顺序取值。轻量和普通单跳过两级 `full`，不改变原配置。`inherit` 继承派审者，不代表架构师；指定模型不可用时暂停，不自动降级。
 
 默认共享 checkout，每仓同时只允许一个写入任务。需要隔离时先在对应子仓核实项目绑定、起始 SHA 和工作树能力，再设 `worktree: true`；父目录的工作树不等于前后端各自的工作树。无法绑定具体子仓或核实基线时暂停，不静默改为共享。切回通用模式同样先停写，预览 `update --host generic`。原生浏览器已开启时明确选择 `--e2e off` 或 `--e2e-provider midscene`，确认后再应用。
 
