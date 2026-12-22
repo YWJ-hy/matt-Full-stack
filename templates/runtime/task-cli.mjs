@@ -48,6 +48,7 @@ const descriptions = {
   draft: '仅核对草案分配与依赖，返回 totalScenes、roleCounts，跳过验收用例，不与 --session 或 --if-revision 同用',
   guide: '附下一步 args 和待补参数 requires，不授权或执行', view: 'worker|review|verify',
   role: 'architect|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
+  'if-task': '持有完整同版任务时带上次 taskRevision，须 --session 和 --revision；intake 另带 --if-revision',
   pending: '含待办', 'if-pending': '同会话 pendingRevision', 'target-branch': 'frontend=分支 或 backend=分支',
   host: 't3（自动识别）', dual: '强制双审', models: '模型别名文件', model: '模型或别名', effort: '推理强度',
   agent: '参与者 ID', apply: '实际写入', close: '关闭已获准的工单', repo: '工单仓 owner/repo',
@@ -61,7 +62,7 @@ const descriptions = {
   observed: '脱敏观察或阻塞原因', real: '确认真实组合、全部断言和必要读回；passed 必填',
   for: 'dispatch|worker|review|thread',
   approval: 'T3 thread 专用：批准新建顶层会话和直接通信的用户消息 ID，须已记入 --basis',
-  scope: '本次职责与范围', checkout: '实际工作树根路径', base: '起始完整 SHA', input: '固定待审 SHA 或补丁摘要及路径',
+  scope: '本次职责与范围', checkout: '实际工作树根路径', base: '起始完整 SHA', input: '固定待审 SHA 或补丁摘要及路径；T3 优先用 review.mjs prepare 的 revision 生成 reviewScope',
   handoff: '有 Sources: 的任务须传本轮派审的 handoffRevision',
   receipt: 'T3 启动回执 JSON 相对路径：key、claimId、worker、evidence、agent；隔离时 tree，指定时 model、effort', 'dry-run': '仅预检，不写记录',
 };
@@ -154,9 +155,14 @@ function leanTask(task, specs) {
   return result;
 }
 
-export function leanOutput(command, result) {
+export function leanOutput(command, result, target) {
   if (command === 'summary') return result.map(row => ({ ...row, readiness: leanMapping(row.readiness) }));
   if (command === 'check') return { ...result, packages: result.packages?.map(leanMapping) };
+  if (command === 'handoff' && target) {
+    const task = leanTask(result);
+    if (task.next?.action === 'complete') task.next = { action: 'complete' };
+    return task;
+  }
   if (command !== 'intake') return leanTask(result);
   const { environment, task } = result;
   if (environment) {

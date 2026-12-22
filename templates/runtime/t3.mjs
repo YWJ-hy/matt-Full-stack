@@ -39,7 +39,7 @@ export function t3Packet(prepared) {
     const { role, axes, access, agent, model, effort, route, isolation, resumeWorker } = plan;
     return { role, axes, access, route, isolation, agent, model, effort, resumeWorker };
   });
-  const task = { read: [...read, '--for', reviewers ? 'review' : 'worker'], claimId, checkout, base, scope, tests, input,
-    instruction: '以 node 执行 read 参数数组，核实 claimId 和同版输入后按返回的 instruction 执行。只做本单，不再委派。' };
+  const task = { read: [...read, '--for', reviewers ? 'review' : 'worker'], claimId, checkout, base, scope, tests, input, reviewScope: prepared.reviewScope,
+    instruction: 'node 执行 read，核实 claimId 和同版输入，按 instruction 做本单，不再委派。' };
   return { host: 't3', key, jobs, task };
 }

@@ -5,6 +5,7 @@ const [role, cli] = process.argv.slice(2);
 const text = { type: 'string', minLength: 1, maxLength: 4000 };
 const list = { type: 'array', items: text, minItems: 1, uniqueItems: true };
 const schema = {
+  view: { ...text, enum: ['brief', 'full', 'delta'] },
   version: { type: 'integer', minimum: 1 }, reviewers: list, blockers: list, resolved: list,
   target: { ...text, enum: ['frontend', 'backend', 'both', 'quality', 'escalate'] },
   serviceRole: { ...text, enum: ['frontend', 'backend'] },
@@ -14,13 +15,14 @@ const schema = {
 
 function tool(name, description, required, optional = []) {
   const fields = required === null ? [] : ['requestId', ...required];
-  const properties = Object.fromEntries([...fields, ...optional].map(key => [key, schema[key] ?? text]));
+  const properties = Object.fromEntries([...fields, ...optional, 'view'].map(key => [key, schema[key] ?? text]));
+  if (required !== null) properties.view = { ...text, enum: ['brief', 'full'] };
   return { name, description, inputSchema: { type: 'object', additionalProperties: false, required: fields, properties } };
 }
 
 const tools = [
-  tool('get_context', '恢复团队、授权、同版任务、可执行命令和指南。收到通知传 requestId、from 核对信封。', null, ['requestId', 'from']),
-  tool('get_acceptance_status', '读取当前就绪、验收轮次和缺陷，不触发验收。', null),
+  tool('get_context', '恢复团队、授权和任务。收到通知传 requestId、from。首次 view:full；持有完整上下文才用 delta + ifRevision。', null, ['requestId', 'from', 'ifRevision']),
+  tool('get_acceptance_status', '读取就绪、轮次和缺陷，不触发验收。概览用 brief，同会话持有全文才用 delta + ifRevision。', null, ['ifRevision']),
   tool('send_to_peer', '向绑定的另一工程端发送脱敏技术消息，不自动回执。', ['message']),
   tool('send_to_quality', '向 Quality 发送测试说明、环境变化。', ['message']),
   tool('send_to_architect', '升级阻塞、越权或重大决策。消息不代表用户批准。', ['message']),
@@ -59,7 +61,9 @@ function handle(method, params) {
     }
     if (JSON.stringify(args).length > 16000 || tool.inputSchema.required.some(key => !Object.hasOwn(args, key)) ||
         Object.entries(args).some(([key, value]) => !valid(value, tool.inputSchema.properties[key]))) throw new Error('请按工具定义提供完整、有效的脱敏参数');
-    const result = collaborate(role, cli, tool.name, args);
+    const { view, ifRevision, ...payload } = args;
+    if (ifRevision !== undefined && view !== 'delta') throw new Error('ifRevision 仅用于 view:delta');
+    const result = collaborate(role, cli, tool.name, payload, { view, ifRevision });
     return { content: [{ type: 'text', text: JSON.stringify(result) }] };
   } catch (error) {
     return { isError: true, content: [{ type: 'text', text: error.message }] };

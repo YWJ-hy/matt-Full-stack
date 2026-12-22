@@ -298,7 +298,43 @@ function incomingMessage(team, role, args) {
   return matches[0];
 }
 
-export function collaborate(project, cli, name, args) {
+function readView(team, caller, name, result, { view, ifRevision }) {
+  if (!view) return result;
+  const { teamId, role, key, claimId, revision, version, status, incoming, phase, scope, tier, tasks,
+    readiness, round, defects, acceptance, ...fixed } = result;
+  const current = { teamId, role, key, claimId, revision, version, status, phase, scope, tier, incoming };
+  if (view === 'brief') {
+    const issues = Object.values(defects ?? {}).map(({ defectId, state, attempts }) => ({ defectId, state, attempts }));
+    return { ...current, tasks, ready: Object.keys(readiness ?? {}), roundId: round?.id, issues, result: acceptance?.result };
+  }
+  const revisionOf = value => Buffer.from(digest(encode(value)), 'hex').toString('base64url');
+  const identity = revisionOf([team.id, caller, name, team.mapping, team.approval, team.qualityApproval, team.members, role, fixed]);
+  const groups = [{ tasks, readiness }, { round, acceptance }, { defects }];
+  const hashes = groups.map(revisionOf);
+  const contextRevision = [identity, ...hashes].join('.');
+  const previous = ifRevision?.split('.') ?? [];
+  if (view !== 'delta' || previous[0] !== identity || previous.length !== hashes.length + 1 || previous.some(hash => !/^[\w-]{43}$/.test(hash))) {
+    return { ...result, contextRevision, view: 'full' };
+  }
+  const delta = { ...current, contextRevision, view: 'delta' };
+  for (const [index, group] of groups.entries()) {
+    if (previous[index + 1] === hashes[index]) continue;
+    for (const [field, value] of Object.entries(group)) delta[field] = value ?? null;
+  }
+  return delta;
+}
+
+function eventView(result, name, args, view) {
+  if (view !== 'brief' || ['pending', 'unknown', 'superseded'].includes(result.notificationStatus) ||
+      result.phase === 'blocked' || result.status === 'held') return result;
+  const { requestId, status, duplicate, notificationStatus, notifications, phase, key, version, diagnosis, round, acceptance } = result;
+  return { requestId, status, duplicate, notificationStatus, phase, key, version, diagnosis,
+    targets: notifications.map(item => item.to), revision: args.revision, defectId: args.defectId,
+    casesRevision: name === 'report_cases_ready' ? result.cases?.revision : undefined,
+    round: name === 'begin_acceptance' ? round : round && { id: round.id }, result: acceptance?.result };
+}
+
+export function collaborate(project, cli, name, args, options = {}) {
   return withLock('tasks', () => {
     const caller = requireT3();
     const team = current();
@@ -328,19 +364,19 @@ export function collaborate(project, cli, name, args) {
       tasks[item] = task;
     }
     if (team.cases && team.approval && designCases(team).revision !== team.cases.revision) throw new Error('用例已变化，需要重新授权');
-    if (name === 'get_acceptance_status') return workflowStatus(team);
+    if (name === 'get_acceptance_status') return readView(team, caller, name, workflowStatus(team), options);
     if (name === 'get_context') {
       const self = tasks[role];
       const runtime = join(workspace, '.matt/runtime/tasks.mjs');
       const command = self?.status === 'working' ? ['handoff', self.key, '--revision', self.revision, '--lean', '--for', 'worker']
         : self ? ['context', self.key, '--view', 'verify'] : null;
-      return { teamId: team.id, role, key: self?.key, claimId: self?.claimId, revision: self?.revision, version: self?.version, status: self?.status,
+      return readView(team, caller, name, { teamId: team.id, role, key: self?.key, claimId: self?.claimId, revision: self?.revision, version: self?.version, status: self?.status,
         approval: team.approval ?? team.qualityApproval, qualityApproval: team.qualityApproval, guide: teamGuide, folder: team.folder,
         checkout: config.roots[role === 'quality' ? 'architect' : role], architect: team.architect, peerKey: team.members[peer]?.key,
         tasks: Object.fromEntries(Object.entries(tasks).map(([item, task]) => [item, { key: task.key, version: task.version, status: task.status, candidate: task.candidate }])),
-        read: command && [runtime, ...command], incoming: args.requestId && incomingMessage(team, role, args), ...workflowStatus(team) };
+        read: command && [runtime, ...command], incoming: args.requestId && incomingMessage(team, role, args), ...workflowStatus(team) }, options);
     }
-    return processEvent(config, team, role, name, args, tasks);
+    return eventView(processEvent(config, team, role, name, args, tasks), name, args, options.view);
   }, 10000);
 }
 

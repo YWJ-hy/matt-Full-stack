@@ -1,8 +1,8 @@
 import { join } from 'node:path';
-import { checkoutInfo } from './review.mjs';
+import { checkoutInfo, fixedPatch, reviewDiff } from './review.mjs';
 import { reviewInstruction, taskSessions } from './task-flow.mjs';
 import { codegraphInstruction } from './sessions.mjs';
-import { json } from './workspace-files.mjs';
+import { digest, json } from './workspace-files.mjs';
 import { isT3, t3Packet } from './t3.mjs';
 import { teamApproval, teamGuide, threadPacket } from './t3-projects.mjs';
 
@@ -11,12 +11,15 @@ function required(value, label) {
   return value;
 }
 
-const rule = '只调用工作流命令；参数查子命令 --help，不读脚本源码。核实同版授权和相关文件；实施或负责 Spec 轴且有 readiness.sources 时按 read 范围核对适用决定和原文，文件用 sources <需求ID> --baseline vN --read R编号，核对交接摘要，不用当前文件代替。截断须继续检查，缺证据标未验证。';
+const commonRule = '核实同版授权、约束和文件；参数查子命令 --help，不读脚本源码。截断续查，缺证据标未验证。';
+const sourceRule = '实施或 Spec 按 readiness.sources 的 read 范围核对决定和原文，用 sources <需求ID> --baseline vN --read R编号 核对交接摘要，不用当前文件代替。';
+const taskRule = state => commonRule + (state.readiness?.sources ? sourceRule : '');
 const workerRule = '只读 guide 公共正文及本端适用段落，按本仓约定实现、测试并回报版本和证据。';
-const reviewRule = '按分配轴核对，报告版本、证据、遗留项。Spec 只核本端同版实施依据，不扩展范围；依据冲突升级，不计代码返修。';
+const reviewRule = '按分配轴报告版本、证据、遗留项。Spec 限本端同版依据；依据冲突升级，不计返修。';
 
 export function t3Handoff(root, state, target) {
   if (!isT3(root) || !['worker', 'review'].includes(target)) throw new Error('T3 交接使用 --for worker|review');
+  const rule = taskRule(state);
   if (target === 'review') {
     if (state.status !== 'working') throw new Error('实现开工后才准备本单派审');
     return { instruction: reviewInstruction(state) + reviewRule + rule };
@@ -27,8 +30,32 @@ export function t3Handoff(root, state, target) {
     instruction: codegraphInstruction(state.key.split('/')[0]) + workerRule + rule };
 }
 
+function reviewScope(root, info, prepared, targets) {
+  const { key, revision, scope, tests, input, review, reviewers, base, checkout } = prepared;
+  const basis = digest(JSON.stringify({ key, revision, scope, tests, base, checkout, targets, reviewers }));
+  const current = { mode: 'full', round: (review?.round ?? 0) + 1, limit: review?.limit ?? 3, basis,
+    patch: fixedPatch(info, input)?.patch, previousRevision: review?.revision, previousReport: review?.evidence, blockers: review?.blockers };
+  if (!review) return { ...current, reason: '首审' };
+  if (Object.values(targets).some(target => !target?.sha || target.upstream && !target.upstreamSha)) return { ...current, reason: '无法核实目标或上游' };
+  try {
+    const report = review.evidence?.startsWith('.matt/reports/') && json(root, review.evidence, null);
+    if (!report || report.key !== key || report.revision !== review.revision || !Array.isArray(report.blockers) ||
+        !review.blockers.every(id => report.blockers.includes(id)) || report.blockers.length !== review.blockers.length) {
+      return { ...current, reason: '缺少匹配上轮候选和阻塞编号的报告' };
+    }
+    if (report.basis !== basis) return { ...current, reason: '基线、目标、交接范围、测试要求或派审配置变化' };
+    const difference = reviewDiff(info, review.revision, input);
+    return { ...current, ...difference, mode: 'incremental',
+      diff: [join(root, '.matt/runtime/review.mjs'), 'diff', key.split('/')[0], '--checkout', checkout, '--base', base,
+        '--previous', review.revision, '--revision', input] };
+  } catch {
+    return { ...current, reason: '无法核实原报告或两版差异' };
+  }
+}
+
 export function prepareTask(root, state, worker, packet, options) {
   const target = options.for;
+  const rule = taskRule(state);
   const { key, claimId, owner, tree, basis, returns, status, dispatcher } = state;
   if (options.host === 't3' && target === 'worker' && teamApproval(basis)) throw new Error('本单请使用 --for thread --approval，不能改派普通 worker');
   const role = key.split('/')[0];
@@ -54,6 +81,7 @@ export function prepareTask(root, state, worker, packet, options) {
     if (input === state.review?.revision) throw new Error('该版本已登记阻塞，请核对返修后的候选再派审');
     const prepared = { ...common, read, input, reviewers: plan.reviewers,
       instruction: `用 node 执行 read。${plan.reviewInstruction}${reviewRule}${rule}` };
+    if (options.host === 't3') prepared.reviewScope = reviewScope(root, info, prepared, options.targets);
     return options.host === 't3' ? t3Packet(prepared) : prepared;
   }
   const { instruction, ...session } = plan.session;
