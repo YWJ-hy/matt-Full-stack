@@ -434,6 +434,12 @@ test('T3 预览、安装与无参数升级：主会话精简接单，配置按�
   const result = call('intake', '--role', 'architect', '--pending', '--lean');
   assert.equal(result.environment.session.route, 'parent');
   assert.equal(result.environment.session.instruction, undefined);
+  assert.equal(result.environment.session.boundary, undefined);
+  for (const role of ['frontend', 'backend']) {
+    const { session } = call('intake', '--role', role, '--lean').environment;
+    assert.match(session.boundary, /不代做依赖功能/);
+    assert.equal(session.instruction, undefined);
+  }
   assert.equal(result.environment.plan.provider, 't3');
   assert.match(invoke('sessions', ['--host', 'orca'], 1), /宿主/);
   const plan = (...args) => JSON.parse(invoke('sessions', args));
@@ -597,12 +603,15 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   assert.equal(worker.handoffRevision, state.handoffRevision);
   assert.doesNotMatch(JSON.stringify(packet), /CodeGraph/);
   assert.match(worker.instruction, /CodeGraph/);
+  assert.match(worker.instruction, /任务边界.*不代做依赖功能/);
   assert.match(worker.instruction, /最小完整实现.*契约.*测试/);
   assert.match(worker.instruction, /工程约定优先.*不强制 TDD.*未验证/);
   const begin = ['begin', key, '--at', '3', ...identity, '--evidence', 'receipt', '--worker'];
   assert.match(denied(...begin, 'main'), /独立/);
   call(...begin, 'worker-1');
-  assert.equal(call(...prepare(state), 'worker').jobs[0].resumeWorker, 'worker-1');
+  const resumed = call(...prepare(state), 'worker');
+  assert.equal(resumed.jobs[0].resumeWorker, 'worker-1');
+  assert.match(JSON.parse(run(root, process.execPath, resumed.task.read)).instruction, /不代做依赖功能/);
   const review = call(...prepare(state), 'review', '--input', 'patch');
   assert.deepEqual(review.jobs[0].axes, ['standards', 'spec']);
   assert.equal(review.jobs[0].access, 'read-only');

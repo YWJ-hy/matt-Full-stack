@@ -1,4 +1,5 @@
 import { relative } from 'node:path';
+import { implementationBoundary } from './sessions.mjs';
 
 const help = {
   sources: ['查看已采用基线；用 --input 预览，核实后重复输入加 --apply --if-revision 建立候选，不改变批准'],
@@ -171,6 +172,7 @@ export function leanOutput(command, result, target) {
     environment.session = leanSession(environment.session);
     if (environment.session?.host === 't3') {
       delete environment.session.instruction;
+      if (environment.session.access === 'implementation') environment.session.boundary = implementationBoundary;
       delete environment.reviewInstruction;
     }
     environment.reviewers = environment.reviewers?.map(leanSession);
