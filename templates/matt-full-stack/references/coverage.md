@@ -42,6 +42,8 @@ Dependency: backend acceptance audit
 
 ## 4. 跨端契约交接
 
+交接前按场景核对客户端如何识别业务拒绝、冲突或部分成功，哪些写入已生效、能否重试及如何恢复。区分明确失败与未收到响应。通用错误沿用项目约定，已有契约直接引用，仅在 `api.md` 补缺失的动作差异。
+
 同包双端默认由 Backend 先开工。在同包 `api.md` 写 `API-Revision: v1` 及操作定义；原始契约及间接引用逐个写 `API-File: R1`（两端本端资料都要列出），工程附件用 `API-File: design/orders.yaml`（相对需求根，UTF-8）。更改定义时更新修订。运行器对入口正文和显式列出的文件计算摘要，不解析链接或猜测远端版本。
 
 1. Backend 从 `tasks context <后端键>` 取 `readiness.contract.digest`。核实内容后由持单会话在 `working` 状态运行 `tasks progress <后端键> --actor <持单会话> --at <任务版本> --contract <摘要> --evidence <交接证据>`。向受影响的前端会话交接同版契约。前端可先获批，发布前不能认领。
