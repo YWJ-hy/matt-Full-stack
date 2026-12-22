@@ -14,13 +14,13 @@ const dispatcher = ['--actor', 'matt'];
 const reviews = ['--tests', 'tests passed', '--revision', 'patch', '--spec', 'scenarios', '--standards', 'rules',
   '--reviewer', 'first:standards', '--reviewer', 'second:spec', '--evidence', 'delivery'];
 
-function fixture() {
+function fixture(...initOptions) {
   const root = temp('coverage-');
   const ui = repo(root, 'ui', true), api = repo(root, 'api', false);
   snapshot(ui);
   snapshot(api);
   put(api, '.matt-docs.json', { version: 1, specs: 'requirements', agentDocs: 'rules' });
-  run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off']);
+  run(root, process.execPath, [join(source, 'bin/matt.mjs'), 'init', '--apply', '--e2e', 'off', ...initOptions]);
   const path = join(api, 'requirements', '排班');
   const entry = join(root, '.matt/runtime/tasks.mjs');
   const template = (name, content) => get(root, `.matt/spec-templates/${name}.md`)
@@ -204,7 +204,7 @@ test('v2 分端同源：交接、契约、独立审查及新旧基线隔离', ()
   assert.match(denied('check', '排班'), /API-File: R1/);
   put(path, 'task.md', card);
   const contract = start(backend).readiness.contract.digest;
-  const confirm = key => call('progress', key, '--actor', key, '--at', '3', '--contract', contract, '--evidence', 'checked');
+  const confirm = key => call('progress', key, '--actor', key, '--at', '3', '--contract', contract, '--evidence', key === frontend ? 'S1 | 成员领取 | R1 的 claim 操作，按 D1 展示本人记录' : 'R1');
   confirm(backend);
   start(frontend);
   confirm(frontend);
@@ -213,6 +213,15 @@ test('v2 分端同源：交接、契约、独立审查及新旧基线隔离', ()
   assert.deepEqual(before.readiness.sources.sources.map(item => item.id), ['R1', 'R3']);
   assert.deepEqual(packet(frontend).readiness.sources.sources.map(item => item.id), ['R1', 'R2']);
   assert.deepEqual(before.readiness.sources.decisions, ['D1']);
+  const inspect = ['preflight', backend, '--revision', before.handoffRevision, '--claim-id', before.claimId, '--at', String(before.version)];
+  const missing = JSON.parse(denied(...inspect, '--source', 'R1,R2', '--scene', 'S1,S1'));
+  assert.match(missing.issues.join(';'), /重复.*--case 缺少：C1.*R3.*超出本端范围：R2.*D1.*--contract/);
+  assert.deepEqual(missing.handoff.readiness.sources, before.readiness.sources);
+  assert.equal(missing.handoff.handoffRevision, before.handoffRevision);
+  const match = [...inspect, '--scene', 'S1', '--case', 'C1', '--decision', 'D1', '--source', 'R3,R1', '--contract', contract];
+  assert.match(call(...match).checked, /不证明理解或授权/);
+  assert.match(denied(...match, '--unresolved', '权限未决'), /未决约束/);
+  assert.deepEqual(packet(backend), before);
   put(root, '材料/layout.md', '新版');
   assert.equal(call('resume', '排班', '--brief').sourceNotice.status, 'changed');
   const second = capture();
@@ -244,6 +253,31 @@ test('口述卡明确依据，正式决定变化需核实，依据阻塞不消�
   const held = call('hold', key, '--at', '2', '--reason', 'blocked', '--evidence', '依据冲突');
   assert.equal(held.review, undefined);
   assert.equal(call('finalize', '口述').metrics.reworks, 0);
+});
+
+test('后端开工核对保留改库约束、完整映射、授权与版本，不写台账', () => {
+  const { root, path, shared, pack, call, denied } = fixture();
+  const key = 'backend/排班';
+  pack(path);
+  put(path, 'shared.md', shared.replace('Database: none 复用现有结构', 'Database: change'));
+  put(path, 'data-model.md', databaseModel(root));
+  const claim = call('dispatch', key, ...dispatcher, ...approval);
+  const args = ['--revision', claim.handoffRevision];
+  const intake = call('intake', key, ...args, '--lean');
+  const worker = call('handoff', key, ...args, '--lean');
+  assert.deepEqual(intake.task.briefing, worker.briefing);
+  assert.deepEqual(worker.briefing.mustRead, ['roleConstraints', 'shared', 'data-model', 'task', 'backend', 'acceptance',
+    'readiness.roleScenes', 'readiness.sceneCases', 'readiness.databaseChanges']);
+  const precheck = ['preflight', key, ...args, '--scene', 'S1', '--case', 'C1'];
+  assert.match(denied(...precheck, '--at', '2', '--claim-id', 'old'), /认领或版本/);
+  const current = [...precheck, '--claim-id', claim.claimId, '--at', '2'];
+  assert.match(denied(...current), /--change 缺少：D1/);
+  assert.equal(call(...current, '--change', 'D1').version, 2);
+  assert.equal(call('history', '排班').length, 2);
+  call('start', key, '--actor', key, '--at', '2', '--claim-id', claim.claimId);
+  assert.match(denied(...current, '--change', 'D1'), /认领或版本/);
+  put(path, 'backend.md', '更改设计');
+  assert.match(denied(...current), /修订已变化/);
 });
 
 test('改库设计先随开工评审，单字段修订后重新批准并单独确认 SQL', async () => {
@@ -949,13 +983,52 @@ test('外部能力区分开发、联调与验收，证据变化使通过记录�
   assert.equal(call('finalize', '排班', '--brief').tasks[0].acceptance, 'stale');
 });
 
+test('前端契约回执按本端场景逐项举证，未确认不能直接取 T3 派审指令', () => {
+  const { path, template, pack, start, call, denied } = fixture('--host', 't3');
+  const backend = 'backend/排班', frontend = 'frontend/排班';
+  put(path, 'shared.md', template('shared', '| S1 | 成员 | 领取 | 领取成功 |\n| S2 | 成员 | 切换页签 | 展示详情 |\n| S3 | 系统 | 留痕 | 记录操作 |'));
+  pack(path, template('task', '| backend | S1 S3 | 后端 |\n| frontend | S1 S2 | 前端 |'));
+  put(path, 'acceptance.md', template('acceptance', '| C1 | S1 S2 S3 | 成员 | 领取并切换页签 | 可见且有记录 |'));
+  put(path, 'frontend.md', 'S1 领取，S2 切换页签');
+  put(path, 'api.md', 'API-Revision: v1\nPOST /claim 返回 shiftId 和详情');
+  const contract = start(backend).readiness.contract.digest;
+  call('progress', backend, '--actor', backend, '--at', '3', '--contract', contract, '--evidence', 'api.md v1');
+  start(frontend);
+  const { next } = call('context', frontend, '--brief', '--guide');
+  assert.match(next.hint, /编码前.*页面操作.*依据.*S1、S2/);
+  assert.deepEqual(next.requires, ['evidence']);
+  const review = ['handoff', frontend, '--revision', call('handoff', frontend).handoffRevision, '--for', 'review'];
+  const confirm = [...next.args, '--evidence'];
+  const claim = 'S1 | 领取 | POST /claim 返回 shiftId，可定位排班';
+  const tabs = 'S2 | 切换页签 | 本地展示已返回的详情，无额外请求';
+  assert.match(denied(...confirm, '接口已确认'), /场景ID.*页面操作.*依据/);
+  assert.match(denied(...confirm, 'S1 | 领取 | —'), /接口字段或行为依据/);
+  assert.match(denied(...confirm, claim), /缺少.*S2/);
+  assert.match(denied(...confirm, `${claim}\n${claim}`), /重复.*S1/);
+  assert.match(denied(...confirm, `${claim}\n${tabs}\nS3 | 留痕 | 后端记录`), /非本端场景.*S3/);
+  assert.match(denied(...review), /progress --contract/);
+  const evidence = `${tabs}\r\n${claim}`;
+  const intake = ['intake', frontend, '--revision', review[3], '--lean', '--session', 'engineer', '--delta'];
+  const first = call(...intake);
+  assert.equal(first.task.readiness.contract.current, false);
+  call(...confirm, evidence);
+  const refreshed = call(...intake, '--if-revision', first.environmentRevision, '--if-task', first.taskRevision);
+  assert.equal(refreshed.taskReused, true);
+  assert.equal(refreshed.task.lastReceipt.evidence, evidence);
+  assert.deepEqual({ ...first.task.readiness, ...refreshed.task.readiness }, call(...intake).task.readiness);
+  assert.equal(call('context', frontend).readiness.contract.current, true);
+  assert.equal(call('history', '排班', '--task', frontend).at(-1).evidence, evidence);
+  assert.match(call(...review).instruction, /Spec.*独立核实页面交互/);
+});
+
 test('同包双端按当前契约及本地引用交接，禁止漏确认或沿用过期摘要', () => {
   const { path, card, pack, call, denied, start } = fixture();
   const backend = 'backend/排班', frontend = 'frontend/排班';
   pack(path, card.replace('| backend |', '| frontend | S1 | [前端](frontend.md) |\n| backend |'));
   put(path, 'frontend.md', 'S1 领取');
   const context = key => call('context', key);
-  const send = (key, version, hash) => ['progress', key, '--actor', key, '--at', String(version), '--contract', hash, '--evidence', 'checked fields'];
+  const send = (key, version, hash) => ['progress', key, '--actor', key, '--at', String(version), '--contract', hash, '--evidence',
+    key === frontend ? `S1 | 成员领取 | design/api.yaml 定义 ${version === 3 ? 'claim' : 'claimSeat'} 操作` : 'design/api.yaml'];
   const complete = (key, version) => ['complete', key, '--actor', key, '--at', String(version), ...reviews];
   assert.deepEqual(start(backend).integration, [frontend]);
   assert.equal(context(backend).next.action, 'publish-contract');
@@ -978,6 +1051,7 @@ test('同包双端按当前契约及本地引用交接，禁止漏确认或沿�
   assert.match(denied(...send(frontend, 4, next)), /等待 Backend/);
   call(...send(backend, 4, next));
   assert.match(denied(...complete(frontend, 4)), /progress --contract/);
+  assert.match(denied(...send(frontend, 4, next).slice(0, -1), 'checked'), /页面操作/);
   call(...send(frontend, 4, next));
   call(...complete(backend, 5));
   call(...complete(frontend, 5));
@@ -1013,7 +1087,7 @@ test('后端审查三轮暂停不阻塞同版前端开工、复审和交付，�
   const prepare = ['prepare', frontend, '--for', 'review', '--revision', claim.handoffRevision, '--checkout', checkout,
     '--base', base, '--scope', 'S1', '--tests', 'UI', '--input', 'patch'];
   assert.match(denied(...prepare), /progress --contract/);
-  call('progress', frontend, '--actor', frontend, '--at', '3', '--contract', contract, '--evidence', 'checked');
+  call('progress', frontend, '--actor', frontend, '--at', '3', '--contract', contract, '--evidence', 'S1 | 领取 | POST /claim 提交领取');
   block(frontend, 4);
   assert.deepEqual(call(...prepare).review.blockers, ['R01']);
   const delivered = call('complete', frontend, '--actor', frontend, '--at', '5', ...reviews, '--resolved', 'R01');
@@ -1032,7 +1106,7 @@ test('普通返修保留契约，仅后端可按原摘要撤回，重新批准�
   const { root, call, denied, start, backend, frontend, contract } = publishedPair();
   assert.match(run(root, process.execPath, ['.matt/runtime/tasks.mjs', 'hold', '--help']), /--withdraw-contract .*摘要/);
   start(frontend);
-  call('progress', frontend, '--actor', frontend, '--at', '3', '--contract', contract, '--evidence', 'checked');
+  call('progress', frontend, '--actor', frontend, '--at', '3', '--contract', contract, '--evidence', 'S1 | 领取 | POST /claim 提交领取');
   const hold = ['--at', '4', '--reason', 'rework', '--evidence', 'review'];
   assert.match(denied('hold', frontend, ...hold, '--withdraw-contract', contract), /仅可撤回后端/);
   assert.match(denied('hold', backend, ...hold, '--withdraw-contract', 'wrong'), /契约摘要/);

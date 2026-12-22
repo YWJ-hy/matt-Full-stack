@@ -159,6 +159,21 @@ node .matt/runtime/tasks.mjs history orders --stage review
 
 2.6 起，`intake <键>`、`handoff <键>` 在带 `--revision` 和 `--session` 时返回 `taskRevision`。同会话保有完整结果，再查同一命令可带 `--if-task <taskRevision>`（`intake` 还需 `--if-revision <environmentRevision>`）。`taskReused:true` 只更新任务键、版本、状态、认领、交接修订和下一步；否则替换任务内容。交接过期仍报错。丢失上下文、换执行者、换审查轮次都重新取全文，不在磁盘缓存正文。
 
+可选的精简格式（旧命令保持原样，不需要修改模型或配置）：
+
+```sh
+node .matt/runtime/tasks.mjs intake frontend/orders --revision <handoffRevision> --lean --delta --session <ID>
+node .matt/runtime/tasks.mjs intake frontend/orders --revision <handoffRevision> --lean --delta --session <ID> --if-revision <environmentRevision> --if-task <taskRevision>
+node .matt/runtime/tasks.mjs rules frontend
+node .matt/runtime/tasks.mjs checkpoint orders --apply --if-revision <previewRevision> --ack
+```
+
+- `intake --lean --delta --session <ID>` 首次不传条件修订。`environment.documents` 中 `specs`、`agentDocs`、`defaultAdr`、`fallbackTemplates` 相对同对象的绝对目录 `relativeTo`，不要按当前子仓解析；`relativeFiles` 相对解析后的 `specs`。`roleConstraints.path` 仍为绝对路径。角色接单也可用此格式，带键必须有 `--revision`。
+- 分别按 `reused`、`taskReused` 复用环境和任务，未命中就整份替换。此格式命中任务时，除通常的实时字段外，**还要替换** `lastReceipt`（含 null）；返回 `readiness.contract` 时整体替换这一项，不覆盖其余 `readiness`。每次仍检查交接、授权、依赖、来源、契约和实际计划。只有回执和契约确认状态可独立刷新，契约内容变化不能凭旧回执继续。
+- 仅限同一执行者、角色、模型、强度和会话持续持有完整原文。运行器核对解析到的执行与审查配置、认领、执行者、审查轮次和交接修订；`inherit` 背后的实际模型、宿主上下文是否压缩不能由 CLI 判断。宿主变更、重启或无法确认时去掉所有 `--if-*` 重新读。同版固定原文、角色约束、契约和用例仍必读；新 worker 和每轮独立 reviewer 各自全量交接，不复用父会话或前一人结果。
+- `start|begin|progress|complete|verify` 的 `--ack` 替代 `--brief`，仅在已核对完整材料且不需参数提示时使用。保留任务键、版本、状态、现有认领、树、下一步、阻塞、审查、同步和撤销结果；`verify` 明示登记的结果。`checkpoint` 只有确认同版预览（`--apply --if-revision`）时可用，复用已核对的预览正文和明细，仍须核对 `readBack`、`current`、阶段、提醒和异常。不与 `--brief`、`--guide`、`--dry-run` 混用。不得为切换格式重放写命令，存疑用只读查询核对。
+- `rules intake` 取规格目录、风险分流和普通单原文，已有设计、数据影响、风险不明或完整单另读 `references/tasks.md` 全文。`rules frontend|backend` 取派单公共、本端及修复段落；双端读 `dispatch.md` 全文。`rules design|team` 分别取 T3 团队设计或执行阶段，均含通用规则和中断撤销。指南按原文输出，链接相对 `.agents/skills/matt-full-stack/references/`；章节不匹配退回全文，缺文件则停止。不能代替业务依据、独立审查或审批。
+
 T3 MCP 不传 `view` 保留原格式。`get_context` / `get_acceptance_status` 首次用 `view:full`，之后同一调用方、同一工具、持有完整结果时用 `view:delta` 和 `ifRevision`（上次 `contextRevision`）。全量整份替换；增量按顶层字段覆盖，null 删除，`incoming` 只看本次，保留未返回的组，审批、身份或绑定不匹配不复用。每次检查实时授权和交接。`brief` 只看概况，不作为增量基线。变更工具显式用 `view:brief` 缩短回执；异常保留详情，切换返回格式不改变幂等键或原始事件。
 
 1.40 起无需新增配置，旧命令、默认输出、交接修订和已有账本继续有效。工具参数从对应子命令 `--help` 获取，日常不读 `.matt/runtime/` 的实现。以下简写从共同父目录运行，以 `node .matt/runtime/tasks.mjs` 开头。
@@ -177,6 +192,21 @@ T3 MCP 不传 `view` 保留原格式。`get_context` / `get_acceptance_status` �
 
 - `list --brief` 查重；`context <键> --brief` 看版本、负责人、阻塞与下一步。首次接单、恢复和派审配置用完整 `context`。`dispatch`、`begin`、`sent`、`progress`、`complete` 等写入可附 `--brief`，仅缩短回执，不跳过校验。审计仍用 `list <键>` 或 `history <需求ID>`。
 - 已认领、待派或执行中的实现单用 `handoff <键>` 取 `handoffRevision`。同角色接收方用 `handoff <键> --revision <交接修订>` 校验并取得首次认领的角色约束、批准依据和本端文档路径；已持有全文的会话复核可再加 `--brief`。只读计算，不另存规格副本。新认领或本端规格变化后旧引用失效，核对变化与批准范围后再交接。`version` 仍用于并发控制，交接修订不替代版本锁、代码或外部附件的修订。
+
+### 多模型交接与开工核对
+
+2.7 不按模型名推断能力，不切换原有模型、强度、工作树、授权或审查配置。派单传实际 `scope`（获批场景和范围外事项）、`tests`（允许方式和可观察结果）、固定输入和本端 job；不是复制父会话。直接开发看同版 `intake` 的 `task.briefing`；工程端和审查端执行 `read`，看 `handoff` 的 `briefing`。`role` 指责任仓，不是 reviewer 的轴。普通轻量文案卡不额外返回清单，仍读任务卡、固定约束和本仓指令。
+
+- `mustRead` 是本端入口索引，不是原文或权限清单。文件键在 `documents.files` 或 `relativeFiles`；角色约束在交接的 `roleConstraints` 或接单的 `environment.roleConstraints`。按 `readiness.sources.read` 独立读固定原文、关联资源和决定。交接修订、场景和用例以已有检查为准，不从摘要生成事实。Standards 核实工程规范与测试，Spec 按同版范围独立核实全部行为，Quality 从全包原始资料独立设计用例。没有任何一方可用另一人的结论代替核对。
+- 完整映射首轮及依据换版后，由实际实施者在写代码前只读核对。先从实读的获批原文和用例自行确定本端编号、权限、异常、数据一致性和验证方式，再执行下例。只传适用参数，传全本端编号，列表逗号分隔且不重复。`--source` 含关联资源，口述没有文件时不传。`--decision` 是业务决定，`--change` 是改库 ID，两者独立。`--contract` 是本次契约摘要，不是版本名。未决问题用 `--unresolved <疑点>` 并升级。普通单能明确匹配本端表行和具名用例时可按风险核对 `--scene`；不猜测旧卡、自然语言或缺失编号，`manual` 按原交接人工复核。
+
+```sh
+node .matt/runtime/tasks.mjs preflight backend/orders --revision <handoffRevision> --claim-id <claimId> --at <version> --scene S1,S2 --case C1,C2 --source R1,R2 --decision D1 --change D1 --contract <digest>
+```
+
+- 命令不写台账。编号遗漏、重复、越界、契约摘要不符或疑点会非零退出并带回 `issues` 与同版完整交接；过期认领、任务版本、交接修订、损坏的来源仍直接拒绝。失败先查漏读或输入冲突，不能机械照抄。成功只说明集合及摘要一致，不证明逐条映射、语义理解、启动权限或测试通过，不替代 `progress --contract`、前端逐场景证据、SQL 人工审批、独立审查和真实验收。无需新增用户确认轮次。
+- 可选定位格式：批准前在 `task.md` 或本端实施说明中单独一行 `CodeRef: frontend | S1 | <完整调查 SHA> | src/list.ts | loadList`。普通卡请放在「分端职责」之外的单独章节。`briefing.codeRefs` 仅给本端匹配的定位信息，使用已映射子仓或 `--checkout <实际工作树根>`；调查 SHA 须匹配干净 HEAD，路径须本仓受跟踪、非链接且通过审查文件路径检查。缺线索、`relocate:true`、工作区或候选变化时重新定位。运行器不执行符号、不验证业务结论；实施者和 reviewer 各自核对实际源码及调用方。不得为添加线索修改已批文件。
+- 原 `intake`、`handoff` 加 `--refresh` 忽略所有条件复用参数，保留交接修订校验，不与 `--brief` 混用。`intake --delta` 提供 `--if-task` 未命中时同时返回完整环境及请求的待办。`handoff --for review` 始终返回完整同版输入，不跨审查者或轮次复用。宿主实际切换模型、压缩、缺历史或上下文不明时主动刷新；团队另取 `get_context({view:"full"})`，核对绑定和开工通知。
 
 ## 工程约定与需求规格
 
@@ -248,7 +278,7 @@ T3 MCP 不传 `view` 保留原格式。`get_context` / `get_acceptance_status` �
 | 角色与配置键 | 推荐模型类型 | 适用场景与调整时机 |
 |---|---|---|
 | 需求架构师 `architect` | 支持长上下文的强推理模型 | 核实关键源码与业务约束，主导数据模型和后端详细设计。派单前确认执行端无需补做重大技术决策。 |
-| 前端 `frontend` | 擅长 UI 实现的编程模型 | 需要图像输入的页面实现优先选多模态模型。简单文案和样式调整可用轻量编程模型。 |
+| 前端 `frontend` | 擅长 UI 实现的编程模型 | 编码前从页面操作反推接口需求，按[契约交接](templates/matt-full-stack/references/coverage.md#4-跨端契约交接)逐场景举证。需要图像输入时优先选多模态模型，简单文案和样式调整可用轻量编程模型。 |
 | 后端 `backend` | 编程模型 | 调查现状并提供证据，按确定的设计补契约和实现。权限、事务边界、并发语义等需调整时交架构师决定。 |
 | Quality `quality` | 强推理模型 | 设计边界用例、分析失败原因、判断联调证据是否充分。 |
 | 规范审查 `standards` | 擅长代码审查的编程模型 | 核对团队约束、实现质量和测试。仅核对明确的规范条目时可用轻量编程模型。 |

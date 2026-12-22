@@ -10,6 +10,8 @@
 
 打开[工作流配置与文件位置](WORKFLOW_CONFIG.md)，可按要修改的事项查找配置文件、默认值、生效时机和 Git 归属。项目初始化或升级后，也可以直接打开父目录的 `.matt/WORKFLOW_CONFIG.md`。
 
+**2.7 多模型交接**：接单和派审共用固定版本的本端必读清单，完整单写代码前用 `preflight` 比对实读的场景、用例、来源、决定、改库编号及契约摘要。源码 `CodeRef` 只辅助定位。上下文不足用 `--refresh` 重取，不裁剪独立审查依据，不按模型名称降低要求。见[开工核对](WORKFLOW_CONFIG.md#多模型交接与开工核对)。
+
 **阶段交付和续做**。同事无需使用本工具。直接说「体检登记做好了，哪些需求能继续？」或「检查所有外部依赖」。`discover` 只读查候选，核实实际版本并经你同意后才续做。按批准范围分阶段交付，`park` 和 `checkpoint` 存档后可释放 任务会话，不常驻等待。新会话用 `takeover` 分批接入，已交付只缺联调的不重做开发；替身通过不算验收。[检查点与续做规则](templates/matt-full-stack/references/issues.md#外部依赖与会话交接)
 
 **可选 GitHub Issues**。默认本地跟踪。按[工单仓指南](docs/github-issues-setup.md)准备私有仓库，获准外发业务摘要和改库登记后用 `--github-issues OWNER/REPO` 开启。需求主单与独立改库单共用 `issueTracker.repository`，匹配后自动关联。新配置默认同开，可[单独关闭改库登记](WORKFLOW_CONFIG.md#自动同步业务摘要和同仓改库登记)。升级保留原开关，安装不联网同步。
@@ -104,6 +106,6 @@
 
 开发：Node 22.12+。`npm test` 验证安装与升级，成功用例自动清理自己新建的 `.work/` 目录，失败保留现场；设置 `MATT_KEEP_WORK=1` 可全部保留。`npm run test:selftest` 验证隔离链路和接错后端的失败路径；`npm run test:browser` 回归业务验收运行器。两项浏览器测试仍保留 `.work/` 证据，首次安装依赖与 Chromium 需要网络。
 
-`npm run benchmark` 在临时双仓对照拆分与合并命令；`npm run benchmark:t3` 另测 T3 调度、增量交接、复审及失败验收。不启动实际 Agent；[基准口径与旧版对照](VALIDATION.md#工作流基准)说明如何附加宿主用量。
+`npm run benchmark` 在临时双仓对照拆分与合并命令；`npm run benchmark:t3` 另测 T3 调度、增量交接、复审及失败验收。加 `-- --same-flow` 只比较相同流程的输出。基准不启动实际 Agent；[宿主用量](VALIDATION.md#第一阶段--同流程输出与宿主用量)可按角色、模型及强度导入实测 Token，`--usage-only` 只汇总不建仓。
 
 初始化只在消费父目录注册 `matt-full-stack`。父会话可调用宿主提供的其他 mattpocock skill，例如 `research`、`pr`。插件入口不可用时，只有[随包收录的 8 个 skill](src/matt-skills.mjs) 可从 `vendor/mattpocock/` 读取；其他需宿主提供。[随包参考的上游修订](https://github.com/mattpocock/skills/tree/abeeaf95660ba9e8b7c753eb38f441ca707a8823)

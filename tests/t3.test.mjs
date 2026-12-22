@@ -438,6 +438,7 @@ test('T3 预览、安装与无参数升级：主会话精简接单，配置按�
   for (const role of ['frontend', 'backend']) {
     const { session } = call('intake', '--role', role, '--lean').environment;
     assert.match(session.boundary, /不代做依赖功能/);
+    assert.equal(session.boundary.includes('逐场景反推'), role === 'frontend');
     assert.equal(session.instruction, undefined);
   }
   assert.equal(result.environment.plan.provider, 't3');
@@ -556,6 +557,32 @@ test('切换宿主保留 Midscene 与历史，切回不覆盖自定义角色', (
   assert.match(install(['update']), /changes=0/);
 });
 
+test('阶段指南逐段保留公共规则、职责、修复和撤销，目录结构变化时回退全文', () => {
+  const { root, install, invoke, denied } = fixture();
+  install([...init, '--apply']);
+  const rules = stage => invoke('tasks', ['rules', stage]);
+  const directory = '.agents/skills/matt-full-stack/references';
+  const path = `${directory}/dispatch.md`;
+  const original = get(root, path);
+  const [common, roles] = original.split('## 前端角色段');
+  const [frontend, rest] = roles.split('## 后端角色段');
+  const [backend, repair] = rest.split('## 失败修复段');
+  assert.equal(rules('frontend').trimEnd(), `${common}## 前端角色段${frontend}## 失败修复段${repair}`.trimEnd());
+  assert.equal(rules('backend').trimEnd(), `${common}## 后端角色段${backend}## 失败修复段${repair}`.trimEnd());
+  assert.equal(rules('intake').trimEnd(), get(root, `${directory}/tasks.md`).split('## 接收已有设计')[0].trimEnd());
+  for (const stage of ['design', 'team']) {
+    const text = rules(stage);
+    assert.match(text, /通用规则[\s\S]*中断与撤销/);
+    assert.equal(text.includes('阶段一：独立设计'), stage === 'design');
+    assert.equal(text.includes('阶段二：派单与放手'), stage === 'team');
+  }
+  assert.match(denied('rules', '../secret'), /rules --help/);
+  put(root, path, `${original}\n## 其他约束\n保留整份规则`);
+  assert.equal(rules('frontend').trimEnd(), get(root, path));
+  put(root, path, '');
+  assert.match(denied('rules', 'backend'), /缺少指南/);
+});
+
 test('同会话任务增量复用只省略未变材料，交接、状态和角色仍实时核实', () => {
   const { root, install, call, denied, key, claim } = fixture();
   install([...init, '--apply']);
@@ -569,6 +596,10 @@ test('同会话任务增量复用只省略未变材料，交接、状态和角�
   assert.equal(call(...again).taskReused, true);
   assert.equal(call(...again).task.documents, undefined);
   const worker = call('handoff', ...args, '--for', 'worker');
+  const review = call('handoff', ...args, '--for', 'review');
+  const independent = call('handoff', ...args, '--for', 'review', '--if-task', review.taskRevision);
+  assert.equal(independent.taskReused, false);
+  assert.deepEqual(independent.documents, review.documents);
   const repeat = ['--if-task', worker.taskRevision, '--for', 'worker'];
   assert.match(denied('handoff', ...common, ...repeat), /--session/);
   assert.equal(call('handoff', ...common, '--session', 'other', ...repeat).taskReused, false);
@@ -576,6 +607,9 @@ test('同会话任务增量复用只省略未变材料，交接、状态和角�
   const reused = call('handoff', ...args, ...repeat);
   assert.equal(reused.taskReused, true);
   assert.equal(reused.instruction, undefined);
+  assert.match(denied('handoff', key, '--refresh'), /--revision/);
+  assert.match(denied('intake', key, '--refresh'), /--revision/);
+  assert.deepEqual(call('handoff', ...args, ...repeat, '--refresh'), worker);
   assert.equal(reused.claimId, state.claimId);
   assert.equal(reused.version, 3);
   call('progress', key, ...owner, '--stage', 'review', '--revision', 'v1', '--blocker', 'R01', '--at', '3', '--evidence', 'report');
@@ -584,6 +618,132 @@ test('同会话任务增量复用只省略未变材料，交接、状态和角�
   put(root, 'spec/filters/task.md', '不同版本');
   assert.match(denied('handoff', ...args, ...repeat), /修订已变化/);
   assert.match(denied(...again), /修订已变化/);
+});
+
+test('增量接单保留实时证据，模型、审查轮次、会话或格式变化后重新取全量', () => {
+  const { root, install, call, denied, key, claim } = fixture();
+  install([...init, '--apply']);
+  put(root, 'spec/filters/task.md', '沿用现有行为\n修改筛选文案');
+  put(root, 'docs/agents/roles/frontend.md', '必须复验原交互');
+  const state = claim();
+  const start = ['start', key, '--actor', 'main', '--at', '2', '--claim-id', state.claimId, '--ack'];
+  assert.match(denied(...start, '--brief'), /--ack/);
+  assert.equal(call(...start).next.action, 'complete');
+  const args = ['intake', key, '--revision', state.handoffRevision, '--lean'];
+  assert.match(denied(...args, '--delta'), /--session/);
+  const read = [...args, '--delta', '--session', 'main'];
+  const first = call(...read);
+  const plain = call(...args, '--session', 'main');
+  const { relativeTo, ...paths } = first.environment.documents;
+  for (const name of ['specs', 'agentDocs', 'defaultAdr', 'fallbackTemplates']) {
+    assert.equal(join(relativeTo, paths[name]), plain.environment.documents[name]);
+  }
+  assert.deepEqual(first.task, plain.task);
+  const reuse = ['--if-revision', first.environmentRevision, '--if-task', first.taskRevision];
+  const progress = ['progress', key, '--actor', 'main', '--ack'];
+  assert.equal(call(...progress, '--at', '3', '--stage', 'test', '--evidence', 'suite').version, 4);
+  const latest = call(...read, ...reuse);
+  assert.equal(latest.taskReused, true);
+  assert.equal(latest.task.lastReceipt.evidence, 'suite');
+  assert.equal(latest.task.version, 4);
+  assert.equal(latest.task.documents, undefined);
+  const renewed = call(...read, ...reuse, '--refresh');
+  assert.equal(renewed.reused, false);
+  assert.equal(renewed.taskReused, false);
+  assert.deepEqual(renewed.task.documents, first.task.documents);
+  const pending = call(...read, '--pending');
+  const fallback = call(...read, '--pending', '--if-pending', pending.pendingRevision, '--if-revision', first.environmentRevision, '--if-task', '0'.repeat(64));
+  assert.deepEqual(fallback.pending, pending.pending);
+  assert.deepEqual(fallback.environment, first.environment);
+  assert.equal(fallback.taskReused, false);
+  assert.equal(call(...args, '--session', 'main', ...reuse).taskReused, false);
+  assert.equal(call(...args, '--delta', '--session', 'other', ...reuse).reused, false);
+  put(root, '.matt/t3-sessions.json', { version: 1, roles: { spec: { model: 'senior', effort: 'high' } } });
+  const switched = call(...read, ...reuse);
+  assert.equal(switched.taskReused, false);
+  assert.equal(switched.environment.roleConstraints.content, '必须复验原交互');
+  assert.equal(switched.environment.reviewers.length, 2);
+  assert.equal(switched.environment.reviewers[1].model, 'senior');
+  const blocked = call(...progress, '--at', '4', '--stage', 'review', '--revision', 'v1', '--blocker', 'R01', '--evidence', 'report');
+  assert.deepEqual(blocked.review.blockers, ['R01']);
+  const retry = call(...read, '--if-revision', switched.environmentRevision, '--if-task', switched.taskRevision);
+  assert.equal(retry.reused, false);
+  assert.equal(retry.task.review.round, 1);
+  assert.match(denied('complete', key, '--actor', 'main', '--at', '5', ...evidence, '--reviewer', 'one:standards,spec', '--ack'), /独立 reviewer/);
+  put(root, 'spec/filters/task.md', '变更授权');
+  assert.match(denied(...read, ...reuse), /修订已变化/);
+  assert.match(denied(...read, ...reuse, '--refresh'), /修订已变化/);
+});
+
+test('本端源码定位按仓、场景和干净 HEAD 校验，换版、私有路径或有改动时回退独立调查', () => {
+  const { root, ui, install, call, denied, key, claim, prepare } = fixture();
+  install([...init, '--apply']);
+  const session = { frontend: { model: 'mid' }, spec: { model: 'senior', effort: 'high' } };
+  put(root, '.matt/t3-sessions.json', { version: 1, roles: session });
+  put(ui, 'src/filters.js', 'export function filter() {}');
+  snapshot(ui);
+  const sha = run(ui, 'git', ['rev-parse', 'HEAD']).trim();
+  const card = get(root, 'spec/_templates/standard.md')
+    .replace('|---|---|---|', '|---|---|---|\n| S1 | 操作 | 结果 |')
+    .replace('|---|---|---|---|', '|---|---|---|---|\n| frontend/filters | S1 | 过滤 | 读取 |');
+  const location = `CodeRef: frontend | S1 | ${sha} | src/filters.js | filter`;
+  const write = line => put(root, 'spec/filters/task.md', `${card}\n沿用现有行为\n${line}\nCodeRef: backend | S1 | ${sha} | private.js | privateFn`);
+  write(`${location}\n${location.replace('S1', 'S2')}`);
+  const state = claim('standard');
+  call(...state.next.args, '--actor', 'main');
+  const packet = call(...prepare(state), 'worker');
+  const handoff = (...args) => call(...packet.task.read.slice(1), ...args);
+  const worker = handoff('--session', 'engineer');
+  assert.equal(packet.jobs[0].model, 'mid');
+  assert.deepEqual(worker.briefing.scenes, ['S1']);
+  assert.deepEqual(worker.briefing.codeRefs, { sha, refs: [{ scene: 'S1', path: 'src/filters.js', symbol: 'filter' }], relocate: true });
+  assert.equal(handoff('--checkout', join(root, 'api')).briefing.codeRefs.relocate, true);
+  const args = ['preflight', key, '--revision', state.handoffRevision, '--claim-id', state.claimId, '--at', '3'];
+  assert.match(denied(...args, '--scene', 'S2'), /缺少：S1/);
+  assert.equal(call(...args, '--scene', 'S1').version, 3);
+  call('begin', key, '--claim-id', state.claimId, '--at', '3', ...owner, '--worker', 'worker', '--evidence', 'receipt');
+  const review = call(...prepare(state), 'review', '--input', 'patch');
+  assert.equal(review.jobs[1].model, 'senior');
+  assert.deepEqual(call(...review.task.read.slice(1)).briefing, worker.briefing);
+  const current = handoff('--session', 'engineer');
+  put(ui, 'src/filters.js', 'local changes');
+  const dirty = handoff('--session', 'engineer', '--if-task', current.taskRevision);
+  assert.equal(dirty.taskReused, false);
+  assert.deepEqual(dirty.briefing.codeRefs, { relocate: true });
+  snapshot(ui);
+  assert.deepEqual(handoff().briefing.codeRefs, { relocate: true });
+  const head = run(ui, 'git', ['rev-parse', 'HEAD']).trim();
+  for (const path of ['../api/README.md', '.git/config', '.env', 'missing.js']) {
+    write(location.replace(sha, head).replace('src/filters.js', path));
+    const revision = call('handoff', key).handoffRevision;
+    assert.deepEqual(call('handoff', key, '--revision', revision).briefing.codeRefs, { relocate: true });
+  }
+});
+
+test('旧普通卡只有自然语言时只提示人工核实，不发出覆盖通过结论', () => {
+  const { root, install, call, denied, key, claim } = fixture();
+  install([...init, '--apply']);
+  put(root, 'spec/filters/task.md', '沿用现有行为\n## 分端职责\n| 键 | 场景 |\n|---|---|\n| frontend/filters | S1 查询 |');
+  const state = claim('standard');
+  const result = JSON.parse(denied('preflight', key, '--at', '2', '--claim-id', state.claimId, '--revision', state.handoffRevision));
+  assert.equal(result.checked, undefined);
+  assert.match(result.handoff.briefing.manual, /原交接/);
+  assert.equal(call('history', 'filters').length, 2);
+});
+
+test('存档短回执仅能确认同版预览，不跳过读回和过期检查', () => {
+  const { root, install, call, denied } = fixture();
+  install([...init, '--apply']);
+  put(root, 'spec/filters/task.md', '沿用现有行为\n修改筛选文案');
+  const save = ['checkpoint', 'filters', '--apply', '--ack'];
+  assert.match(denied(...save), /--if-revision/);
+  const preview = call('checkpoint', 'filters', '--brief');
+  const confirmed = [...save, '--if-revision', preview.previewRevision];
+  const receipt = call(...confirmed);
+  assert.equal(receipt.readBack, true);
+  assert.equal(receipt.phase, preview.progress.phase);
+  assert.equal(receipt.progress, undefined);
+  assert.match(denied(...confirmed), /预览已变化/);
 });
 
 test('委派只传同版交接、登记真实回执、独立派审并拦截自审和过期修订', () => {
@@ -604,6 +764,7 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   assert.doesNotMatch(JSON.stringify(packet), /CodeGraph/);
   assert.match(worker.instruction, /CodeGraph/);
   assert.match(worker.instruction, /任务边界.*不代做依赖功能/);
+  assert.match(worker.instruction, /编码前.*逐场景反推.*技术缺口退后端.*架构师/);
   assert.match(worker.instruction, /最小完整实现.*契约.*测试/);
   assert.match(worker.instruction, /工程约定优先.*不强制 TDD.*未验证/);
   const begin = ['begin', key, '--at', '3', ...identity, '--evidence', 'receipt', '--worker'];

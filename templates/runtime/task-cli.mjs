@@ -1,9 +1,44 @@
 import { relative } from 'node:path';
 import { implementationBoundary } from './sessions.mjs';
+import { frontendEvidenceFormat } from './task-coverage.mjs';
+import { read } from './workspace-files.mjs';
+
+const ruleSets = {
+  tasks: {
+    sections: ['规格目录规则', '先按风险分流', '普通单', '接收已有设计', '数据影响与图', '后端设计核对', '完整功能流程的任务粒度'],
+    stages: { intake: ['规格目录规则', '先按风险分流', '普通单'] },
+  },
+  dispatch: {
+    sections: ['实现与修复单的公共正文', '前端角色段', '后端角色段', '失败修复段（用户报障或 E2E 失败）'],
+    stages: { frontend: ['前端角色段'], backend: ['后端角色段'] },
+    common: ['实现与修复单的公共正文', '失败修复段（用户报障或 E2E 失败）'],
+  },
+  't3-team': {
+    sections: ['通用规则', '阶段一：独立设计', '阶段二：派单与放手', '工程端：自测、审查与服务', 'Quality：验收与返修', '中断与撤销'],
+    stages: { design: ['阶段一：独立设计'], team: ['阶段二：派单与放手', '工程端：自测、审查与服务', 'Quality：验收与返修'] },
+    common: ['通用规则', '中断与撤销'],
+  },
+};
+
+export function stageRules(root, stage) {
+  const entry = Object.entries(ruleSets).find(([, rules]) => Object.hasOwn(rules.stages, stage));
+  if (!entry) throw new Error('请按 rules --help 指定阶段');
+  const [name, { sections, stages, common = [] }] = entry;
+  const path = `.agents/skills/matt-full-stack/references/${name}.md`;
+  const text = read(root, path);
+  if (!text?.trim()) throw new Error(`缺少指南：${path}，请先恢复再执行`);
+  const [intro, ...parts] = text.split(/(?=^## )/m);
+  const titles = parts.map(part => part.split(/\r?\n/, 1)[0].slice(3));
+  if (titles.length !== sections.length || titles.some((title, index) => title !== sections[index])) return text;
+  const selected = new Set([...common, ...stages[stage]]);
+  return intro + parts.filter((part, index) => selected.has(titles[index])).join('');
+}
 
 const help = {
+  rules: ['只读当前阶段原文：intake 初筛、frontend|backend 实施与修复、design 团队设计、team 团队执行；不代替规格或审查'],
   sources: ['查看已采用基线；用 --input 预览，核实后重复输入加 --apply --if-revision 建立候选，不改变批准'],
   intake: ['合并接单 → environment、task；无键须传 --role，有交接须传 --revision'],
+  preflight: ['编码前只读比对本人从原文核实的本端编号和契约摘要，列表用逗号分隔；不一致返回完整交接，不授权开工', 'revision claim-id at'],
   pending: ['查询待续需求'], checkpoint: ['预览进度 → previewRevision；确认存档用 --apply --if-revision'],
   discover: ['只读查找外部依赖及历史待办，不更新就绪状态或自动派单'],
   audit: ['只读检查规格目录、重复内容、过期草案、过程日志和文件引用；warnings 仅提示，不删除或修改文件'],
@@ -46,6 +81,9 @@ const descriptions = {
   blocker: '本轮未解决的阻塞 ID，如 R01；不含建议', resolved: '已核实关闭的上轮阻塞 ID，报告附证据',
   at: '当前 version', tier: 'fast|standard|full', actor: '实际操作会话 ID', 'claim-id': '本次 claimId',
   brief: '摘要，不含完整交接材料', lean: '精简 JSON；relativeFiles 相对 specs，sceneCases 按场景列用例',
+  ack: '仅写入成功回执，保留异常与下一步；checkpoint 须 --apply --if-revision，不与 --brief、--guide、--dry-run 混用',
+  delta: '持有完整结果的同一执行上下文用 --lean --session，目录相对 relativeTo；复用时更新 lastReceipt 和 readiness.contract',
+  refresh: '上下文不足、换人或切换模型时强制返回完整材料，忽略复用条件但仍校验 --revision',
   draft: '仅核对草案分配与依赖，返回 totalScenes、roleCounts，跳过验收用例，不与 --session 或 --if-revision 同用',
   guide: '附下一步 args 和待补参数 requires，不授权或执行', view: 'worker|review|verify',
   role: 'architect|frontend|backend|quality', session: '稳定会话 ID', 'if-revision': '同会话上次修订',
@@ -56,6 +94,7 @@ const descriptions = {
   requirement: '需求 ID', status: '任务状态', active: '仅在途', task: '任务键', stage: 'implementation|test|review',
   'since-version': '只看此版本后', id: '拆分预案问题 ID', via: 'codex|desktop', tree: '实际树 ID', 'tree-evidence': '建树回执',
   worker: '实际 worker ID', evidence: '真实回执或证据引用', revision: '交接修订 handoffRevision', contract: 'readiness.contract.digest',
+  scene: '本端场景 ID', case: '本端场景对应的验收用例 ID', decision: '本端补充决定 ID', change: '本端改库变更 ID', unresolved: '未决问题，停止相关实现',
   'withdraw-contract': '明确撤回后端已发布的摘要（后端 context 的 contract），须说明原因',
   tests: '测试结果引用', standards: '规范结论引用', spec: '需求结论引用', reviewer: 'ID:standards,spec 或 ID:单轴', unchecked: '未验证项',
   candidate: '受验时的 candidate', result: 'passed|failed|unverified|not-run', reason: 'rework|blocked',
@@ -70,15 +109,19 @@ const descriptions = {
 
 export function commandHelp(command, flags) {
   const [purpose, required = ''] = help[command];
-  const subject = ['e2e-record', 'e2e-summary'].includes(command) ? ' <run>' :
+  const subject = command === 'rules' ? ' <阶段>' : ['e2e-record', 'e2e-summary'].includes(command) ? ' <run>' :
     ['pending', 'migrate', 'discover'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
     ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'audit', 'sources', 'finalize'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
   const labels = { ...descriptions };
+  if (command === 'preflight') labels.source = '本端固定原始资料及关联资源 ID';
   if (command === 'sources') Object.assign(labels, { input: '文件或目录，相对共同父目录或绝对路径', 'if-revision': '采集预览的 previewRevision' });
   if (command === 'e2e-record') Object.assign(labels, { id: '用例 ID', result: 'passed|failed|unverified|retry-read', evidence: '相对 .matt/reports/<run>/ 的文件路径，用 / 分隔；passed 必填' });
   if (flags.some(([name]) => name === 'host')) labels.agent = '工具名（派审覆盖）';
   if (command === 'complete') labels.revision = '交付 SHA 或补丁摘要';
-  if (command === 'progress') labels.revision = '本轮阻塞候选 SHA 或补丁摘要';
+  if (command === 'progress') {
+    labels.revision = '本轮阻塞候选 SHA 或补丁摘要';
+    labels.contract += `；${frontendEvidenceFormat}`;
+  }
   if (command === 'prepare') labels.tests = '本单测试边界';
   if (command === 'handoff') labels.for = 'T3 子 Agent 带 --revision 读取 worker|review 指令';
   if (command === 'list') labels.role = 'frontend|backend';
@@ -148,6 +191,9 @@ function leanTask(task, specs) {
   const { historyFile, implementation, reviewRequester, coverage, contract, ...result } = task;
   if (result.documents) result.documents = documents(result.documents, specs);
   if (result.readiness) result.readiness = leanMapping(result.readiness);
+  if (result.briefing && result.readiness?.roleScenes) {
+    result.briefing.mustRead = result.briefing.mustRead.flatMap(name => name === 'readiness.mapping' ? ['readiness.roleScenes', 'readiness.sceneCases'] : [name]);
+  }
   if (result.session) result.session = leanSession(result.session);
   if (result.reviewers) result.reviewers = result.reviewers.map(leanSession);
   for (const name of ['needs', 'integration', 'developmentBlockedBy', 'integrationBlockedBy', 'users']) {
@@ -156,7 +202,7 @@ function leanTask(task, specs) {
   return result;
 }
 
-export function leanOutput(command, result, target) {
+export function leanOutput(command, result, target, relativeTo) {
   if (command === 'summary') return result.map(row => ({ ...row, readiness: leanMapping(row.readiness) }));
   if (command === 'check') return { ...result, packages: result.packages?.map(leanMapping) };
   if (command === 'handoff' && target) {
@@ -166,18 +212,39 @@ export function leanOutput(command, result, target) {
   }
   if (command !== 'intake') return leanTask(result);
   const { environment, task } = result;
+  const current = leanTask(task, environment?.documents.specs);
   if (environment) {
     const { status, specs, agentDocs, defaultAdr, fallbackTemplates } = environment.documents;
     environment.documents = { status, specs, agentDocs, defaultAdr, fallbackTemplates };
+    if (relativeTo) {
+      environment.documents.relativeTo = relativeTo;
+      for (const name of ['specs', 'agentDocs', 'defaultAdr', 'fallbackTemplates']) {
+        environment.documents[name] = relative(relativeTo, environment.documents[name]);
+      }
+    }
     environment.session = leanSession(environment.session);
     if (environment.session?.host === 't3') {
       delete environment.session.instruction;
-      if (environment.session.access === 'implementation') environment.session.boundary = implementationBoundary;
+      if (environment.session.access === 'implementation') environment.session.boundary = implementationBoundary(environment.session.role);
       delete environment.reviewInstruction;
     }
     environment.reviewers = environment.reviewers?.map(leanSession);
   }
-  return { ...result, task: leanTask(task, environment?.documents.specs) };
+  return { ...result, task: current };
+}
+
+export function acknowledgement(command, receipt, result) {
+  if (command === 'checkpoint') {
+    const { document, progress, brief, ...saved } = receipt;
+    const { phase, reminders, snapshotIssues } = progress;
+    return { ...saved, phase, reminders: reminders?.length ? reminders : undefined, snapshotIssues };
+  }
+  const { tier, owner, dispatcher, ...saved } = receipt;
+  if (['start', 'begin'].includes(command)) saved.owner = owner;
+  if (!saved.developmentBlockedBy?.length) delete saved.developmentBlockedBy;
+  if (!saved.integrationBlockedBy?.length) delete saved.integrationBlockedBy;
+  if (command === 'verify') saved.acceptance = result.verification.result;
+  return { ...saved, warnings: result.warnings };
 }
 
 export function taskView(task, view) {

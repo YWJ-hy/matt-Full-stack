@@ -5,17 +5,57 @@ import { parseArgs } from 'node:util';
 import { source } from '../src/release.mjs';
 import { get, put, repo, run, snapshot, temp } from '../tests/helpers.mjs';
 
-const { values } = parseArgs({ options: { usage: { type: 'string' }, baseline: { type: 'string' }, 'same-flow': { type: 'boolean' }, t3: { type: 'boolean' } } });
+const { values } = parseArgs({ options: { usage: { type: 'string' }, 'usage-only': { type: 'boolean' }, baseline: { type: 'string' }, 'same-flow': { type: 'boolean' }, t3: { type: 'boolean' } } });
 const names = ['fast', 'standard', 'full', 'repair', 'resume'];
+const scenes = Array.from({ length: 12 }, (_, index) => `S${index + 1}`);
+const contractEvidence = role => role === 'backend' ? 'api.md v1' : scenes.map(id => `${id} | 主管分配 | POST /assign 提交成员，按 assignedTo 展示结果`).join('\n');
 if (values.t3) names.push('cross', 'diagnosis', 'recheck', 'acceptance', 'held');
-const hostFields = ['hostTokens', 'inputTokens', 'cachedInputTokens', 'outputTokens', 'reasoningTokens', 'agents', 'mcpCalls', 'confirmations', 'elapsedMs', 'reworks'];
+const tokenFields = ['hostTokens', 'inputTokens', 'cachedInputTokens', 'outputTokens', 'reasoningTokens'];
+const hostFields = [...tokenFields, 'agents', 'mcpCalls', 'confirmations', 'elapsedMs', 'reworks'];
 const count = value => Number.isSafeInteger(value) && value >= 0;
 const usage = values.usage ? JSON.parse(readFileSync(values.usage, 'utf8')) : {};
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
-if (!object(usage) || Object.entries(usage).some(([mode, items]) => !['baseline', 'optimized'].includes(mode) ||
-  !object(items) || Object.entries(items).some(([name, entry]) => !names.includes(name) || !(count(entry) || values.t3 && object(entry) &&
-    Object.entries(entry).every(([field, value]) => hostFields.includes(field) && count(value)))))) {
-  throw new Error('宿主 Token 用量应为按 baseline/optimized、场景名提供的非负整数');
+const label = value => typeof value === 'string' && /^[\w./:@+-]{1,100}$/.test(value);
+function validUsage(entry) {
+  if (count(entry)) return true;
+  if (!values.t3) return false;
+  if (object(entry)) return Object.entries(entry).every(([field, value]) => hostFields.includes(field) && count(value));
+  return Array.isArray(entry) && entry.length > 0 && entry.every(row => {
+    if (!object(row)) return false;
+    const { role, model, effort, ...tokens } = row;
+    return label(role) && label(model) && (effort === undefined || label(effort)) && Object.keys(tokens).length > 0 &&
+      Object.entries(tokens).every(([field, value]) => tokenFields.includes(field) && count(value));
+  });
+}
+if (!object(usage) || Object.entries(usage).some(([mode, items]) => !['baseline', 'optimized'].includes(mode) || !object(items) ||
+  Object.entries(items).some(([name, entry]) => !names.includes(name) || !validUsage(entry)))) {
+  throw new Error('请核对 baseline/optimized、场景名及宿主 Token 用量（非负整数）；分角色记录须注明 role 和 model');
+}
+
+function tokenTotals(rows) {
+  return Object.fromEntries(tokenFields.map(field => {
+    if (!rows.length || rows.some(row => !count(row?.[field]))) return [field, null];
+    const total = rows.reduce((sum, row) => sum + row[field], 0);
+    if (!count(total)) throw new Error('Token 总量超出安全整数');
+    return [field, total];
+  }));
+}
+
+function hostUsage(mode) {
+  const host = {}, samples = [];
+  for (const name of names) {
+    const entry = usage[mode]?.[name];
+    if (Array.isArray(entry)) {
+      host[name] = tokenTotals(entry);
+      for (const row of entry) samples.push({ ...row, scenario: name });
+    } else host[name] = count(entry) ? { hostTokens: entry } : entry ?? null;
+  }
+  const groups = Map.groupBy(samples, row => JSON.stringify([row.role, row.model, row.effort]));
+  const byModelRole = [...groups.values()].map(rows => {
+    const { role, model, effort } = rows[0];
+    return { role, model, effort, scenarios: [...new Set(rows.map(row => row.scenario))], records: rows.length, ...tokenTotals(rows) };
+  });
+  return { host, hostTotals: tokenTotals(Object.values(host)), byModelRole };
 }
 
 function prepare(root, toolkit) {
@@ -39,7 +79,6 @@ function prepare(root, toolkit) {
     put(root, 'spec/acceptance/task.md', get(root, 'spec/_templates/standard.md').split('## 分端职责')[0].trimEnd() +
       '\n| C1 | 查询 | 出现结果 |\n' + card + '## 分端职责\n| 键 | 场景 |\n|---|---|\n| frontend/acceptance | S1 查询 |');
   }
-  const scenes = Array.from({ length: 12 }, (_, index) => `S${index + 1}`);
   const template = (name, rows) => get(root, `spec/_templates/${name}.md`).replace(/^(\|[-|]+\|)\r?$/m, `$1\n${rows.join('\n')}`);
   const current = template('shared', []).includes('Coverage: v2');
   put(root, 'spec/full/shared.md', template('shared', scenes.map(id => `| ${id} | 主管 | 分配 | 已分配 |${current ? ' 口述 | — |' : ''}`))
@@ -48,7 +87,7 @@ function prepare(root, toolkit) {
   put(root, 'spec/full/acceptance.md', template('acceptance', scenes.map(id => `| C${id} | ${id} |${current ? ' 口述 |' : ''} 主管 | 分配 | 可见 |`)));
   put(root, 'spec/full/backend.md', '限定可分配成员');
   put(root, 'spec/full/frontend.md', '仅显示可分配成员');
-  put(root, 'spec/full/api.md', 'API-Revision: v1\nPOST /assign');
+  put(root, 'spec/full/api.md', 'API-Revision: v1\nPOST /assign 提交 memberId，返回 assignedTo');
 }
 
 function deliver(call, id, role, optimized) {
@@ -69,7 +108,7 @@ function deliver(call, id, role, optimized) {
     '--tree-evidence', 'checkout', '--worker', `worker-${key}`, '--evidence', 'start');
   const worker = call.as('worker', 'handoff', key, '--revision', revision);
   if (tier === 'full') {
-    state = ownerCall('progress', key, ...owner, '--at', String(state.version), '--contract', worker.readiness.contract.digest, '--evidence', 'contract v1');
+    state = ownerCall('progress', key, ...owner, '--at', String(state.version), '--contract', worker.readiness.contract.digest, '--evidence', contractEvidence(role));
   }
   if (id === 'repair') state = ownerCall('progress', key, ...owner, '--at', String(state.version), '--stage', 'test', '--evidence', 'reproduced; regression and original case');
   const axes = tier === 'full' ? ['standards', 'spec'] : ['standards,spec'];
@@ -81,11 +120,11 @@ function deliver(call, id, role, optimized) {
   return key;
 }
 
-function t3Deliver(root, call, id, role, lean) {
+function t3Deliver(root, call, id, role, lean, optimized) {
   const key = `${role}/${id}`;
   const tier = ['standard', 'cross', 'diagnosis', 'acceptance'].includes(id) ? 'standard' : id === 'full' ? 'full' : 'fast';
   const owner = ['--actor', 'main', '--brief'];
-  const claim = call('dispatch', key, '--tier', tier, ...owner, '--basis', 'fixture approval', '--return-to', 'main', '--guide',
+  const claim = call('dispatch', key, '--tier', tier, ...owner, '--basis', 'fixture approval', '--return-to', 'main', ...lean ? [] : ['--guide'],
     ...id === 'diagnosis' ? ['--agent', `diagnosis-${role}`] : []);
   const revision = ['--revision', claim.handoffRevision];
   const checkout = join(root, role === 'backend' ? 'api' : 'ui');
@@ -101,11 +140,21 @@ function t3Deliver(root, call, id, role, lean) {
   }
   const args = ['intake', key, ...revision, '--session', 'main'];
   const first = call(...args);
-  if (tier === 'full') state = call('progress', key, ...owner, '--at', String(state.version), '--contract', first.task.readiness.contract.digest, '--evidence', 'contract');
+  if (tier === 'full' && (lean || !values.baseline)) {
+    assert.ok(first.task.briefing.mustRead.includes('readiness.sources'));
+    const checked = call.as('worker', 'preflight', key, ...revision, '--claim-id', claim.claimId, '--at', String(state.version),
+      '--scene', scenes.join(','), '--case', scenes.map(scene => `C${scene}`).join(','), '--contract', first.task.readiness.contract.digest);
+    assert.equal(checked.version, state.version);
+  }
+  if (tier === 'full') state = call('progress', key, ...owner, '--at', String(state.version), '--contract', first.task.readiness.contract.digest, '--evidence', contractEvidence(role));
   if (['diagnosis', 'repair'].includes(id)) state = call('progress', key, ...owner, '--at', String(state.version), '--stage', 'test', '--evidence', 'fixture reproduction');
-  const current = call(...args, '--if-revision', first.environmentRevision, ...lean ? ['--if-task', first.taskRevision] : []);
+  const current = call(...args, '--if-revision', first.environmentRevision, ...optimized ? ['--if-task', first.taskRevision] : []);
   assert.equal(current.task.version, state.version);
-  if (lean && tier !== 'full' && !['diagnosis', 'repair'].includes(id)) assert.equal(current.taskReused, true);
+  if (lean) {
+    assert.equal(current.taskReused, true);
+    if (tier === 'full') assert.equal(current.task.readiness.contract.current, true);
+    if (['diagnosis', 'repair'].includes(id)) assert.equal(current.task.lastReceipt.evidence, 'fixture reproduction');
+  }
   for (let round = 1; round <= 3; round++) {
     const recheck = id === 'held' || id === 'recheck';
     let input = `fixture-${round}`;
@@ -145,18 +194,20 @@ function measure(mode, toolkit) {
   const root = temp('benchmark-');
   const raw = (...args) => run(root, process.execPath, ['.matt/runtime/tasks.mjs', ...args]).trim();
   const scenarios = {};
-  const byCommand = {}, byRole = {}, host = {}, outcomes = {};
+  const byCommand = {}, byRole = {}, outcomes = {};
+  const measured = hostUsage(mode);
   try {
     prepare(root, toolkit);
     let previous;
     for (const name of names) {
-      const entry = usage[mode]?.[name];
-      if (values.t3) host[name] = object(entry) ? entry : entry === undefined ? null : { hostTokens: entry };
-      const metrics = { commands: 0, outputChars: 0, launchedAgents: 0, hostTokens: (object(entry) ? entry.hostTokens : entry) ?? null };
+      const metrics = { commands: 0, outputChars: 0, launchedAgents: 0, hostTokens: measured.host[name]?.hostTokens ?? null };
       if (name === 'acceptance') run(root, process.execPath, [join(toolkit, 'bin/matt.mjs'), 'update', '--apply', '--e2e', 'on', '--e2e-provider', 't3']);
       const call = (...args) => call.as('architect', ...args);
       call.as = (role, ...args) => {
         if ((lean || values.t3) && ['intake', 'check', 'handoff'].includes(args[0]) && !args.includes('--lean')) args.push('--lean');
+        if (lean && values.t3 && args[0] === 'intake') args.push('--delta');
+        if (lean && values.t3 && args.includes('--brief') && (['start', 'begin', 'progress', 'complete', 'verify'].includes(args[0]) ||
+          args[0] === 'checkpoint' && args.includes('--apply'))) args[args.indexOf('--brief')] = '--ack';
         if ((lean || values.t3) && args[0] === 'context') args.push('--view', 'verify');
         const output = raw(...args);
         const size = [...output].length;
@@ -164,7 +215,13 @@ function measure(mode, toolkit) {
           row.commands++;
           row.outputChars += size;
         }
-        return JSON.parse(output);
+        const receipt = JSON.parse(output);
+        if (args.includes('--ack') && args[0] === 'verify') assert.equal(receipt.acceptance, args[args.indexOf('--result') + 1]);
+        if (args.includes('--ack') && receipt.status === 'held') {
+          assert.equal(receipt.next.action, 'resolve-hold');
+          assert.deepEqual(receipt.review.blockers, ['R01']);
+        }
+        return receipt;
       };
       const environment = previous ? ['--if-revision', previous.environmentRevision] : [];
       const pending = previous && optimized ? ['--if-pending', previous.pendingRevision] : [];
@@ -181,7 +238,7 @@ function measure(mode, toolkit) {
         assert.equal(call('resume', name, '--brief').progress.phase, '待派单');
       }
       const roles = ['full', 'cross', 'diagnosis'].includes(name) ? ['backend', 'frontend'] : [name === 'standard' ? 'backend' : 'frontend'];
-      const keys = roles.map(role => values.t3 ? t3Deliver(root, call, name, role, lean) : deliver(call, name, role, optimized));
+      const keys = roles.map(role => values.t3 ? t3Deliver(root, call, name, role, lean, optimized) : deliver(call, name, role, optimized));
       for (const key of keys) {
         const task = call('context', key);
         if (name === 'held') {
@@ -219,10 +276,15 @@ function measure(mode, toolkit) {
     const counts = Object.values(scenarios).map(item => item[field]);
     total[field] = counts.includes(null) ? null : counts.reduce((sum, value) => sum + value, 0);
   }
-  return { version: JSON.parse(get(toolkit, 'package.json')).version, scenarios, total, byCommand, byRole, ...values.t3 && { host, outcomes } };
+  return { version: JSON.parse(get(toolkit, 'package.json')).version, scenarios, total, byCommand, byRole, ...values.t3 && { ...measured, outcomes } };
 }
 
-const baseline = measure('baseline', resolve(values.baseline ?? source));
-const optimized = measure('optimized', source);
-if (values.t3) assert.deepEqual(optimized.outcomes, baseline.outcomes);
-console.log(JSON.stringify({ baseline, optimized }, null, 2));
+if (values['usage-only']) {
+  if (!values.t3 || !values.usage || values.baseline || values['same-flow']) throw new Error('--usage-only 仅和 --t3 --usage <文件> 一起使用');
+  console.log(JSON.stringify({ baseline: hostUsage('baseline'), optimized: hostUsage('optimized') }, null, 2));
+} else {
+  const baseline = measure('baseline', resolve(values.baseline ?? source));
+  const optimized = measure('optimized', source);
+  if (values.t3) assert.deepEqual(optimized.outcomes, baseline.outcomes);
+  console.log(JSON.stringify({ baseline, optimized }, null, 2));
+}

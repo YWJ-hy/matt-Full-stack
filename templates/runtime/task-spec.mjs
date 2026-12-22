@@ -137,19 +137,21 @@ export function cardRevision(text, record) {
   return revision === record.snapshot ? record.cardRevision : revision;
 }
 
-export function handoffInputs(task, cardRecord) {
+export function handoffInputs(task, cardRecord, collect = false) {
   const { key, claimId, tier, basis, inputs, integration, coverage, roleConstraints, documents } = task;
   const files = {};
   const revisions = {};
+  const texts = {};
   for (const [name, path] of Object.entries(documents?.files ?? {})) {
     if (name === 'delivery') continue;
     const text = read(documents.specs, relative(documents.specs, path));
     if (text === null) throw new Error(`交接文件已变化：${path}`);
     files[name] = path;
+    if (collect && (name === 'task' || name === key.split('/')[0])) texts[name] = text;
     revisions[name] = name === 'task' ? cardRevision(text, cardRecord) : digest(text);
   }
   const packet = { key, claimId, tier, basis, inputs, integration, coverage, roleConstraints, stagePlan: task.stagePlan,
     documents: documents && { ...documents, files } };
   if (task.sourceScope) revisions.implementation = digest(JSON.stringify([task.readiness?.sources, task.readiness?.contract?.digest]));
-  return { packet, handoffRevision: digest(JSON.stringify({ packet, revisions })) };
+  return { packet, texts, handoffRevision: digest(JSON.stringify({ packet, revisions })) };
 }

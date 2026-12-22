@@ -320,16 +320,30 @@ export function pendingInput(state, phase) {
   return state?.dependencies.find(item => item.phase === phase && !item.ready)?.name;
 }
 
+export const frontendEvidenceFormat = '前端 --evidence 每个本端场景一行：场景ID | 页面操作 | 接口字段或行为依据';
+
+function checkFrontendEvidence(mapping, evidence) {
+  const remaining = new Set(mapping.map(item => item.scene));
+  for (const line of (evidence ?? '').split(/\r?\n/)) {
+    const fields = line.split('|').map(value => value.trim());
+    if (fields.length !== 3 || fields.some(value => !/[\p{L}\p{N}]/u.test(value))) throw new Error(frontendEvidenceFormat);
+    if (!remaining.delete(fields[0])) throw new Error(`重复或非本端场景：${fields[0]}。${frontendEvidenceFormat}`);
+  }
+  if (remaining.size) throw new Error(`缺少前端契约核对证据：${[...remaining].join('、')}。${frontendEvidenceFormat}`);
+}
+
 export function checkStep(root, tasks, task, command, options) {
   const state = readiness(root, tasks, task, true);
   if (state?.issue) throw new Error(state.issue);
   const missing = pendingInput(state, 'development');
   if (missing) throw new Error(`开发所需能力未就绪：${missing}`);
   const contract = state?.contract;
+  const frontend = task.key.startsWith('frontend/');
+  if (contract && frontend && !contract.published) throw new Error(contract.issue ?? '请等待 Backend 发布同版契约');
   if (command === 'progress') {
     if (!contract || !contract.digest || options.contract !== contract.digest) throw new Error(contract?.issue ?? '请按 context 核对本包 api.md 当前契约摘要');
+    if (frontend) checkFrontendEvidence(state.mapping, options.evidence);
     task.contract = contract.digest;
   }
-  if (contract && task.key.startsWith('frontend/') && !contract.published) throw new Error(contract.issue ?? '请等待 Backend 发布同版契约');
   if (command === 'deliver' && contract && !contract.current) throw new Error(contract.issue ?? '请用 progress --contract 发布或核对当前契约修订');
 }

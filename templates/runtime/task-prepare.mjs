@@ -13,21 +13,31 @@ function required(value, label) {
 
 const commonRule = '核实同版授权、约束和文件；参数查子命令 --help，不读脚本源码。截断续查，缺证据标未验证。';
 const sourceRule = '实施或 Spec 按 readiness.sources 的 read 范围核对决定和原文，用 sources <需求ID> --baseline vN --read R编号 核对交接摘要，不用当前文件代替。';
-const taskRule = state => commonRule + (state.readiness?.sources ? sourceRule : '');
-const workerRule = '只读 guide 公共正文及本端适用段落，按本仓约定实现、测试并回报版本和证据。';
+const taskRule = state => commonRule + (state.readiness?.sources ? sourceRule : '') +
+  (state.tier === 'full' || state.tier === 'standard' ? '按 briefing.mustRead 读本端原文，线索只定位；上下文不足用 --refresh，依据冲突暂停升级。' : '');
+const workerRule = '用 tasks.mjs rules <本端 frontend|backend> 读 guide 公共及本端原文，按本仓约定实现、测试并回报版本和证据。';
 const reviewRule = '按分配轴报告版本、证据、遗留项。Spec 限本端同版依据；依据冲突升级，不计返修。';
+
+function requireReviewReady(state) {
+  if (state.status !== 'working') throw new Error('实现开工后才准备本单派审');
+  if (state.key.startsWith('frontend/') && state.readiness?.contract?.current === false) throw new Error('前端派审前请用 progress --contract 核对当前契约修订');
+}
 
 export function t3Handoff(root, state, target) {
   if (!isT3(root) || !['worker', 'review'].includes(target)) throw new Error('T3 交接使用 --for worker|review');
   const rule = taskRule(state);
   if (target === 'review') {
-    if (state.status !== 'working') throw new Error('实现开工后才准备本单派审');
+    requireReviewReady(state);
     return { instruction: reviewInstruction(state) + reviewRule + rule };
   }
   if (!['accepted', 'working'].includes(state.status)) throw new Error('委派须先 begin 接单');
   return { guide: join(root, '.agents/skills/matt-full-stack/references/dispatch.md'),
     ...(teamApproval(state.basis) && { teamGuide, collaboration: 'matt_collaboration.get_context；绑定并收到开工通知前只读' }),
-    instruction: codegraphInstruction(state.key.split('/')[0]) + workerRule + rule };
+    instruction: codegraphInstruction(state.key.split('/')[0]) + workerRule + rule + preflightRule(state) };
+}
+
+function preflightRule(state) {
+  return state.readiness?.mapping ? '写代码前按实读结果执行 tasks.mjs preflight（参数查 --help），不照抄清单；缺项先核实。' : '';
 }
 
 function reviewScope(root, info, prepared, targets) {
@@ -65,6 +75,7 @@ export function prepareTask(root, state, worker, packet, options) {
   const info = checkoutInfo(role, required(options.checkout, '--checkout 实际根目录'), required(options.base, '--base 起始 SHA'));
   const runtime = join(root, '.matt/runtime/tasks.mjs');
   const read = [runtime, 'handoff', key, '--revision', revision, '--lean'];
+  if (info.isolated) read.push('--checkout', info.checkout);
   const common = { key, claimId, revision, tier: state.tier, basis, scope, tests, returns, dispatcher, owner, tree, checkout: info.checkout, base: info.base, review: state.review, stagePlan: state.stagePlan };
   if (target === 'dispatch') {
     if (status !== 'claimed') throw new Error('仅为本次认领准备派单；已派任务先核对原消息');
@@ -75,8 +86,7 @@ export function prepareTask(root, state, worker, packet, options) {
   }
   const plan = taskSessions(state, { ...options, view: target === 'thread' ? 'worker' : target }, worker);
   if (target === 'review') {
-    if (status !== 'working') throw new Error('实现开工后才准备本单派审');
-    if (role === 'frontend' && state.readiness?.contract?.current === false) throw new Error('前端派审前请用 progress --contract 核对当前契约修订');
+    requireReviewReady(state);
     const input = required(options.input, '--input 待审 SHA 或补丁路径和摘要');
     if (input === state.review?.revision) throw new Error('该版本已登记阻塞，请核对返修后的候选再派审');
     const prepared = { ...common, read, input, reviewers: plan.reviewers,
@@ -88,7 +98,7 @@ export function prepareTask(root, state, worker, packet, options) {
   if (state.isolated !== info.isolated || state.isolated !== session.worktree) throw new Error('实际工作树、任务隔离方式与配置不一致');
   if (!session.resumeWorker && info.isolated && info.head !== info.base) throw new Error('新工作树 HEAD 与起点不符');
   const prepared = { ...common, read, session, guide: join(root, '.agents/skills/matt-full-stack/references/dispatch.md'),
-    instruction: `用 node 执行 read。${instruction}${workerRule}${rule}` };
+    instruction: `用 node 执行 read。${instruction}${workerRule}${rule}${preflightRule(state)}` };
   if (target === 'thread') return threadPacket(root, prepared, options.approval);
   return options.host === 't3' ? t3Packet(prepared) : prepared;
 }

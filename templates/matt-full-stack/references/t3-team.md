@@ -49,6 +49,10 @@ node .matt/runtime/t3-team.mjs bind --frontend <前端键> --frontend-revision <
 
 获批规格包括选用的[固定原文及明确决定](sources.md)。Quality 先独立读原文再核对场景。每端与本端 Spec Reviewer 共用绑定交接修订，不扩大业务范围。出现依据冲突或不可读时 `send_to_architect` 升级，不用 `review_blocked` 计入返修。绑定修订失效先停下核对，不以最新文件代替。
 
+收到开工通知后重新取 `get_context({view:"full"})`，执行当前 `read`，不要沿用启动时的旧版本。按[实施规则](dispatch.md)核对 `briefing`，完整映射先做只读 `preflight`。换模型或上下文不完整时重新取 full 并给 `read` 加 `--refresh`，不因核对成功取得额外权限。
+
+前端按[契约交接](coverage.md#4-跨端契约交接)在编码前逐场景核对；需 `confirm-contract` 时用 `send_to_architect` 交回同版核对证据，由持单架构师登记 `progress --contract`。技术缺口用 `send_to_peer` 协商，换版先重新交接，不用旧绑定派审。
+
 仅 `working` 时按[实施](dispatch.md)修改本仓。自测后按[独立审查](review.md)固定候选，`tasks.mjs prepare <键> --for review` 沿用开工参数并加 `--input <完整SHA或补丁revision>`。工程端按[宿主工具](t3.md#宿主工具)为每个 job 发起新的只读 Reviewer，不能自审。阻塞用 `review_blocked` 带当前任务 version、候选 revision、blockers、[阻塞报告](review.md#返修和试合并)路径 evidence 及已解决的 resolved；保持原审查轮次限制。通过后将宿主真实回执整理为 `.matt/reports/<本轮>/reviews.json`，例如：
 
 ```json

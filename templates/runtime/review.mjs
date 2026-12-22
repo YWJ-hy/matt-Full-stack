@@ -91,6 +91,15 @@ function checkedFiles(cwd, names) {
   return [...names].sort();
 }
 
+export function sourceLocations(role, checkout, isolated, refs) {
+  const info = checkoutInfo(role, checkout);
+  if (Boolean(isolated) !== info.isolated || git(info.checkout, 'status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none')) return [];
+  const paths = [...new Set(refs.map(ref => ref.path))];
+  checkedFiles(info.checkout, paths);
+  const tracked = new Set(git(info.checkout, 'ls-files', '-z', '--', ...paths).split('\0'));
+  return refs.filter(ref => ref.sha === info.head && tracked.has(ref.path) && existsSync(join(info.checkout, ref.path)));
+}
+
 export function checkCandidate(role, revision, patch) {
   const info = checkoutInfo(role, undefined, patch?.base);
   if (patch) {

@@ -15,7 +15,7 @@ export const issueAssets = {
 export const managed = {
   ...issueAssets,
   ...runtimeFiles(['t3-team.mjs', 't3-projects.mjs', 't3-mcp.mjs', 't3-acceptance.mjs']),
-  ...runtimeFiles(['task-cli.mjs', 'task-prepare.mjs', 'task-stages.mjs', 'spec-audit.mjs', 'spec-sources.mjs', 'review.mjs', 't3.mjs', 't3-e2e.mjs']),
+  ...runtimeFiles(['task-cli.mjs', 'task-briefing.mjs', 'task-prepare.mjs', 'task-stages.mjs', 'spec-audit.mjs', 'spec-sources.mjs', 'review.mjs', 't3.mjs', 't3-e2e.mjs']),
   ...runtimeFiles(['worktree-codegraph.mjs', 'launch.mjs', 'task-flow.mjs', 'task-spec.mjs', 'task-split.mjs', 'task-coverage.mjs', 'task-progress.mjs']),
   ...runtimeFiles(['database-mcp/server.mjs', 'database-mcp/config.mjs', 'database-mcp/development.mjs', 'database-mcp/confirmation.mjs', 'database-mcp/package.json', 'database-mcp/package-lock.json']),
   ...runtimeFiles(['run.mjs', 'workflow.mjs', 'user-receipt.mjs', 'system-env.mjs', 'sessions.mjs', 'task-store.mjs', 'tasks.mjs', 'workspace-files.mjs', 'docs.mjs', 'adr.mjs']),

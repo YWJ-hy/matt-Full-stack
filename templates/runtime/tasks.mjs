@@ -21,8 +21,9 @@ import { taskIssues } from './registry/issues.mjs';
 import { issueSettings, parseWorkflow, savedProvider, workflowPath, workflowPlan } from './workflow.mjs';
 import { documentLocations, roleConstraints } from './docs.mjs';
 import { systemEnv } from './system-env.mjs';
-import { commandHelp, guideTask, leanOutput, taskView } from './task-cli.mjs';
+import { acknowledgement, commandHelp, guideTask, leanOutput, stageRules, taskView } from './task-cli.mjs';
 import { prepareTask, startReceipt, t3Handoff } from './task-prepare.mjs';
+import { briefing, preflight } from './task-briefing.mjs';
 import { isolatedRole, sessionPlan } from './sessions.mjs';
 import { isT3, resolveHost } from './t3.mjs';
 import { teamApproval } from './t3-projects.mjs';
@@ -37,13 +38,15 @@ const reportCommands = new Set(['finalize', 'checkpoint', 'resume']);
 const briefCommands = new Set([...reportCommands, 'context', 'handoff', 'list', 'dispatch', 'begin', 'complete', 'approve', 'claim', 'sent', 'receipt',
   'accept', 'start', 'progress', 'deliver', 'verify', 'merged', 'follow', 'hold', 'transfer', 'cancel', 'use', 'release', 'cleanup', 'removed', 'retain', 'park', 'takeover']);
 const commands = {
+  rules: [],
   sources: ['input', 'include-ignored', 'apply', 'if-revision', 'baseline', 'read', 'materialize', 'check', 'diff'],
-  intake: ['role', 'session', 'if-revision', 'if-task', 'pending', 'if-pending', 'revision', 'target-branch', ...reviewFlags],
+  intake: ['role', 'session', 'if-revision', 'if-task', 'pending', 'if-pending', 'revision', 'checkout', 'target-branch', ...reviewFlags],
+  preflight: ['revision', 'claim-id', 'at', 'checkout', 'scene', 'case', 'source', 'decision', 'change', 'contract', 'unresolved'],
   pending: [], checkpoint: ['apply', 'if-revision', 'notes-file'], resume: [], issue: ['repo', 'apply', 'close', 'compact', 'if-revision'],
   discover: ['query'], park: ['at', 'actor', 'source', 'limits', 'evidence'], takeover: ['at', 'actor', 'basis', 'return-to', 'item', 'evidence'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
   split: ['return-to', 'id', 'via'],
-  audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision', 'for', 'session', 'if-task'], migrate: [], approve: approvalFlags,
+  audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision', 'for', 'session', 'if-task', 'checkout'], migrate: [], approve: approvalFlags,
   prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', 'approval', 'target-branch', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],
   complete: ['at', 'actor', 'evidence', 'revision', 'handoff', 'tests', 'standards', 'spec', 'reviewer', 'resolved', 'unchecked', 'dry-run', ...reviewFlags], finalize: [],
@@ -279,18 +282,29 @@ function conditionalTask(command, result, options, lean) {
   }
   if (!session || !options.revision) return result;
   const { version, next, ...content } = task;
-  if (command === 'intake' && content.documents) content.documents = { ...content.documents, specs: undefined };
-  const taskRevision = digest(JSON.stringify([command, required(session, '--session'), lean, result.environmentRevision, content]));
-  const taskReused = previous === taskRevision && (command !== 'intake' || result.reused);
+  const live = {};
+  if (options.delta) {
+    live.lastReceipt = content.lastReceipt;
+    delete content.lastReceipt;
+    if (content.readiness?.contract) {
+      const { published, current, ...fixed } = content.readiness.contract;
+      if (content.contract === fixed.digest) delete content.contract;
+      content.readiness = { ...content.readiness, contract: fixed };
+      live.readiness = { contract: task.readiness.contract };
+    }
+  }
+  const taskRevision = digest(JSON.stringify([command, required(session, '--session'), lean, result.environmentRevision, options.checkout, content]));
+  const taskReused = options.for !== 'review' && previous === taskRevision && (command !== 'intake' || result.reused);
   if (!taskReused) return { ...result, taskRevision, taskReused };
   const { key, status, claimId, handoffRevision } = task;
-  const current = { key, version, status, claimId, handoffRevision, next };
+  const current = { key, version, status, claimId, handoffRevision, next, ...live };
   return command === 'intake' ? { ...result, task: current, taskRevision, taskReused } : { ...current, taskRevision, taskReused };
 }
 
 function intake(ref, options, lean) {
   const { session, 'if-revision': previous } = options;
   const role = required(options.role ?? ref?.split('/')[0], '--role 角色');
+  if (options.delta && (!lean || !session || ref && !options.revision)) throw new Error('--delta 需要 --lean、--session，有任务键还需 --revision');
   if (ref !== undefined && !ref.startsWith(`${role}/`)) throw new Error('接单角色必须与任务责任端一致');
   if (!ref && options.revision !== undefined) throw new Error('交接修订需要已有任务键');
   if (options['if-pending'] !== undefined && (!session || !options.pending)) throw new Error('--if-pending 需要 --pending 和 --session');
@@ -308,7 +322,11 @@ function intake(ref, options, lean) {
   if (ref !== undefined) {
     const { state, history } = taskState(db, ref, options, workflow, layout);
     const receipts = receivingContext(state, history, options);
-    if (options.revision !== undefined) state.handoffRevision = handoff(state, options.revision).handoffRevision;
+    if (options.revision !== undefined) {
+      const packet = handoff(state, options.revision, { briefing: true, checkout: options.checkout });
+      state.handoffRevision = packet.handoffRevision;
+      state.briefing = packet.briefing;
+    }
     const { roleConstraints: pinned, documents, ...live } = state;
     const claimed = history.some(event => event.command === 'claim');
     environment.roleConstraints = claimed ? pinned ?? null : roleConstraints(root, role, layout);
@@ -320,18 +338,25 @@ function intake(ref, options, lean) {
       environment.session = implementationSession(role, options);
     }
   }
-  const environmentRevision = digest(JSON.stringify([manifest.version, workspace, workflow, role, session, task?.key, environment, ...lean ? ['lean'] : []]));
-  const reused = previous === environmentRevision;
-  if (lean && reused && task?.documents) task.documents.specs = layout.specs;
-  const result = { role, environmentRevision, reused, environment: reused ? undefined : environment, task };
+  const format = options.delta ? ['delta', task?.handoffRevision, task?.owner, task?.worker, task?.review] : lean ? ['lean'] : [];
+  const environmentRevision = digest(JSON.stringify([manifest.version, workspace, workflow, role, session, task?.key, environment, ...format]));
+  let result = { role, environmentRevision, reused: previous === environmentRevision, environment, task };
+  if (options.guide) guideTask(task, options);
+  result = conditionalTask('intake', result, options, lean);
+  const reload = options.delta && options['if-task'] !== undefined && !result.taskReused;
+  if (reload) result.reused = false;
+  if (result.reused) {
+    delete result.environment;
+    if (lean && result.task?.documents) result.task.documents.specs = layout.specs;
+  }
   if (options.pending) {
-    if (session) Object.assign(result, pendingRequirements(root, db.tasks, { role, environmentRevision, previous: options['if-pending'] }));
+    if (session) Object.assign(result, pendingRequirements(root, db.tasks, { role, environmentRevision, previous: reload ? undefined : options['if-pending'] }));
     else result.pending = pendingRequirements(root, db.tasks);
   }
   return result;
 }
 
-function handoff(task, revision, delivered = false) {
+function handoff(task, revision, { delivered = false, briefing: collect = false, checkout } = {}) {
   if (!task.claimId || !['claimed', 'sent', 'accepted', 'working'].includes(task.status) && !(delivered && task.status === 'delivered')) throw new Error('需要当前有效的认领，先用 context 核对状态');
   if (!task.roleConstraints) throw new Error('旧单缺少首次认领约束，沿用原交接约定');
   if (task.sourceScope) {
@@ -341,13 +366,14 @@ function handoff(task, revision, delivered = false) {
   const [, id, code] = task.key.split('/');
   const cardRecord = !code && task.documents?.files.task && !task.documents.files.shared && !task.documents.files.delivery
     ? requirements(root).find(record => record.id === id) : undefined;
-  const { packet, handoffRevision } = handoffInputs(task, cardRecord);
+  const { packet, texts, handoffRevision } = handoffInputs(task, cardRecord, collect);
   if (revision !== undefined && revision !== handoffRevision) throw new Error('交接修订已变化，请核对认领、约束和获批规格后重新交接');
   if (task.status === 'working') assertNoBusinessBlock(root, task.key);
   if (['resolve-scope', 'wait-development', 'wait-contract'].includes(task.next.action)) throw new Error(task.next.hint);
   const reference = { ...briefTask(task), handoffRevision };
   if (revision === undefined) return reference;
-  return { ...packet, ...reference, readiness: task.readiness, returns: task.returns };
+  return { ...packet, ...reference, readiness: task.readiness, returns: task.returns,
+    briefing: collect ? briefing(task, texts, checkout) : undefined };
 }
 
 export function verificationContext(key, branches) {
@@ -785,7 +811,7 @@ export function teamTask(key, revision, reporting = false) {
   if (!['working', 'delivered'].includes(state.status) || !worker || state.isolated || state.parked || state.owner !== state.dispatcher || !['standard', 'full'].includes(state.tier)) {
     throw new Error('需要架构师持单且已登记独立会话启动回执的共享 checkout 任务');
   }
-  if (!reporting) handoff(state, required(revision, '交接修订'), true);
+  if (!reporting) handoff(state, required(revision, '交接修订'), { delivered: true });
   const delivered = history.findLast(event => event.command === 'deliver');
   return { key: state.key, worker, claimId: state.claimId, architect: state.dispatcher, basis: state.basis, revision,
     status: state.status, version: state.version, deliveryVersion: state.deliveryVersion ?? null,
@@ -903,13 +929,26 @@ function main() {
   const flags = commands[command].map(name => [name, { type: ['dual', 'apply', 'close', 'compact', 'active', 'pending', 'dry-run', 'real', 'cases', 'draft', 'include-ignored', 'check', 'diff'].includes(name) ? 'boolean' : 'string', multiple: multiple.includes(name) }]);
   if (['progress', 'hold', 'complete', 'deliver', 'verify', 'cancel'].includes(command)) flags.push(['issue-summary', { type: 'string' }]);
   if (briefCommands.has(command)) flags.push(['brief', { type: 'boolean' }]);
+  if (['start', 'begin', 'progress', 'complete', 'verify', 'checkpoint'].includes(command)) flags.push(['ack', { type: 'boolean' }]);
+  if (command === 'intake') flags.push(['delta', { type: 'boolean' }]);
+  if (['intake', 'handoff'].includes(command)) flags.push(['refresh', { type: 'boolean' }]);
   if (['intake', 'handoff', 'context', 'check', 'summary'].includes(command)) flags.push(['lean', { type: 'boolean' }]);
   if (['intake', 'context', 'dispatch', 'claim', 'begin', 'start'].includes(command)) flags.push(['guide', { type: 'boolean' }]);
   if (args.includes('--help')) return commandHelp(command, flags);
-  const { positionals, values: { brief, lean, guide, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
+  const { positionals, values: { brief, lean, guide, ack, refresh, ...values } } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags) });
   if (commands[command].includes('host')) values.host = resolveHost(root, values.host);
   if (positionals.length > 1) throw new Error('每次操作仅接受一个任务键');
+  if (command === 'rules') return stageRules(root, positionals[0]);
+  if (refresh) {
+    if (brief) throw new Error('--refresh 不与 --brief 混用');
+    if ((command === 'handoff' || positionals.length) && !values.revision) throw new Error('刷新任务交接需要 --revision，请先核对当前交接修订');
+    for (const name of ['if-revision', 'if-task', 'if-pending']) delete values[name];
+  }
+  if (guide && command === 'intake') values.guide = true;
+  if (['intake', 'handoff'].includes(command) && values.checkout !== undefined && !values.revision) throw new Error('--checkout 需要同版交接 --revision');
   if (brief && (lean || values.view)) throw new Error('--brief 不与 --lean 或 --view 混用');
+  if (ack && (brief || guide || values['dry-run'])) throw new Error('--ack 不与 --brief、--guide 或 --dry-run 混用');
+  if (ack && command === 'checkpoint' && (!values.apply || !values['if-revision'])) throw new Error('checkpoint --ack 需要 --apply 和 --if-revision');
   if (command === 'handoff' && (values.session !== undefined || values['if-task'] !== undefined) && (brief || !values.revision)) {
     throw new Error('交接复用需要 --revision，不与 --brief 混用');
   }
@@ -921,10 +960,11 @@ function main() {
   if (!values['dry-run'] && issueEvents.includes(command)) result.issueSync = autoSync(result.key.split('/')[1]);
   if (command === 'checkpoint' && values.apply) result.issueSync = autoSync(positionals[0]);
   if (command === 'prepare' || values['dry-run']) return JSON.stringify(result);
-  if (guide) guideTask(command === 'intake' ? result.task : result, values);
-  if (['intake', 'handoff'].includes(command)) result = conditionalTask(command, result, values, lean);
+  if (guide && command !== 'intake') guideTask(result, values);
+  if (command === 'handoff') result = conditionalTask(command, result, values, lean);
   if (values.view) return JSON.stringify(taskView(output(result), values.view));
-  if (lean) return JSON.stringify(output(leanOutput(command, result, values.for)));
+  if (lean) return JSON.stringify(output(leanOutput(command, result, values.for, values.delta && resolve(root))));
+  if (ack) return JSON.stringify(output(acknowledgement(command, command === 'checkpoint' ? briefReport(result) : briefTask(result), result)));
   if (!brief) return encode(output(result)).trimEnd();
   if (reportCommands.has(command)) return JSON.stringify(output(briefReport(result)));
   return JSON.stringify(output(command === 'list' ? result.map(briefTask) : briefTask(result)));
@@ -961,9 +1001,16 @@ function execute(command, positionals, values, lean) {
     if (values.view !== undefined && !['verify', 'worker', 'review'].includes(values.view)) throw new Error('--view 使用 verify|worker|review');
     return context(loadLedger(), positionals[0], values);
   }
+  if (command === 'preflight') {
+    const { state } = taskState(loadLedger(), positionals[0], values);
+    const packet = handoff(state, required(values.revision, '--revision 本次交接修订'), { briefing: true, checkout: values.checkout });
+    const check = preflight(state, packet, values);
+    if (check.issues) process.exitCode = 1;
+    return check;
+  }
   if (command === 'handoff') {
     const { state } = taskState(loadLedger(), positionals[0], values);
-    const packet = handoff(state, values.revision);
+    const packet = handoff(state, values.revision, { briefing: Boolean(values.revision), checkout: values.checkout });
     if (values.for === undefined) return packet;
     required(values.revision, '--revision 本次交接修订');
     return { ...packet, ...t3Handoff(root, state, values.for) };

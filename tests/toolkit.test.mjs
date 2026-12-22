@@ -427,6 +427,8 @@ test('按角色生成会话计划，切换工具映射并拒绝无效配置', ()
   assert.equal(defaults.standards.access, 'read-only');
   assert.equal(defaults.spec.freshContext, true);
   const instruction = role => JSON.parse(command([role])).instruction;
+  assert.match(instruction('frontend'), /编码前.*需求、原型和用例.*具体依据.*退后端.*假值.*架构师/);
+  assert.doesNotMatch(instruction('backend'), /逐场景反推/);
   for (const role of ['frontend', 'backend']) {
     const worker = instruction(role);
     assert.match(worker, /任务边界.*不代做依赖功能.*不复制上游规则.*不绕过归属方写数据.*替身.*不算真实验收.*暂停受影响部分/);
