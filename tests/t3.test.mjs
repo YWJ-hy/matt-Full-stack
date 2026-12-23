@@ -49,6 +49,7 @@ test('T3 安装同步：预览、缺失项目、分端回读、失败续跑、�
   input.complete = true;
   const preview = sync(init);
   assert.equal(preview.status, 'needs-projects');
+  assert.deepEqual(preview.worktreeHooks.map(hook => [hook.role, hook.status]), [['frontend', 'needs-project'], ['backend', 'needs-project']]);
   assert.deepEqual(preview.create, [ui, api].map(workspaceRoot => ({ title: workspaceRoot === ui ? 'ui' : 'api', workspaceRoot, createWorkspaceRootIfMissing: false })));
   assert.equal(existsSync(join(root, '.matt')), false);
   assert.match(sync([...init, '--apply'], 1), /t3_project_create/);
@@ -60,6 +61,25 @@ test('T3 安装同步：预览、缺失项目、分端回读、失败续跑、�
   input.projects.pop();
   const setup = sync([...init, '--apply']);
   assert.equal(setup.status, 'needs-registration');
+  assert.ok(setup.worktreeHooks.every(hook => hook.status === 'unverified'));
+  const entry = join(root, '.matt/runtime/worktree-setup.mjs');
+  assert.ok(existsSync(entry));
+  const [, front, back] = input.projects;
+  if (process.platform === 'win32') front.workspaceRoot = ui.replace(/^[A-Z]:/, drive => drive.toLowerCase());
+  front.scripts = [{ id: 'start', command: 'private-start', runOnWorktreeCreate: false }];
+  back.scripts = [];
+  const hooks = sync(['update']).worktreeHooks;
+  assert.deepEqual(hooks.map(hook => [hook.projectId, hook.status, hook.script.command]), [
+    ['front', 'available', `node "${entry}" frontend`], ['back', 'available', `node "${entry}" backend`],
+  ]);
+  assert.ok(hooks.every(hook => hook.script.runOnWorktreeCreate && hook.script.async === false));
+  assert.ok(!JSON.stringify(hooks).includes('private-start'));
+  front.scripts.push(hooks[0].script);
+  back.scripts.push({ id: 'existing', runOnWorktreeCreate: true });
+  assert.deepEqual(sync(['update']).worktreeHooks.map(hook => hook.status), ['ready', 'conflict']);
+  back.scripts = [{ ...hooks[1].script, command: 'custom', runOnWorktreeCreate: false }];
+  assert.equal(sync(['update']).worktreeHooks[1].status, 'conflict');
+  back.scripts = [hooks[1].script];
   assert.deepEqual(setup.registrations.map(item => item.projectId), ['parent', 'front', 'back']);
   assert.equal(existsSync(join(root, mapping)), false);
   input.servers.parent = { servers: { matt_collaboration: setup.registrations[0].server } };
@@ -73,6 +93,7 @@ test('T3 安装同步：预览、缺失项目、分端回读、失败续跑、�
   const saved = get(root, mapping);
   assert.deepEqual(JSON.parse(saved).projects, { architect: 'parent', frontend: 'front', backend: 'back' });
   const again = sync(update);
+  assert.ok(again.worktreeHooks.every(hook => hook.status === 'ready' && !hook.script));
   assert.equal(again.mappingChanged, false);
   assert.deepEqual(again.registrations, []);
   assert.deepEqual(again.unchanged, ['architect', 'frontend', 'backend']);
@@ -124,7 +145,7 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   const projects = '.matt/private/projects.json';
   const proof = '.matt/private/approval.json';
   const approval = { sourceThreadId: 'main', messageId: 'msg', runId: 'decision', createdBy: 'user', type: 'user_message',
-    status: 'completed', textTruncated: false, text: 'filters 用例通过，新建前后端会话，授权独立审查、团队通信、staging E2E、诊断和返修' };
+    status: 'completed', textTruncated: false, text: '行，按这个方案开工吧' };
   put(root, projects, Object.entries(roots).map(([id, workspaceRoot]) => ({ id, workspaceRoot })));
   put(root, 'fake-t3.mjs', `
     import { appendFileSync, readFileSync } from 'node:fs';
@@ -138,7 +159,7 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
       if (command === 'show' && flag === '--messages') {
         const thread = { threadId, projectId, parentThreadId: null, worktreePath: null, archived: false, settled: false,
           pendingRequestCount: 0, status: 'completed', activeRunId: null, ...faults[threadId] };
-        const messages = JSON.parse(readFileSync(new URL('messages.json', import.meta.url)));
+        const messages = JSON.parse(readFileSync(new URL('messages.json', import.meta.url))).slice(-Number(process.argv[5]));
         console.log(JSON.stringify({ thread, messages }));
       } else if (command === 'send' && flag === '-') {
         const body = readFileSync(0, 'utf8');
@@ -164,7 +185,9 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   const team = (args, status) => cli('t3-team', args, status);
   const task = (args, status) => cli('tasks', args, status);
   const observe = (args, status = 0) => execute(['.matt/runtime/tasks.mjs', 'e2e-record', ...args], root, threads.quality, undefined, status);
-  const setup = ['setup', '--projects', projects, '--cli', process.execPath];
+  const launcher = process.platform === 'win32' ? join(root, 'T3 Code', 't3.cmd') : process.execPath;
+  if (process.platform === 'win32') put(root, 'T3 Code/t3.cmd', `@echo off\r\n"${process.execPath}" %*\r\n`);
+  const setup = ['setup', '--projects', projects, '--cli', launcher];
   assert.equal(team(setup).applied, false);
   assert.equal(existsSync(join(root, '.matt/private/t3-projects.json')), false);
   const { registrations } = team([...setup, '--apply']);
@@ -173,16 +196,22 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   const card = get(source, 'templates/spec/standard.md').split('## 分端职责')[0].trimEnd() +
     '\n| S1 | 查询 | 出现结果 |\n沿用现有行为\n## 分端职责\n| 任务键 | 场景 |\n|---|---|\n| frontend/filters | S1 |\n| backend/filters | S1 |\n';
   put(root, spec, card);
-  const qualityApproval = { ...approval, messageId: 'quality-msg', runId: 'quality-decision', text: '仅为本次 filters 创建独立 Quality 会话并设计用例，不执行 E2E' };
+  const qualityApproval = { ...approval, messageId: 'quality-msg', runId: 'quality-decision', text: '可以' };
   put(root, proof, qualityApproval);
-  put(root, 'messages.json', [{ role: 'user', runId: 'decision', text: approval.text },
-    { role: 'user', runId: 'quality-decision', text: qualityApproval.text }]);
+  const later = Array.from({ length: 110 }, () => ({ role: 'assistant', text: '进度' }));
+  const designMessages = [{ role: 'assistant', text: '为 filters 创建独立 Quality 会话并设计用例，不执行 E2E，可以吗？' },
+    { role: 'user', runId: 'quality-decision', text: qualityApproval.text }];
+  put(root, 'messages.json', [...designMessages, ...later]);
   const design = ['--package', 'filters', '--tier', 'standard', '--proof', proof];
   assert.equal(team(['quality', ...design]).launch.projectId, 'architect');
   const attach = ['attach-quality', ...design, '--approval', 'quality-msg', '--thread'];
   assert.match(team([...attach, 'main'], 1), /独立会话/);
   assert.equal(team([...attach, threads.quality]).applied, false);
   const designId = team([...attach, threads.quality, '--apply']).id;
+  put(root, 'messages.json', []);
+  assert.equal(team([...attach, threads.quality, '--apply']).id, designId);
+  put(root, 'messages.json', [...designMessages, { role: 'assistant', text: 'filters 用例通过后启动前后端工程会话，授权独立审查、团队通信、staging E2E、诊断和返修，可以吗？' },
+    { role: 'user', runId: 'decision', text: approval.text }, ...later]);
   assert.match(team(['bind', '--proof', proof], 1), /第二阶段/);
   assert.match(mcp('quality', 'begin_acceptance', { requestId: 'early', round: 'none', environment: 'staging', deployment: 'none', evidence: 'none' }), /尚未授权/);
   const useCases = success('quality', 'report_cases_ready', { requestId: 'cases', evidence: 'S1' });
@@ -214,13 +243,25 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
   }
   put(root, proof, { ...approval, createdBy: 'agent' });
   assert.match(team(bind, 1), /代理转述/);
+  put(root, proof, { ...approval, sourceThreadId: 'other' });
+  assert.match(team(bind, 1), /完整用户授权消息/);
+  put(root, proof, { ...approval, textTruncated: true });
+  assert.match(team(bind, 1), /完整用户授权消息/);
   put(root, proof, { ...approval, text: 'not approved' });
-  assert.match(team(bind, 1), /核实批准原文/);
+  assert.match(team(bind, 1), /核实批准原文.*不要求用户重复回复/);
   put(root, proof, approval);
   assert.equal(team(bind).applied, false);
   assert.equal(team(['status']).quality.worker, threads.quality);
   const { id } = team([...bind, '--apply']);
   assert.equal(id, designId);
+  put(root, 'messages.json', []);
+  assert.match(team([...bind, '--max-repairs', '5', '--apply'], 1), /已有绑定/);
+  put(root, proof, { ...approval, text: '可以做更多' });
+  assert.match(team(bind, 1), /核实批准原文/);
+  put(root, proof, approval);
+  put(root, 'faults.json', { main: { archived: true } });
+  assert.match(team(bind, 1), /不可用/);
+  put(root, 'faults.json', {});
   const full = success('backend', 'get_context', { view: 'full' });
   const delta = { view: 'delta', ifRevision: full.contextRevision };
   const unchanged = success('backend', 'get_context', delta);
@@ -389,6 +430,7 @@ test('双端工程会话：四角色分阶段授权、独立审查、组合验�
     finalVerify = task(['verify', batch.key, '--at', String(version), ...owner, '--result', 'passed', '--run', batch.run, '--candidate', batch.candidate, '--evidence', batch.report]);
   }
   assert.equal(finalVerify.teamRevocation.phase, 'revoked');
+  assert.match(team(bind, 1), /核实批准原文/);
   assert.equal(JSON.parse(get(root, `.matt/private/teams/${id}.json`)).defects['BUG-1'].state, 'closed');
   assert.deepEqual(get(root, 'sent.jsonl').trim().split('\n').map(line => JSON.parse(line).threadId),
     ['main', 'api-thread', 'ui-thread', 'api-thread', 'main', 'quality-thread', 'api-thread', 'quality-thread', 'ui-thread', 'quality-thread', 'main']);
@@ -438,7 +480,7 @@ test('T3 预览、安装与无参数升级：主会话精简接单，配置按�
   for (const role of ['frontend', 'backend']) {
     const { session } = call('intake', '--role', role, '--lean').environment;
     assert.match(session.boundary, /不代做依赖功能/);
-    assert.equal(session.boundary.includes('逐场景反推'), role === 'frontend');
+    assert.equal(session.boundary.includes('页面操作'), role === 'frontend');
     assert.equal(session.instruction, undefined);
   }
   assert.equal(result.environment.plan.provider, 't3');
@@ -511,7 +553,9 @@ test('升级移除已退役角色并保留自定义设置备份', () => {
   assert.match(invoke('sessions', ['ux'], 1), /用法/);
   assert.match(denied('intake', '--role', 'ux'), /role/);
   assert.doesNotMatch(invoke('tasks', ['--help']), /design-hold|design-answer/);
-  assert.match(invoke('tasks', ['split', '--help']), /--via codex\|desktop/);
+  const splitHelp = invoke('tasks', ['split', '--help']);
+  assert.match(splitHelp, /--confirm-count.*--evidence/);
+  assert.doesNotMatch(splitHelp, /--via|desktop/);
 });
 
 test('迁出 Orca 保留登记和配置，旧绑定不阻塞 T3，同仓串行，未停写不切回', () => {
@@ -764,7 +808,7 @@ test('委派只传同版交接、登记真实回执、独立派审并拦截自�
   assert.doesNotMatch(JSON.stringify(packet), /CodeGraph/);
   assert.match(worker.instruction, /CodeGraph/);
   assert.match(worker.instruction, /任务边界.*不代做依赖功能/);
-  assert.match(worker.instruction, /编码前.*逐场景反推.*技术缺口退后端.*架构师/);
+  assert.match(worker.instruction, /编码前.*页面操作.*直接与 Backend 协商.*架构师/);
   assert.match(worker.instruction, /最小完整实现.*契约.*测试/);
   assert.match(worker.instruction, /工程约定优先.*不强制 TDD.*未验证/);
   const begin = ['begin', key, '--at', '3', ...identity, '--evidence', 'receipt', '--worker'];

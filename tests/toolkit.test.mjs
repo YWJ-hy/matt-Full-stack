@@ -427,7 +427,7 @@ test('按角色生成会话计划，切换工具映射并拒绝无效配置', ()
   assert.equal(defaults.standards.access, 'read-only');
   assert.equal(defaults.spec.freshContext, true);
   const instruction = role => JSON.parse(command([role])).instruction;
-  assert.match(instruction('frontend'), /编码前.*需求、原型和用例.*具体依据.*退后端.*假值.*架构师/);
+  assert.match(instruction('frontend'), /编码前.*获批需求、原型和用例.*核对同版契约.*直接与 Backend 协商.*假值.*架构师/);
   assert.doesNotMatch(instruction('backend'), /逐场景反推/);
   for (const role of ['frontend', 'backend']) {
     const worker = instruction(role);
@@ -588,6 +588,64 @@ test('工作树 setup 按仓启用 CodeGraph，在实际任务树建索引、复
   assert.equal(setup(service, backend), 'initialized');
   assert.equal(get(service, '.codegraph/.gitignore'), '*\n!.gitignore\n');
   assert.equal(existsSync(join(api, '.codegraph')), false);
+});
+
+test('T3 创建钩子先核实本端独立树，再按锁文件或 Maven 准备环境，最后检查索引', () => {
+  const work = temp('setup with spaces ');
+  const ui = repo(work, 'ui', true), api = repo(work, 'api', false);
+  put(ui, 'yarn.lock', '# yarn lockfile v1\n');
+  put(api, 'pom.xml', '<project/>');
+  for (const dir of [ui, api]) snapshot(dir);
+  cli(work, ['init', '--host', 't3', '--apply']);
+  const task = join(work, 'UI task'), service = join(work, 'API task');
+  run(ui, 'git', ['worktree', 'add', '-qb', 'task', task]);
+  run(api, 'git', ['worktree', 'add', '-qb', 'task', service]);
+  put(ui, '.codegraph/codegraph.db', 'original');
+  const bin = temp('setup-tools-');
+  for (const tool of ['npm', 'pnpm', 'yarn', 'java', 'mvn', 'codegraph']) {
+    put(bin, `${tool}.cmd`, `@echo off\r\nnode "%~dp0fixture.cjs" ${tool} %*\r\n`);
+    put(bin, tool, `#!/bin/sh\nexec node "$(dirname "$0")/fixture.cjs" ${tool} "$@"\n`);
+    chmodSync(join(bin, tool), 0o755);
+  }
+  put(bin, 'fixture.cjs', `const fs = require('node:fs'), path = require('node:path');
+    const cmd = process.argv.slice(2).join(' ');
+    fs.appendFileSync('commands', cmd + '\\n');
+    if (fs.existsSync('fail')) process.exit(2);
+    if (cmd === 'codegraph status --json .') console.log(JSON.stringify({ projectPath: process.cwd(),
+      indexPath: path.resolve('.codegraph'), initialized: fs.existsSync('.codegraph/codegraph.db'), pendingChanges: {} }));
+    if (cmd === 'codegraph init --yes .') fs.writeFileSync('.codegraph/codegraph.db', 'local');`);
+  const env = { ...process.env, CODEGRAPH_DIR: '.codegraph' };
+  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH');
+  env[pathKey] = bin + delimiter + env[pathKey];
+  const setup = (cwd, role, status = 0, entry = 'worktree-setup') => {
+    const result = spawnSync(process.execPath, [join(work, `.matt/runtime/${entry}.mjs`), role], { cwd, env, encoding: 'utf8', windowsHide: true });
+    assert.equal(result.status, status, result.stderr);
+    return status ? result.stderr : JSON.parse(result.stdout);
+  };
+  assert.match(setup(ui, 'frontend', 1), /独立工作树/);
+  assert.match(setup(task, 'backend', 1), /独立工作树/);
+  assert.ok(!existsSync(join(ui, 'commands')) && !existsSync(join(task, 'commands')));
+  put(task, 'fail', '');
+  assert.match(setup(task, 'frontend', 1), /yarn/);
+  assert.equal(get(task, 'commands'), 'yarn install --frozen-lockfile --ignore-scripts --non-interactive\n');
+  unlinkSync(join(task, 'fail'));
+  put(task, 'commands', '');
+  assert.deepEqual(setup(task, 'frontend'), { role: 'frontend', checkout: realpathSync.native(task), dependencies: 'yarn-installed', codegraph: 'initialized' });
+  assert.equal(setup(task, 'frontend', 0, 'worktree-codegraph').codegraph, 'reused');
+  assert.equal(get(task, 'commands'), 'yarn install --frozen-lockfile --ignore-scripts --non-interactive\ncodegraph status --json .\ncodegraph init --yes .\ncodegraph status --json .\ncodegraph status --json .\n');
+  assert.equal(get(ui, '.codegraph/codegraph.db'), 'original');
+  assert.equal(setup(service, 'backend').dependencies, 'maven-checked');
+  assert.equal(get(service, 'commands'), 'java -version\nmvn --version\n');
+  put(task, 'package-lock.json', '{}');
+  assert.match(setup(task, 'frontend', 1), /锁文件/);
+  unlinkSync(join(task, 'yarn.lock'));
+  assert.equal(setup(task, 'frontend').dependencies, 'npm-installed');
+  unlinkSync(join(task, 'package-lock.json'));
+  assert.equal(setup(task, 'frontend').dependencies, 'skipped-no-lock');
+  put(task, 'pnpm-lock.yaml', '');
+  assert.equal(setup(task, 'frontend').dependencies, 'pnpm-installed');
+  assert.match(get(task, 'commands'), /npm ci --ignore-scripts --no-audit --no-fund/);
+  assert.match(get(task, 'commands'), /pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile/);
 });
 
 test('隔离试合并揭示文本冲突和组合回归，落地前发现目标前移', () => {

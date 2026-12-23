@@ -87,7 +87,7 @@ export function preflight(task, packet, options) {
   }
   const contract = readiness?.contract;
   if (contract?.issue || options.contract !== contract?.digest) issues.push(contract?.issue ?? '请核对本端同版契约摘要 --contract');
-  if (options.unresolved !== undefined) issues.push('存在未决约束，暂停相关实现并交架构师核实');
+  if (options.unresolved !== undefined) issues.push('存在未决约束：业务问题在当前会话询问用户，系统性技术问题再交架构师核实');
   if (issues.length) return { issues, handoff: packet };
   return { key: task.key, version: task.version, checked: '仅编号与契约摘要一致，不证明理解或授权，不代替契约登记' };
 }

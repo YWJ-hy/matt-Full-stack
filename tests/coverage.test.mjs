@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { source } from '../src/release.mjs';
+import { encode } from '../templates/runtime/workspace-files.mjs';
 import { caseInputs } from '../templates/runtime/t3-e2e.mjs';
 import { applyDevelopmentSql, confirmDevelopmentSql } from '../templates/runtime/database-mcp/development.mjs';
 import { get, put, repo, run, snapshot, temp } from './helpers.mjs';
@@ -369,31 +370,45 @@ test('同一份改库清单按任务包绑定，修订不影响其他包的批�
   assert.equal(call('context', 'backend/排班/T02').next.action, 'claim');
 });
 
-function splitSession({ root, call }) {
-  const chat = randomUUID();
-  const profile = temp('split-chat-');
-  const ask = () => call('split', '排班', '--return-to', `codex:${chat}`);
-  const answer = (question, message = question.reply, status = 0) => {
-    put(profile, `sessions/2026/01/01/rollout-example-${chat}.jsonl`, [
-      { type: 'session_meta', payload: { id: chat } },
-      { type: 'event_msg', payload: { type: 'agent_message', message: question.reply } },
-      { type: 'event_msg', payload: { type: 'user_message', message } },
-    ].map(event => JSON.stringify(event)).join('\n'));
-    const result = spawnSync(process.execPath, ['.matt/runtime/tasks.mjs', 'split', '排班', '--id', question.id, '--via', 'codex'],
-      { cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, CODEX_HOME: profile } });
-    assert.equal(result.status, status, result.stderr);
-    return status ? result.stderr : JSON.parse(result.stdout);
-  };
-  return { ask, answer };
+function splitSession({ call }) {
+  const origin = process.env.T3CODE_THREAD_ID || `codex:${process.env.CODEX_THREAD_ID || 'example'}`;
+  const args = ['split', '排班', '--return-to', origin];
+  const ask = () => call(...args);
+  const confirm = (question, evidence = '就这么拆', count = question.count) =>
+    [...args, '--id', question.id, '--confirm-count', String(count), '--evidence', evidence];
+  const answer = (question, evidence) => call(...confirm(question, evidence));
+  return { ask, answer, confirm };
 }
 
 const proposalRows = count => Array.from({ length: count }, (_, index) =>
   `| T${String(index + 1).padStart(2, '0')} | 排班 ${index + 1} | 成员可领取第 ${index + 1} 组排班 | 后端 | ${index ? 'T01' : '无'} |`).join('\n');
 
+const splitFile = `.matt/private/task-splits/${createHash('sha256').update('排班').digest('hex')}.json`;
+
+test('升级保留旧拆分回执，原 Codex 会话可在 T3 登记同版已有答复', () => {
+  const { root, path, template, call } = fixture();
+  put(path, 'tasks.md', template('tasks', proposalRows(2)));
+  const { revision } = call('split', '排班');
+  const codex = 'a1234567-1234-1234-1234-123456789abc';
+  const decision = { id: 'abc12345', origin: `codex:${codex}`, revision };
+  put(root, splitFile, encode({ ...decision, receipt: { answer: '按此方案继续', source: 'desktop/abc12345' } }));
+  assert.equal(call('split', '排班').status, 'confirmed');
+  put(root, splitFile, encode(decision));
+  const pending = call('split', '排班');
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.origin, decision.origin);
+  const result = spawnSync(process.execPath, ['.matt/runtime/tasks.mjs', 'split', '排班', '--return-to', pending.origin,
+    '--id', pending.id, '--confirm-count', '2', '--evidence', '原会话用户消息 #8'], {
+    cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, T3CODE_THREAD_ID: 't3-chat', CODEX_THREAD_ID: codex },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).status, 'confirmed');
+});
+
 test('多任务预审绑定用户、简介和依赖，确认后才可按编号与接单端建包派发', () => {
   const project = fixture();
   const { root, path, template, pack, call, denied, shared } = project;
-  const { ask, answer } = splitSession(project);
+  const { ask, answer, confirm } = splitSession(project);
   const key = 'backend/排班/T01';
   const draft = template('tasks', proposalRows(2));
   put(path, 'tasks.md', draft);
@@ -405,8 +420,17 @@ test('多任务预审绑定用户、简介和依赖，确认后才可按编号�
   assert.ok(!existsSync(join(root, '.matt/private/task-splits')));
   const question = ask();
   assert.deepEqual(ask(), question);
+  assert.ok(!Object.hasOwn(question, 'reply'));
+  assert.ok(!question.question.includes(question.id));
   assert.match(denied('split', '排班', '--return-to', 'another-chat'), /原用户会话/);
-  assert.match(answer(question, '把 T02 合到 T01', 1), /待用户确认/);
+  assert.match(denied(...confirm(question, '  ')), /待用户确认/);
+  assert.match(denied('split', '排班', '--id', question.id, '--via', 'desktop'), /--via/);
+  const other = spawnSync(process.execPath, ['.matt/runtime/tasks.mjs', ...confirm(question)], {
+    cwd: root, encoding: 'utf8', windowsHide: true, env: { ...process.env, T3CODE_THREAD_ID: 'other', CODEX_THREAD_ID: 'other' },
+  });
+  assert.equal(other.status, 1);
+  assert.match(other.stderr, /原用户会话/);
+  assert.equal(call('split', '排班').status, 'pending');
   assert.match(denied('check', '排班'), /拆分预案/);
   assert.match(denied('approve', key, ...approval), /拆分预案/);
   assert.match(denied('dispatch', key, ...dispatcher, ...approval), /拆分预案/);
@@ -417,11 +441,14 @@ test('多任务预审绑定用户、简介和依赖，确认后才可按编号�
   put(path, 'shared.md', shared);
   const edited = draft.replace('第 1 组排班', '本周排班');
   put(path, 'tasks.md', edited);
-  assert.match(answer(question, question.reply, 1), /已变化/);
+  assert.match(denied(...confirm(question)), /已变化/);
   const next = ask();
   assert.notEqual(next.id, question.id);
-  assert.match(answer(next, question.reply, 1), /待用户确认/);
-  assert.equal(answer(next).status, 'confirmed');
+  assert.match(denied(...confirm(question)), /已变化/);
+  const confirmed = answer(next, '可以');
+  assert.equal(confirmed.status, 'confirmed');
+  assert.deepEqual(answer(next), confirmed);
+  assert.deepEqual(JSON.parse(get(root, splitFile)).receipt, { source: 'conversation', count: 2, evidence: '可以' });
   assert.deepEqual(call('list'), []);
   pack(join(path, 'task1-成员'));
   assert.match(denied('check', '排班'), /正式任务包/);
@@ -464,7 +491,7 @@ test('一项不追加确认，已送审后合并为一项需重审，使用根�
 test('五项软上限不截断；超过要解释，十项起要求分期建议和明确保留数量', () => {
   const project = fixture();
   const { path, template, denied, call } = project;
-  const { ask, answer } = splitSession(project);
+  const { ask, answer, confirm } = splitSession(project);
   const draft = (count, extra = '') => put(path, 'tasks.md', template('tasks', proposalRows(count) + extra));
   const reason = '\n\n保留理由：各组独立发布，需逐组验收。';
   draft(5);
@@ -479,9 +506,10 @@ test('五项软上限不截断；超过要解释，十项起要求分期建议�
   const question = ask();
   assert.equal(question.count, 12);
   assert.match(question.preview, /T12/);
-  assert.match(question.reply, /确认保留 12 个任务/);
-  assert.match(answer(question, `${question.id} 按此方案继续`, 1), /待用户确认/);
-  assert.equal(answer(question).status, 'confirmed');
+  assert.match(question.question, /12 项都保留/);
+  assert.match(denied(...confirm(question, '都保留', 11)), /任务数量/);
+  assert.match(denied('split', '排班', '--return-to', question.origin, '--id', question.id, '--evidence', '都保留'), /任务数量/);
+  assert.equal(answer(question, '这批都留着').status, 'confirmed');
 });
 
 test('派单直接交回同版引用，接单复核引用且失败不留下半条派单', () => {
@@ -1072,6 +1100,21 @@ function publishedPair() {
   call('progress', backend, '--actor', backend, '--at', '3', '--contract', contract, '--evidence', 'api.md');
   return { ...setup, backend, frontend, contract };
 }
+
+test('架构师预先批准接口契约后，前端可不等后端实现完成并行开工', () => {
+  const { path, card, pack, call, start } = fixture();
+  const backend = 'backend/排班', frontend = 'frontend/排班';
+  pack(path, card.replace('| backend |', '| frontend | S1 | [前端](frontend.md) |\n| backend |'));
+  put(path, 'frontend.md', 'S1 领取');
+  put(path, 'api.md', 'API-Approved: yes\nAPI-Revision: v1\nPOST /claim');
+  const backendTask = start(backend);
+  assert.equal(backendTask.readiness.contract.approved, true);
+  assert.equal(backendTask.readiness.contract.published, true);
+  const frontendClaim = call('dispatch', frontend, ...approval, ...dispatcher);
+  const frontendTask = call('start', frontend, '--actor', frontend, '--at', String(frontendClaim.version), '--claim-id', frontendClaim.claimId);
+  assert.equal(frontendTask.status, 'working');
+  assert.equal(call('context', frontend).next.action, 'confirm-contract');
+});
 
 test('后端审查三轮暂停不阻塞同版前端开工、复审和交付，组合验收仍等双端交付', () => {
   const { root, call, denied, backend, frontend, contract } = publishedPair();

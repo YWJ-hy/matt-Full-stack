@@ -5,7 +5,8 @@
 ## 通用规则
 
 - 安装会话先按父目录 `.matt/T3_CODE_SETUP.md` 将三个项目同步到 `ready`。安装不授权派单。下列命令在父目录运行，尖括号用实际值替换。`--package` 是需求 ID 或 `需求ID/T1`。`attach-quality`、`bind`、`revoke` 均先预览，核对后原参数加 `--apply`。
-- 每次授权用 `t3_thread_read` 核实架构师会话的完整用户原文，单独保存原始 item 到指定私有文件，含 sourceThreadId、messageId、runId、createdBy、type、status、textTruncated、text。程序用 CLI 最近 100 条比对用户角色、runId 和原文，不能理解授权语义。会话独立核对来源、范围、版本，不用转述、标记或本地文件代替用户批准。
+- **每阶段只问一次，用户自然回复即可。** 架构师先说清本次需求包、版本、涉及端、操作和边界，再结合上下文判断。例如明确提案后的「可以」即可；「仅后端」「先别开工」是限制，不视为全部同意。只追问有歧义或变更的部分。已有同阶段、同版、同范围的明确许可且未撤回时直接沿用。不要让用户照抄授权文案、提供编号、操作弹窗或回复「已完成」。拆分、用例设计、工程开工不互相授权；具体 SQL 仍由 Backend 发起独立人工审批。
+- **架构师自行核验和登记。** 用 `t3_thread_read` 回看原提案、用户答复和后续限制，必要时向前翻页。只把该阶段完整用户消息的原始 item 保存到指定私有文件，含 sourceThreadId、messageId、runId、createdBy、type、status、textTruncated、text。内部参数和证据由架构师填写。脚本自动扩大历史查询范围，核对原会话、用户角色、runId 和原文；已绑定的同版重试复用核验结果。核验失败先暂停并恢复原消息或 CLI，不把技术故障转成重复审批。各会话独立核对授权上下文，不用代理转述、孤立的「可以」或本地标记代替真实批准。
 - 顶层线程首轮只读：核对原始授权、本项目路径、指令、Skill、Hook、MCP 可见性，报告后结束。工程会话另核实 HEAD，用 node 执行首条消息的 `task.read` 数组。未绑定不调用协作 MCP；未收到开工通知不写入。启动参数取返回的 `launch`，按 `session` 或 job 核实 agent/model/effort 并映射到 `modelSelection`，继承项省略。不可用就暂停，不用 `cd`、`create_threads` 或子 Agent 代替顶层会话。
 - 首次、开工、上下文压缩或重启后先 `matt_collaboration.get_context({view:"full"})`，按 `read` 用 node 核对同版交接、团队、权限和本角色指南。收到通知加 `{requestId,from}` 核对本次 `incoming`，不复用上次消息。已有上下文包含验收状态，不重复查询。首次执行 worker 的 `handoff` 可追加 `--session <线程ID>`，同版续查见[同版交接](claims.md#同版交接)。
 - 同会话持有完整结果时，两种读取工具可各自用 `{view:"delta",ifRevision:"上次 contextRevision"}`。`view:full` 整体替换；`view:delta` 顶层字段逐项覆盖（数组和对象整体替换，null 删除），保留未返回的组和原 `read`，每次仍须核对实时状态、权限和交接。只看概况用 `get_acceptance_status({view:"brief"})`，不可作为交接或通过证据。上下文不全、异常或证据不足取全量。
@@ -13,7 +14,7 @@
 
 ## 阶段一：独立设计
 
-完整单（即使 E2E 关闭）和开启 E2E 的普通单先请用户批准，例如「请在父项目为 filters 新建独立 Quality 会话，允许设计用例并通知架构师，不执行 E2E」。关闭 E2E 的普通单仅需专业用例时才做此步。
+完整单（即使 E2E 关闭）和开启 E2E 的普通单先询问：「可以在父项目新建独立 Quality 会话，为 filters 设计用例并把结果发回来吗？这一步不开发、不执行 E2E。」关闭 E2E 的普通单仅需专业用例时才做此步。
 
 ```sh
 node .matt/runtime/t3-team.mjs quality --package filters --tier standard --proof .matt/private/design.json
@@ -24,7 +25,7 @@ node .matt/runtime/t3-team.mjs attach-quality --package filters --tier standard 
 
 ## 阶段二：派单与放手
 
-另取用户批准，例如「批准 filters R2 和本版用例，请在前后端项目新建独立工程会话，允许本单 MCP 直联、唤醒、独立审查，授权各端管理本次测试服务、Quality 在 staging 做浏览器 E2E、派只读诊断并在已批范围内自动返修和回归。范围变化先问我。」仅批准的能力可启用，设计授权不得复用。用户批准的业务规格和范围是唯一交接依据。前端依赖后端发布契约时先按原流程完成前置交接，不用空契约占位。
+展示规格和用例后另取开工授权，按实际配置列明拟启用的权限。例如「按 filters R2 和这版用例，前后端各开独立会话，允许直接通信和唤醒、独立审查，可以开工吗？」需要管理测试服务、指定环境 E2E、只读诊断或自动返修和回归时，同轮说明环境、范围和次数；未列出或未获准的能力不启用。设计授权不得复用。前端依赖后端发布契约时先按原流程完成前置交接，不用空契约占位。
 
 按[认领](claims.md)对每个实际涉及端分别执行，保留真实档位、依赖和测试边界：
 
@@ -43,7 +44,7 @@ node .matt/runtime/t3-team.mjs bind --frontend <前端键> --frontend-revision <
 
 单端省略未涉及端的键及修订。`--reviews` 允许工程会话发起本端独立审查。开启 E2E 必须配合本次授权的 `--environment` 和 `--reviews`；`--repairs` 另授独立诊断及范围内返修，默认上限为每个缺陷两次（1–10）。关闭 E2E 时省略环境及返修参数。无独立派审授权且关闭 E2E 时仍由架构师按普通流程派审、登记 `complete`，不允许开发端代行。
 
-绑定完成后用 `t3_thread_send` 通知各工程端「绑定 <id>，按 get_context 核实后开工」。返回所有会话链接后架构师结束本轮，不轮询、不转发。未核实启动或绑定不重复创建。用户可在任一会话提改动；约定内联调走 `send_to_peer`，测试说明走 `send_to_quality`。新范围、业务预期、重要契约、权限、成本、数据变化或无法继续时停下，用 `send_to_architect` 附影响、选项及用户原话出处。代理消息不是用户决策。
+绑定完成后用 `t3_thread_send` 通知各工程端「绑定 <id>，按 get_context 核实后开工」。返回所有会话链接后架构师结束本轮，不轮询、不转发。未核实启动或绑定不重复创建。用户可在任一会话提改动；前后端通过 `send_to_peer` 直接协商接口调用、字段补充、错误处理和小范围兼容，并将关键结论回写任务；测试说明走 `send_to_quality`。业务规则、优先级、交互取舍或验收标准不明确时，在当前会话直接问用户并提供选项与影响。只有新范围、重要契约、权限、成本、数据模型、安全、兼容迁移、跨模块设计或无法继续时才用 `send_to_architect`；代理消息不是用户决策。
 
 ## 工程端：自测、审查与服务
 
@@ -51,7 +52,7 @@ node .matt/runtime/t3-team.mjs bind --frontend <前端键> --frontend-revision <
 
 收到开工通知后重新取 `get_context({view:"full"})`，执行当前 `read`，不要沿用启动时的旧版本。按[实施规则](dispatch.md)核对 `briefing`，完整映射先做只读 `preflight`。换模型或上下文不完整时重新取 full 并给 `read` 加 `--refresh`，不因核对成功取得额外权限。
 
-前端按[契约交接](coverage.md#4-跨端契约交接)在编码前逐场景核对；需 `confirm-contract` 时用 `send_to_architect` 交回同版核对证据，由持单架构师登记 `progress --contract`。技术缺口用 `send_to_peer` 协商，换版先重新交接，不用旧绑定派审。
+前端按[契约交接](coverage.md#4-跨端契约交接)在编码前核对本端操作所需契约；需 `confirm-contract` 时交回本端持单会话登记 `progress --contract`。技术缺口先用 `send_to_peer` 直接与后端协商，换版后由后端更新 `api.md` 并通知前端；只有系统级技术风险才升级架构师，不用旧绑定派审。接口变更按 L0/L1/L2/L3 定向回归，不能把每次后端实现变化都升级成全场景复核。
 
 仅 `working` 时按[实施](dispatch.md)修改本仓。自测后按[独立审查](review.md)固定候选，`tasks.mjs prepare <键> --for review` 沿用开工参数并加 `--input <完整SHA或补丁revision>`。工程端按[宿主工具](t3.md#宿主工具)为每个 job 发起新的只读 Reviewer，不能自审。阻塞用 `review_blocked` 带当前任务 version、候选 revision、blockers、[阻塞报告](review.md#返修和试合并)路径 evidence 及已解决的 resolved；保持原审查轮次限制。通过后将宿主真实回执整理为 `.matt/reports/<本轮>/reviews.json`，例如：
 

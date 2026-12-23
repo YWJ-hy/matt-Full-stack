@@ -118,7 +118,7 @@ export function nextStep(task, { scopeIssue, integrationIssue, acceptance, e2e }
     if (task.status === 'accepted') return next('record-start', '取得 worker 实际启动回执后用 begin 登记');
     if (state?.contract && !state.contract.current) {
       if (task.key.startsWith('backend/')) return next('publish-contract', state.contract.issue ?? '核对 api.md 后以 progress --contract 登记当前摘要和证据');
-      return next('confirm-contract', `编码前从获批交互反推接口需求，缺口退回不确认。核实后用 progress --contract 登记，${frontendEvidenceFormat}（${state.mapping.map(item => item.scene).join('、')}）`);
+      return next('confirm-contract', `编码前从获批交互反推接口需求；调用方式问题直接与 Backend 协商，契约补充由 Backend 更新 api.md，业务取舍问用户，系统性技术风险才升级架构师。核实后用 progress --contract 登记，${frontendEvidenceFormat}（${state.mapping.map(item => item.scene).join('、')}）`);
     }
     if (task.review) return next('complete', '仅返修阻塞项，复测后增量复审。仍阻塞用 progress --stage review --revision … --blocker …；通过才 complete，逐项 --resolved');
     return task.tier ? next('complete', '自测后有授权的独立任务分支先本地提交，否则固定补丁。首审两轴通过后交付，仍阻塞用 progress --stage review --revision … --blocker …') : next('deliver', '按原交接约定核实本端交付');

@@ -10,6 +10,8 @@
 4. 运行 `node .matt/runtime/review.mjs worktree <frontend|backend> --checkout <新树根> --base <startSha> --target <最终目标分支> --branch <任务分支>` 核对同仓、隔离、分支和 HEAD。对照实际建树及初始化回执；不能绑定则记为待派。保留他人工作区和未提交改动。
 5. 宿主 setup 完成后，接单方在实际任务树根目录执行第 1 步返回的 `worktreeSetup.argv`，把输出与工作树 ID 一起记入 `progress --tree <树ID> --evidence <回执>`。只有本单执行者在核实的任务树内开发，不在 bot home 或原 checkout 修改。委派时用 `begin --worker <ID> --evidence <回执>` 登记实际启动。返修或续接时核对原树和回执，在原树再次执行索引命令。
 
+**T3 创建钩子可选。** 已注册 `worktree-setup.mjs` 时，对照新树路径和角色核对 `dependencies` 与 `codegraph` 两项回执。跳过依赖不表示依赖就绪。第 5 步和续做只检查索引，不重跑依赖安装；未注册时仍按仓库约定准备环境。
+
 **CodeGraph 按仓识别。** 本端原 checkout 或任务树根目录有 `.codegraph/`（支持 `CODEGRAPH_DIR`）或 `codegraph.json` 时，运行器在任务树内执行 `codegraph status --json .`。缺索引时执行 `codegraph init --yes .`，有待索引改动时执行 `codegraph sync .`，宿主钩子已准备好最新索引时直接复用。两端分别判断，未启用的一端返回 `skipped`。CLI 缺失或索引失败时，把错误记入回执，查询改用源码和 `rg`。工作树身份不符时先纠正绑定。派单补丁只包含业务改动，CodeGraph 生成的本地文件留在各自的树中。
 
 只读 reviewer 按[审查指南](review.md)绑定待审提交或基线加核实过的完整补丁，并记录实际输入。只读审查工作树没有待合回的实现分支。可使用与待审内容一致的现成索引，其余情况直接读取源码和补丁。

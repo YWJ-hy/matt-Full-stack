@@ -46,7 +46,7 @@ const help = {
   takeover: ['新会话接手已存档的交付，计划内开发指定 --item，再按原键 claim；仅验证不传', 'at actor basis return-to evidence'],
   resume: ['按需求 ID 或已绑定的 #编号续查'], issue: ['预览工单同步，获授权后才 --apply'],
   list: ['查重或按键、状态、责任端筛选'], history: ['读取需求事件；--since-version 配合 --task'],
-  split: ['查询拆分预案；--return-to 发起，--id + --via 核实答复，不授权开工'],
+  split: ['查询拆分预案；--return-to 发起，原会话明确同意本版后追加 --id、--confirm-count、--evidence 登记，不授权开工'],
   check: ['架构师交稿前加 --draft，收齐 Quality 用例后做正式检查 → packages、issues'], summary: ['按键查询验收组合 → candidate、targets'],
   context: ['查询状态和下一步 → version、next；--view 按用途精简'],
   handoff: ['取交接修订；传 --revision 取得同版依据和角色约束全文'],
@@ -92,7 +92,7 @@ const descriptions = {
   host: 't3（自动识别）', dual: '强制双审', models: '模型别名文件', model: '模型或别名', effort: '推理强度',
   agent: '参与者 ID', apply: '实际写入', close: '关闭已获准的工单', repo: '工单仓 owner/repo',
   requirement: '需求 ID', status: '任务状态', active: '仅在途', task: '任务键', stage: 'implementation|test|review',
-  'since-version': '只看此版本后', id: '拆分预案问题 ID', via: 'codex|desktop', tree: '实际树 ID', 'tree-evidence': '建树回执',
+  'since-version': '只看此版本后', id: '拆分预案内部 ID，不发给用户', 'confirm-count': '用户同意的本版任务数', tree: '实际树 ID', 'tree-evidence': '建树回执',
   worker: '实际 worker ID', evidence: '真实回执或证据引用', revision: '交接修订 handoffRevision', contract: 'readiness.contract.digest',
   scene: '本端场景 ID', case: '本端场景对应的验收用例 ID', decision: '本端补充决定 ID', change: '本端改库变更 ID', unresolved: '未决问题，停止相关实现',
   'withdraw-contract': '明确撤回后端已发布的摘要（后端 context 的 contract），须说明原因',
@@ -113,6 +113,7 @@ export function commandHelp(command, flags) {
     ['pending', 'migrate', 'discover'].includes(command) ? '' : ['intake', 'list', 'summary'].includes(command) ? ' [任务键]' :
     ['checkpoint', 'resume', 'issue', 'history', 'split', 'check', 'audit', 'sources', 'finalize'].includes(command) ? ' <需求ID>' : ' <任务键：frontend|backend/需求ID[/T01]>';
   const labels = { ...descriptions };
+  if (command === 'split') labels.evidence = '原会话用户确认消息引用或脱敏短摘，不要求固定回复或弹窗';
   if (command === 'preflight') labels.source = '本端固定原始资料及关联资源 ID';
   if (command === 'sources') Object.assign(labels, { input: '文件或目录，相对共同父目录或绝对路径', 'if-revision': '采集预览的 previewRevision' });
   if (command === 'e2e-record') Object.assign(labels, { id: '用例 ID', result: 'passed|failed|unverified|retry-read', evidence: '相对 .matt/reports/<run>/ 的文件路径，用 / 分隔；passed 必填' });

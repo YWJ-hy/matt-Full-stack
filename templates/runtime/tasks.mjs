@@ -45,7 +45,7 @@ const commands = {
   pending: [], checkpoint: ['apply', 'if-revision', 'notes-file'], resume: [], issue: ['repo', 'apply', 'close', 'compact', 'if-revision'],
   discover: ['query'], park: ['at', 'actor', 'source', 'limits', 'evidence'], takeover: ['at', 'actor', 'basis', 'return-to', 'item', 'evidence'],
   list: ['requirement', 'role', 'status', 'active'], history: ['task', 'stage', 'since-version'],
-  split: ['return-to', 'id', 'via'],
+  split: ['return-to', 'id', 'confirm-count', 'evidence'],
   audit: [], check: ['draft', 'session', 'if-revision'], summary: ['target-branch'], context: ['target-branch', 'view', ...reviewFlags], handoff: ['revision', 'for', 'session', 'if-task', 'checkout'], migrate: [], approve: approvalFlags,
   prepare: ['for', 'revision', 'scope', 'tests', 'checkout', 'base', 'input', 'approval', 'target-branch', ...reviewFlags],
   dispatch: [...approvalFlags, 'actor'], begin: ['at', 'actor', 'claim-id', 'tree', 'tree-evidence', 'worker', 'evidence', 'receipt'],

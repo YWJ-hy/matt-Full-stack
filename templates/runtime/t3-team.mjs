@@ -27,9 +27,16 @@ function requireT3() {
 }
 
 function run(cli, args, input) {
+  const command = ['thread', ...args, '--json'];
+  const options = { input, encoding: 'utf8', windowsHide: true,
+    timeout: 10000, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] };
   try {
-    return execFileSync(cli, ['thread', ...args, '--json'], { input, encoding: 'utf8', windowsHide: true,
-      timeout: 10000, maxBuffer: 4 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] });
+    if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(cli)) {
+      if (/["%\r\n]/.test(cli) || command.some(value => !/^[a-zA-Z0-9._:-]+$/.test(value))) throw new Error('无效 T3 命令');
+      return execFileSync(join(process.env.SystemRoot, 'System32', 'cmd.exe'),
+        ['/d', '/v:off', '/s', '/c', `""${cli}" ${command.join(' ')}"`], { ...options, windowsVerbatimArguments: true });
+    }
+    return execFileSync(cli, command, options);
   } catch {
     throw new Error(input ? '投递结果不明，核对目标会话和本地消息记录，禁止盲重发' : '无法核实 T3 会话，检查本机 CLI、项目和会话');
   }
@@ -46,18 +53,27 @@ function inspect(config, role, threadId, count = 1) {
   return messages;
 }
 
-function verifyProof(config, architect, path) {
+function verifyProof(config, architect, path, bound) {
   if (!path?.startsWith('.matt/private/')) throw new Error('需要 --proof .matt/private/approval.json');
   const item = json(workspace, path);
   if (item?.sourceThreadId !== architect || item.createdBy !== 'user' || item.type !== 'user_message' ||
-      item.status !== 'completed' || item.textTruncated !== false || !item.text?.trim() || !item.runId) {
+      item.status !== 'completed' || item.textTruncated !== false || typeof item.text !== 'string' || !item.text.trim() ||
+      typeof item.runId !== 'string' || !item.runId.trim()) {
     throw new Error('需要 t3_thread_read 的完整用户授权消息，不能用代理转述');
   }
-  const messages = inspect(config, 'architect', architect, 100);
-  if (!messages?.some(message => message.role === 'user' && message.runId === item.runId && message.text === item.text)) {
-    throw new Error('无法在架构师最近消息中核实批准原文，请重新确认');
+  const approval = { messageId: identifier(item.messageId, '授权消息 ID'), runId: item.runId, digest: digest(item.text) };
+  if (bound && encode(bound) === encode(approval)) {
+    inspect(config, 'architect', architect);
+    return bound;
   }
-  return { messageId: identifier(item.messageId, '授权消息 ID'), runId: item.runId, digest: digest(item.text) };
+  for (let count = 100; ; count *= 4) {
+    const messages = inspect(config, 'architect', architect, count);
+    if (!Array.isArray(messages)) break;
+    const replies = messages.filter(message => message.role === 'user' && message.runId === item.runId);
+    if (replies.some(message => typeof message.text === 'string' && digest(message.text) === approval.digest)) return approval;
+    if (replies.length || messages.length < count) break;
+  }
+  throw new Error('无法核实批准原文：暂停操作，先用 t3_thread_read 回查原会话和消息来源，不要求用户重复回复');
 }
 
 function current() {
@@ -75,11 +91,11 @@ function member(role, key, revision, architect, approval) {
 
 function bind(options, architect) {
   const config = projectSettings();
-  const approval = verifyProof(config, architect, options.proof);
   const saved = current();
   const previous = saved?.revokedAt ? null : saved;
   const mapping = digest(encode(config));
   if (previous && (previous.architect !== architect || previous.mapping !== mapping)) throw new Error('已绑定其他架构师或项目映射变化');
+  const approval = verifyProof(config, architect, options.proof, previous?.approval);
   const quality = previous?.quality;
   if (quality) {
     inspect(config, 'quality', quality.worker);
@@ -145,18 +161,18 @@ function prepareQuality(options, architect) {
   if (session.worktree || acceptance.worktree) throw new Error('Quality 需要共同父项目根目录');
   const thread = { projectId: config.projects.architect, title: 'Quality · ' + scope,
     workspaceStrategy: { type: 'root' }, clientRequestId: `matt-quality-${digest(JSON.stringify([architect, approval.messageId, scope, tier]))}`,
-    message: `你是 ${scope} 的独立 Quality，父项目 ${config.roots.architect}，${tier} 规格目录 ${folder}。按 ${teamGuide} 核实架构师 ${architect} 中用户授权 ${approval.messageId}。首轮只读检查目录、指令、MCP 与缺项后结束。绑定通知后先从固定原文和已确认决定独立识别验收点，再对照场景查遗漏和冲突并写具名用例，禁止修改产品代码或管理服务，第二阶段授权前不验收或派修。` };
+    message: `你是 ${scope} 的独立 Quality，父项目 ${config.roots.architect}，${tier} 规格目录 ${folder}。按 ${teamGuide} 结合原提案和后续限制核实架构师 ${architect} 中用户授权 ${approval.messageId}，不重复索要授权。首轮只读检查目录、指令、MCP 与缺项后结束。绑定通知后先从固定原文和已确认决定独立识别验收点，再对照场景查遗漏和冲突并写具名用例，禁止修改产品代码或管理服务，第二阶段授权前不验收或派修。` };
   return { route: 't3_thread_launch', launch: thread, approval, session, acceptance };
 }
 
 function attachQuality(options, architect) {
   const config = projectSettings();
-  const approval = verifyProof(config, architect, options.proof);
+  const previous = current();
+  const approval = verifyProof(config, architect, options.proof, previous?.revokedAt ? null : previous?.qualityApproval);
   if (approval.messageId !== options.approval) throw new Error('Quality 会话必须使用对应的用户授权消息 ID');
   const thread = identifier(options.thread, 'Quality 线程 ID');
   if (thread === architect) throw new Error('Quality 必须使用独立会话');
   inspect(config, 'quality', thread);
-  const previous = current();
   const plan = { version: 1, ...designScope(options), architect, qualityApproval: approval, quality: { worker: thread }, members: {}, phase: 'designing',
     readiness: {}, defects: {}, mapping: digest(encode(config)) };
   if (previous && !previous.revokedAt) {

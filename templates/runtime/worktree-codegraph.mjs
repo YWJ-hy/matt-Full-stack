@@ -1,17 +1,17 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { systemEnv } from './system-env.mjs';
 import { json, safePath } from './workspace-files.mjs';
 
-const workspace = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
-const tree = realpathSync(process.cwd());
+const workspace = realpathSync.native(fileURLToPath(new URL('../../', import.meta.url)));
+const tree = realpathSync.native(process.cwd());
 const env = systemEnv();
 const options = { env, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] };
 
 function gitPath(cwd, flag) {
-  return realpathSync(execFileSync('git', ['rev-parse', '--path-format=absolute', flag], { ...options, cwd }).trimEnd());
+  return realpathSync.native(execFileSync('git', ['rev-parse', '--path-format=absolute', flag], { ...options, cwd }).trimEnd());
 }
 
 function codegraph(...args) {
@@ -24,16 +24,21 @@ function codegraph(...args) {
   return execFileSync('codegraph', args, { ...options, cwd: tree });
 }
 
-function prepare(role) {
-  if (!['frontend', 'backend'].includes(role) || process.argv.length !== 3) throw new Error('用法：在任务工作树根目录运行 worktree-codegraph.mjs <frontend|backend>');
+export function taskTree(role) {
+  if (!['frontend', 'backend'].includes(role)) throw new Error('请指定 frontend 或 backend');
   const repo = json(workspace, '.matt/workspace.json')[role]?.repo;
   if (typeof repo !== 'string' || !repo || /[\\/:]/.test(repo) || ['.', '..'].includes(repo)) throw new Error(`请核对 ${role}.repo`);
   const origin = join(workspace, repo);
-  if (gitPath(origin, '--show-toplevel') !== origin || gitPath(tree, '--show-toplevel') !== tree ||
+  if (!lstatSync(join(tree, '.git'), { throwIfNoEntry: false })?.isFile() ||
+      gitPath(origin, '--show-toplevel') !== origin || gitPath(tree, '--show-toplevel') !== tree ||
       tree === origin || gitPath(tree, '--git-common-dir') !== gitPath(origin, '--git-common-dir')) {
     throw new Error(`请从 ${role} 对应的独立工作树根目录运行`);
   }
 
+  return { origin, tree };
+}
+
+export function prepareIndex({ origin }) {
   const dataDir = process.env.CODEGRAPH_DIR || '.codegraph';
   if (/[\\/:]/.test(dataDir) || ['.', '..', '.git'].includes(dataDir.toLowerCase())) throw new Error('请核对 CODEGRAPH_DIR 本地目录名');
   const enabled = [origin, tree].some(root => existsSync(join(root, dataDir)) || existsSync(join(root, '.codegraph')) || existsSync(join(root, 'codegraph.json')));
@@ -75,6 +80,10 @@ function prepare(role) {
   return action;
 }
 
-if (process.argv.includes('--help')) console.log('worktree-codegraph.mjs <frontend|backend>：从本端任务工作树根目录运行，返回索引检查和初始化回执。');
-else try { console.log(JSON.stringify({ checkout: tree, codegraph: prepare(process.argv[2]) })); }
-catch (error) { console.error(`CodeGraph：${error.message}`); process.exitCode = 1; }
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (process.argv.includes('--help')) console.log('worktree-codegraph.mjs <frontend|backend>：从本端任务工作树根目录运行，返回索引检查和初始化回执。');
+  else try {
+    if (process.argv.length !== 3) throw new Error('用法：worktree-codegraph.mjs <frontend|backend>');
+    console.log(JSON.stringify({ checkout: tree, codegraph: prepareIndex(taskTree(process.argv[2])) }));
+  } catch (error) { console.error(`CodeGraph：${error.message}`); process.exitCode = 1; }
+}

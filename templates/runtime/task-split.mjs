@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { verifyUserReply } from './user-receipt.mjs';
 import { packageId, packageIds, rows, specLocation } from './task-spec.mjs';
 import { digest, encode, json, read, write } from './workspace-files.mjs';
 
@@ -47,35 +46,41 @@ function readSplit(root, id, { dir = specLocation(root, id).dir, shared = exists
   return { dir, file, record, current, items, preview, revision, status };
 }
 
-export function splitReview(root, id, { 'return-to': origin, id: questionId, via }) {
+export function splitReview(root, id, { 'return-to': origin, id: questionId, 'confirm-count': confirmedCount, evidence }) {
   const { file, record, current, items, preview, revision, status } = readSplit(root, id);
+  const confirming = questionId !== undefined || confirmedCount !== undefined || evidence !== undefined;
   if (!items) {
-    if (questionId !== undefined || via !== undefined) throw new Error('没有待确认的拆分预案');
+    if (confirming) throw new Error('没有待确认的拆分预案');
     return { requirement: id, status };
   }
   const count = items.size;
-  const answer = count >= 10 ? `确认保留 ${count} 个任务` : '按此方案继续';
   const recommendation = count >= 10 ? '建议分期交付' : count > 5 ? '建议优先合并至 5 个以内' : '可修改、合并、删减或调整先后顺序';
-  const question = `需求 ${id} 拟安排 ${count} 个任务。是否确认本版拆分？仅确认任务范围，不授权开工。`;
+  const question = count >= 10 ? `这 ${count} 项都保留，还是调整数量或分期？` : '这样拆分可以吗，还是需要调整？';
   let decision = current;
-  if (origin !== undefined) {
-    if (!origin.trim() || questionId !== undefined || via !== undefined) throw new Error('发起预审只传 --return-to 原用户会话');
-    if (record && record.origin !== origin) throw new Error('请回原用户会话调整或确认拆分预案');
-    if (!decision) {
-      decision = { id: randomUUID().slice(0, 8), origin, revision };
-      write(root, file, encode(decision), record ? encode(record) : null, 0o600);
+  if (origin !== undefined || confirming) {
+    if (!origin?.trim() || origin !== origin.trim()) throw new Error('请用 --return-to 指定原用户会话');
+    const { T3CODE_THREAD_ID: t3, CODEX_THREAD_ID: codex } = process.env;
+    const sessions = [t3, codex && `codex:${codex}`].filter(Boolean);
+    if ((record && record.origin !== origin) || (sessions.length && !sessions.includes(origin))) {
+      throw new Error('请回原用户会话调整或确认拆分预案');
     }
-  } else if (questionId !== undefined || via !== undefined) {
+  }
+  if (confirming) {
     if (!decision || decision.id !== questionId) throw new Error('拆分预案或问题 ID 已变化，请重新展示本版预案并确认');
+    if (confirmedCount !== String(count)) throw new Error('请用 --confirm-count 登记用户同意的本版任务数量');
+    if (!evidence?.trim()) throw new Error('待用户确认：请用 --evidence 登记原会话的用户确认依据');
     if (!decision.receipt) {
-      const receipt = verifyUserReply({ ...decision, question, recommendation, options: [answer], impact: preview }, via);
+      const receipt = { source: 'conversation', count, evidence: evidence.trim() };
       if (readSplit(root, id).revision !== revision) throw new Error('拆分预案已变化，请重新确认');
       decision = { ...decision, receipt };
       write(root, file, encode(decision), encode(record), 0o600);
     }
+  } else if (origin && !decision) {
+    decision = { id: randomUUID().slice(0, 8), origin, revision };
+    write(root, file, encode(decision), record ? encode(record) : null, 0o600);
   }
-  return { requirement: id, count, preview, revision, question, recommendation, id: decision?.id,
-    status: decision?.receipt ? 'confirmed' : 'pending', reply: decision && !decision.receipt ? `${decision.id} ${answer}` : undefined };
+  return { requirement: id, count, preview, revision, question, recommendation, id: decision?.id, origin: record?.origin ?? decision?.origin,
+    status: decision?.receipt ? 'confirmed' : 'pending' };
 }
 
 export function requireSplit(root, id, options = {}) {

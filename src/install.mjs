@@ -21,6 +21,7 @@ const retiredOrcaFiles = new Set([
   ...['room', 'access', 'chat'].map(name => `.matt/runtime/orca-${name}.mjs`),
 ]);
 const retiredWorkflowFiles = new Set([
+  '.matt/runtime/user-receipt.mjs',
   '.matt/runtime/ux-review.mjs', '.agents/skills/matt-full-stack/references/ux.md', '.matt/runtime/design-answer.mjs',
   '.matt/runtime/frontend-design.mjs', '.matt/runtime/design.mjs', '.agents/skills/matt-full-stack/references/frontend-design.md',
 ]);
@@ -229,7 +230,7 @@ function sync(root, command, apply, keep, requestedE2e, githubIssues, host, requ
   const workspace = frontendWorkspace(root);
   const collaboration = t3Snapshot === undefined ? null : planT3Sync(root, workspace, t3Snapshot, apply);
   if (t3 && !collaboration) {
-    console.log('t3-sync=pending 安装会话请按 T3_CODE_SETUP.md 自动调用 t3_project_list、t3_mcp_servers_read，带 --t3-sync 继续。仅同步文件不代表双端配置就绪。');
+    console.log('t3-sync=pending 安装会话请按 T3_CODE_SETUP.md 自动调用 t3_project_list、t3_mcp_servers_read，带 --t3-sync 继续。仅同步文件不代表双端配置就绪。可选的子项目创建钩子见 worktreeHooks。');
   }
   const { workflow, migrated } = upgradedWorkflow(oldWorkflow ?? encode({ e2e: { enabled: previous !== null } }),
     previous === null && oldWorkflow === null ? version : state.version, githubIssues, root, workspace.backend?.repo, requestedE2e);

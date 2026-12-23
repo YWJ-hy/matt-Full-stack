@@ -38,9 +38,10 @@ export function matchProjects(roots, list) {
   if (!Array.isArray(list)) throw new Error('需要 t3_project_list 的 projects 数组');
   const ids = {};
   for (const [role, path] of Object.entries(roots)) {
+    const canonical = realpathSync.native(path);
     const matches = list.filter(item => {
       if (!item?.workspaceRoot || !isAbsolute(item.workspaceRoot) || item.archivedAt || item.deletedAt) return false;
-      try { return realpathSync(item.workspaceRoot) === path; } catch { return false; }
+      try { return realpathSync.native(item.workspaceRoot) === canonical; } catch { return false; }
     });
     if (matches.length > 1) throw new Error(`需要唯一的 ${role} 项目：${path}`);
     if (matches.length) ids[role] = identifier(matches[0].id, role);
@@ -101,7 +102,7 @@ export function threadPacket(root, prepared, approval) {
   if (checkout !== roots[role] || !resumeWorker && checkoutInfo(role).head !== prepared.base) throw new Error('请核对本端项目根目录与起点 HEAD');
   const packet = t3Packet(prepared);
   packet.task.instruction = '用 node 执行 read，核实 claimId 和同版输入。仅在团队明确授权后发起本端独立只读审查，不得转派实现。';
-  const message = `你是 ${role} 工程会话，任务 ${key}，工作目录 ${checkout}。按 ${teamGuide} 的启动步骤，核实架构师 ${dispatcher} 的用户授权消息 ${approval}、本仓约定和同版交接。只读检查，报告实际目录、HEAD、MCP 可用性后结束本轮，绑定并收到开工通知前不得写代码。\n${JSON.stringify(packet.task)}`;
+  const message = `你是 ${role} 工程会话，任务 ${key}，工作目录 ${checkout}。按 ${teamGuide} 的启动步骤，结合原提案和后续限制核实架构师 ${dispatcher} 的用户授权消息 ${approval}、本仓约定和同版交接，不重复索要授权。只读检查，报告实际目录、HEAD、MCP 可用性后结束本轮，绑定并收到开工通知前不得写代码。\n${JSON.stringify(packet.task)}`;
   const launch = resumeWorker ? { threadId: resumeWorker, message } : { projectId: projects[role], title: key, message,
     workspaceStrategy: { type: 'root' }, clientRequestId: `matt-${digest(JSON.stringify([claimId, revision, approval]))}` };
   const job = { ...packet.jobs[0], route: resumeWorker ? 't3_thread_send' : 't3_thread_launch', launch };

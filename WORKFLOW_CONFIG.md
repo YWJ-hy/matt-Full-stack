@@ -173,6 +173,7 @@ node .matt/runtime/tasks.mjs checkpoint orders --apply --if-revision <previewRev
 - 仅限同一执行者、角色、模型、强度和会话持续持有完整原文。运行器核对解析到的执行与审查配置、认领、执行者、审查轮次和交接修订；`inherit` 背后的实际模型、宿主上下文是否压缩不能由 CLI 判断。宿主变更、重启或无法确认时去掉所有 `--if-*` 重新读。同版固定原文、角色约束、契约和用例仍必读；新 worker 和每轮独立 reviewer 各自全量交接，不复用父会话或前一人结果。
 - `start|begin|progress|complete|verify` 的 `--ack` 替代 `--brief`，仅在已核对完整材料且不需参数提示时使用。保留任务键、版本、状态、现有认领、树、下一步、阻塞、审查、同步和撤销结果；`verify` 明示登记的结果。`checkpoint` 只有确认同版预览（`--apply --if-revision`）时可用，复用已核对的预览正文和明细，仍须核对 `readBack`、`current`、阶段、提醒和异常。不与 `--brief`、`--guide`、`--dry-run` 混用。不得为切换格式重放写命令，存疑用只读查询核对。
 - `rules intake` 取规格目录、风险分流和普通单原文，已有设计、数据影响、风险不明或完整单另读 `references/tasks.md` 全文。`rules frontend|backend` 取派单公共、本端及修复段落；双端读 `dispatch.md` 全文。`rules design|team` 分别取 T3 团队设计或执行阶段，均含通用规则和中断撤销。指南按原文输出，链接相对 `.agents/skills/matt-full-stack/references/`；章节不匹配退回全文，缺文件则停止。不能代替业务依据、独立审查或审批。
+- T3 独立 Quality 设计和工程开工分阶段确认。用户在原会话自然回复，架构师结合提案核实语义并登记原消息。首次绑定自动回查较早消息，重复绑定仅复用同一活动团队已核验的对应授权，仍检查会话、项目映射、任务修订和权限。无法核实则暂停排查，不用固定口令或弹窗兜底。开发库执行 SQL 的一次性人工审批不变。
 
 T3 MCP 不传 `view` 保留原格式。`get_context` / `get_acceptance_status` 首次用 `view:full`，之后同一调用方、同一工具、持有完整结果时用 `view:delta` 和 `ifRevision`（上次 `contextRevision`）。全量整份替换；增量按顶层字段覆盖，null 删除，`incoming` 只看本次，保留未返回的组，审批、身份或绑定不匹配不复用。每次检查实时授权和交接。`brief` 只看概况，不作为增量基线。变更工具显式用 `view:brief` 缩短回执；异常保留详情，切换返回格式不改变幂等键或原始事件。
 
@@ -226,7 +227,7 @@ node .matt/runtime/tasks.mjs preflight backend/orders --revision <handoffRevisio
 | 需求根的 `architecture.md`（按需） | 模块职责、协作、外部能力的版本和证据。`task.md` 按端和阶段引用；不是运行日志。 |
 | 需求根的 `data-model.md`、`design/` | 多包共用一份数据设计。先讲业务目的、表的职责与关系，多表协作或状态流转用实例解释变化和取舍。改库或迁移保留一张变更概览，明细可按表和对象类别分组，明细 ID 全需求唯一；旧单表格式仍有效。简单变更只需说明原因、差异与影响。架构师在 `shared.md` 登记修订，随开工评审确认。无改库时仅按需补实体关系或引用 `design/` 中同版 ER 图。 |
 | 包内 `task.md`、`frontend.md`、`backend.md` | 轻量卡记录原行为、目标和验收预期。普通单用 `standard.md` 模板写一张 `task.md`，含分端职责、业务用例和交付记录。完整单从 `task.md` 链接到每个接单端的实施说明。 |
-| 包内 `api.md`、`acceptance.md`、`delivery.md` | 后端维护接口契约。完整单由 Quality 在评审前维护验收预期，交付时只更新当前版本、测试与审查结论、未解风险和恢复条件。普通单可按需另用 `delivery.md`。 |
+| 包内 `api.md`、`acceptance.md`、`delivery.md` | 架构师前置确定边界和验收条件，Backend 维护接口契约并在 `api.md` 标记 `API-Change: L0/L1/L2/L3`、兼容性和受影响场景；Frontend 与 Backend 直接协商技术问题，业务问题问用户，系统级契约/数据/权限/安全/兼容问题再升级架构师。完整单由 Quality 在评审前维护验收预期，交付时只更新当前版本、测试与审查结论、未解风险和恢复条件。普通单可按需另用 `delivery.md`。 |
 | `<任务包>/delivery-sql/*.sql` | 需求根或拆出的任务包中，`delivery-sql/` 与 `delivery.md` 同级。后者记录脚本摘要和执行结果，执行回执留在本机。 |
 
 **只读规格检查。** 用 `node .matt/runtime/tasks.mjs audit <需求ID>` 检查任意档位。正式 `check` 和 `checkpoint` 预览也会在发现问题时返回 `warnings`，不阻塞已有派单或删除文件；`check --draft` 不检查尚未完成的文档。检查覆盖内置模板名、正式分包、需求根 `design/` 附件目录、本包 `delivery-sql/*.sql`。只检查正式文档的本地文件引用、重复记录与相同长段落、已登记任务的疑似过期草案、交付单过程标题；附件内容、语义冲突和审批证据须人工核实。项目定制文件逐项确认，不自动清理。
@@ -241,7 +242,7 @@ node .matt/runtime/tasks.mjs preflight backend/orders --revision <handoffRevisio
 
 新完整单在 `shared.md` 用 `Sources:`、`Coverage: v2` 和 `Split: v1`。每份采用的原文写 `Source: R1 <用途和限制>`，每项补充决定写 `### D1：标题` 和确认依据。场景表末两列填原始依据和决定，任务表第三列填本端资料，验收表第三列填需求依据。轻量、普通卡在 `task.md` 写来源行及 `Read: backend R1 §2 D1` 等本端范围。`handoff` 和 `intake` 的 `readiness.sources` 给出本端正式依据。每端与对应 Spec Reviewer 用同一交接修订，`complete` 和 `progress --blocker` 追加 `--handoff <本轮派审修订>`；绑定团队沿用绑定修订。依据冲突用 `hold --reason blocked` 升级，不进入代码返修。
 
-多任务先写 `tasks.md` 的 `## 拆分预案`，用 `node .matt/runtime/tasks.mjs split <需求ID>` 查看状态和简介，按父层 `.agents/skills/matt-full-stack/references/tasks.md` 确认后再建包。回执在 `.matt/private/task-splits/`，不代替业务批准。
+多任务先写 `tasks.md` 的 `## 拆分预案`，用 `node .matt/runtime/tasks.mjs split <需求ID>` 查看状态和简介。按父层 `.agents/skills/matt-full-stack/references/tasks.md` 在原会话展示，架构师依据用户自然回复登记同版确认后再建包。脚本不扫描聊天记录、不弹窗，`.matt/private/task-splits/` 保存的是架构师登记的依据，不是宿主独立认证，也不代替开工、派单或改库批准。
 
 升级不改已有需求和定制模板。自定义模板的新完整单按新版填写三张表；旧 `Coverage: v1` 和无标记旧卡不补标记或重审。`node .matt/runtime/tasks.mjs check <需求ID>` 检查分配和用例，`context <任务键>` 查看当前摘要与未就绪能力，`finalize <需求ID>` 查看实际覆盖与未登记键。校验不替代业务确认或真实联调。
 
@@ -301,6 +302,11 @@ node .matt/runtime/tasks.mjs preflight backend/orders --revision <handoffRevisio
 从父目录运行 `node .matt/runtime/sessions.mjs review --tier standard` 核对审查计划。`fast` 和 `standard` 在两轴配置兼容时合并为一位独立 reviewer；`full`、未指定档位或 `--dual` 使用双审。用 `node .matt/runtime/sessions.mjs frontend --worktree-base` 核对起点和目标，支持 `--target-branch`、`--start-sha` 和可重复的 `--requires-sha`。任务阶段和返修续用原树。
 
 ## CodeGraph
+
+T3 子项目可选用[工作树创建钩子](T3_CODE_SETUP.md#可选新建-worktree-时准备依赖与-codegraph)。仅对可信的新树使用。`worktree-setup.mjs` 按新树根目录识别技术栈，先准备环境再运行与 `worktreeSetup.argv` 相同的索引检查。输出 `checkout`、`role`、`dependencies` 和 `codegraph`。
+
+- 有 `pom.xml` 时检查 `java -version`、`mvn --version`，不编译、不下载 Maven 依赖。否则有 `package.json` 时按锁文件使用 npm ci、pnpm 或 Yarn 冻结安装，禁用安装生命周期脚本。npm ci 会清理本树原有 `node_modules`。项目如需构建脚本或私有源授权，按仓库约定另行处理。
+- 无锁返回 `skipped-no-lock`，未支持的技术栈返回 `skipped-unsupported`，继续检查索引。锁文件冲突、包管理器声明不匹配或依赖命令失败则停止。钩子不会复制原仓依赖或数据库配置。
 
 | 位置 | 作用与维护方式 |
 |---|---|

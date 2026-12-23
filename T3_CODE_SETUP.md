@@ -82,8 +82,16 @@ $matt-full-stack 给工单列表增加按处理人筛选。先确认范围；批
 {"complete":true,"projects":[{"id":"parent","workspaceRoot":"/work/app"},{"id":"ui","workspaceRoot":"/work/app/ui"}],"servers":{"parent":null,"ui":{"servers":{}}}}
 ```
 
-3. 读取输出 `t3-sync=` 后的 JSON，将文件改动、`create` 中缺少的项目、三个项目待注册或更新的 MCP、映射变化及 `unchanged` 一并预览。尚无 ID 的项目也要列入 MCP 安装范围。只确认一次；范围变化重新确认。不得因安装自动授权建立开发会话、发消息或派单。
+3. 读取输出 `t3-sync=` 后的 JSON，将文件改动、`create` 中缺少的项目、三个项目待注册或更新的 MCP、映射变化及 `unchanged` 一并预览。尚无 ID 的项目也要列入 MCP 安装范围。按下节列出可选的 `worktreeHooks`，明确询问是否为对应子项目启用。只确认一次；范围变化重新确认。不得因安装自动授权建立开发会话、发消息或派单。
 4. 获准后，仅对缺失项以 `create` 参数调用 `t3_project_create`，保持 `createWorkspaceRootIfMissing:false`。回读项目和服务，按同样参数重新预览，确认仍在批准范围再加 `--apply`。`needs-registration` 表示文件已同步但映射未提交；仅将返回的 `registrations` 逐条传给 `t3_mcp_server_update`。写前复查该项目配置未变化。绝不改 settings.json、覆盖未知同名服务或自动删除旧项目。
 5. 三个项目回读后，以最新快照执行 `update --t3-sync --apply`（不要重复可选第三方安装），全部匹配才保存映射。最终用最新快照预览 `update --t3-sync`，核对 `ready`、`mappingChanged:false`、`changes=0`。汇报新增、跳过和未验证项。中断后从第 1 步重新读取，仅补缺项，不盲重试。`ready` 只代表配置匹配；实际工具可用性留到获授权的工程会话启动时核实。
 
 开发时按 `.agents/skills/matt-full-stack/references/t3-team.md` 逐单授权。迁移前停写、撤销绑定；不再使用时经确认对三个项目分别以同名 `server: null` 移除注册。
+
+## 可选：新建 Worktree 时准备依赖与 CodeGraph
+
+`init` 和 `update` 在父目录安装 `.matt/runtime/worktree-setup.mjs`。只有用户选择的**可信子项目**才注册创建钩子，父项目不注册。钩子影响该项目在 T3 创建的所有新树（包括非 Matt 任务），会使用仓库配置、可能联网安装依赖。它不改变 `roles.*.worktree`，也不在安装工作流时创建树或安装业务依赖。`t3-sync.status` 仅表示协作配置状态，不表示钩子已启用。
+
+1. 生成 `--t3-sync` 快照时，前后端 `projects` 条目各附上 `t3_project_read` 回读的 `scripts` 数组。无脚本用 `[]`，没读到则省略。仅传 `id`、`runOnWorktreeCreate`、`async` 和与本入口匹配的 `command`，不要传其他命令或密钥。`needs-project` 在建项目后重查，`unverified` 补回读，`ready` 复用。`conflict` 表示已有创建钩子或同名脚本，`manual` 表示路径需要手动转义；两者均不自动写入。
+2. 仅对明确获批且状态为 `available` 的端，等父目录文件应用成功后再次 `t3_project_read`。确认路径、项目和脚本列表未变化，在原始完整 `scripts` 末尾追加对应的 `worktreeHooks[].script`，用 `t3_project_update` 仅传 `projectId` 和合并后的 `scripts`。这是全量替换；不能无损保留其他脚本时停止。再次回读，核对原脚本未变、预览对应端为 `ready`。CLI 自身不操作 T3 设置。
+3. T3 在新树根同步执行 `node "<父目录>/.matt/runtime/worktree-setup.mjs" frontend` 或 `backend`。入口先验证仓库身份，再按[依赖规则](WORKFLOW_CONFIG.md#codegraph)准备环境，最后按仓初始化或同步索引。保留 JSON 回执。失败时先看失败步骤，不能把失败或跳过当作依赖就绪。续做只运行 `worktreeSetup.argv`，不要重复安装依赖。移动父目录或移除工具包前先停用对应钩子。

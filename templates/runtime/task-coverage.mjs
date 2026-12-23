@@ -236,7 +236,8 @@ function contractVersion(root, key, sources) {
   }
   const { dir } = specLocation(root, key.split('/')[1]);
   const files = contractFiles(dir, api, undefined, sources);
-  return { revision, digest: digest(JSON.stringify([digest(api), files])) };
+  const approved = /^API-Approved:[ \t]+yes$/mi.test(api);
+  return { revision, approved, digest: digest(JSON.stringify([digest(api), files])) };
 }
 
 function contractFiles(dir, api, snapshotIssues, sources) {
@@ -309,7 +310,7 @@ export function readiness(root, tasks, task, verify = false) {
       try {
         const contract = contractVersion(root, task.key, sources);
         const published = backend?.coverage === task.coverage && backend.status !== 'canceled' && backend.contract === contract.digest;
-        result.contract = { ...contract, published, current: published && task.contract === contract.digest };
+        result.contract = { ...contract, published: contract.approved || published, current: (contract.approved || published) && task.contract === contract.digest };
       } catch (error) { result.contract = { issue: error.message, published: false, current: false }; }
     }
     return result;
